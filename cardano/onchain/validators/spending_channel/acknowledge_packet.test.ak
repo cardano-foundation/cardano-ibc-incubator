@@ -1,5 +1,5 @@
 use aiken/collection/pairs
-use cardano/assets.{PolicyId, Assets, add, from_asset}
+use cardano/assets.{Assets, PolicyId, add, from_asset}
 use cardano/transaction.{
   Input, Mint, Output, OutputReference, Redeemer, ScriptPurpose, Spend,
   Transaction,

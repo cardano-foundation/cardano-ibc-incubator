@@ -11,7 +11,7 @@ use aiken/primitive/int
 use aiken/primitive/string
 use cardano/address as fixture_address
 use cardano/address.{Address, Credential, Script, VerificationKey}
-use cardano/assets.{PolicyId, Assets, add, from_asset, quantity_of, zero}
+use cardano/assets.{Assets, PolicyId, add, from_asset, quantity_of, zero}
 use cardano/transaction as fixture_transaction
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Redeemer, Spend,

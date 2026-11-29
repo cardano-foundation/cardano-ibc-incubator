@@ -1,7 +1,7 @@
 use aiken/collection/list
 use aiken/primitive/bytearray
 use cardano/address.{from_script}
-use cardano/assets.{PolicyId, Assets, from_asset}
+use cardano/assets.{Assets, PolicyId, from_asset}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction, placeholder,
 }

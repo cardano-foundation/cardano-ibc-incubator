@@ -2,7 +2,7 @@ use aiken/builtin
 use aiken/crypto
 use aiken/primitive/bytearray
 use aiken/primitive/string
-use cardano/assets.{AssetName, PolicyId, Assets, add, from_asset}
+use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset}
 use ibc/apps/transfer/voucher_asset_name
 use ibc/apps/transfer/voucher_metadata
 use ibc/testing/fuzz_dsl

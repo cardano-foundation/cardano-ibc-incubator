@@ -1,7 +1,7 @@
 use aiken/collection/list
 use aiken/crypto.{Blake2b_224, Hash, Script}
 use cardano/address.{from_script}
-use cardano/assets.{PolicyId, Assets, from_asset, zero}
+use cardano/assets.{Assets, PolicyId, from_asset, zero}
 use cardano/transaction.{
   InlineDatum, Input, Mint, NoDatum, Output, OutputReference, Redeemer,
   ScriptPurpose, Spend, Transaction,

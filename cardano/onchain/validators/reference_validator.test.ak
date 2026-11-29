@@ -1,6 +1,6 @@
 use aiken/interval
 use cardano/address.{Address, Script}
-use cardano/assets.{PolicyId, Assets, from_asset, from_lovelace, zero}
+use cardano/assets.{Assets, PolicyId, from_asset, from_lovelace, zero}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Redeemer, Spend,
   Transaction, placeholder,

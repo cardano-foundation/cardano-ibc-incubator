@@ -2,7 +2,7 @@ use aiken/collection/pairs
 use aiken/crypto.{Blake2b_224, Hash, Script}
 use aiken/interval
 use cardano/address.{from_script}
-use cardano/assets.{PolicyId, Assets, add, from_asset, zero}
+use cardano/assets.{Assets, PolicyId, add, from_asset, zero}
 use cardano/transaction.{
   InlineDatum, Input, Mint, Output, OutputReference, Redeemer, ScriptPurpose,
   Spend, Transaction, ValidityRange,

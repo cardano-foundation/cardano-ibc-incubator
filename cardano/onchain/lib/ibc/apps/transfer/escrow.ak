@@ -1,6 +1,6 @@
 use aiken/collection/list
 use cardano/address.{Address}
-use cardano/assets.{PolicyId, Assets, quantity_of}
+use cardano/assets.{Assets, PolicyId, quantity_of}
 use cardano/transaction.{Input, Output}
 use ibc/apps/transfer/transfer_escrow_shard
 use ibc/apps/transfer/types/escrow_datum.{TransferEscrowDatum}

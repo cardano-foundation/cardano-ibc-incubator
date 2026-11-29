@@ -3,7 +3,7 @@ use aiken/collection/list
 use aiken/collection/pairs
 use aiken/crypto.{VerificationKeyHash}
 use cardano/address.{Script, VerificationKey}
-use cardano/assets.{PolicyId, Assets}
+use cardano/assets.{Assets, PolicyId}
 use cardano/transaction.{Input, OutputReference, Spend, Transaction}
 use ibc/apps/transfer/types/transfer_module_datum.{
   TransferModuleDatum, empty_escrow_shard_registry_root,

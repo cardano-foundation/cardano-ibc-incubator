@@ -7,7 +7,8 @@ use aiken/option
 use aiken/primitive/bytearray
 use cardano/address.{Script}
 use cardano/assets.{
-  AssetName, PolicyId, Assets, ada_asset_name, ada_policy_id, quantity_of, tokens,
+  AssetName, Assets, PolicyId, ada_asset_name, ada_policy_id, quantity_of,
+  tokens,
 }
 use cardano/transaction.{
   InlineDatum, Input, Mint, Output, Redeemer, ScriptPurpose, Spend,

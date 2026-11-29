@@ -71,3 +71,19 @@ ledger and Scalus evaluator. These results do not establish a five-producer
 Cardano-node/Cosmos/Hermes acceptance run or compatibility with an already
 deployed bridge. The public-network deployments and decoder implementations
 are unchanged.
+
+The public Injective testnet reported core `v0.1.7` and adapter `v0.1.9` on
+29 November 2026. The deployed v4 datum also passes against the published core
+`v0.1.7` with no local module replacement. CI runs that regression in
+`tests/released-light-client-compat`. Its production HostState and commitment
+decoders are identical to this branch. All 42 Aiken commitment vectors passed
+with stdlib v4 and the released core's datum and commitment-codec tests passed.
+
+CI deliberately retains Aiken `1.1.21` for source formatting and uses `1.1.24`
+for compilation. Format changes with `1.1.21` before pushing.
+
+These results support a fresh deployment with the existing Go light-client
+release. New deployment policy IDs belong in new client instances and the new
+manifest. The public-network deployment and end-to-end acceptance test remain
+outstanding. The previous successful Preview transfers used the existing
+contracts rather than this upgrade.

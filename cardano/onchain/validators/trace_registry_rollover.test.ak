@@ -1,7 +1,7 @@
 use aiken/collection/list
 use aiken/fuzz
 use cardano/address.{from_script}
-use cardano/assets.{PolicyId, Assets, add, from_asset}
+use cardano/assets.{Assets, PolicyId, add, from_asset}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction, placeholder,
 }

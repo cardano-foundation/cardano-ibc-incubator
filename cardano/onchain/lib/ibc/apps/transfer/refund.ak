@@ -2,7 +2,7 @@ use aiken/collection/list
 use aiken/collection/pairs
 use aiken/primitive/int
 use cardano/address.{from_verification_key}
-use cardano/assets.{PolicyId, Assets, quantity_of}
+use cardano/assets.{Assets, PolicyId, quantity_of}
 use cardano/transaction.{Input, Mint, Output, Redeemer, ScriptPurpose}
 use ibc/apps/transfer/escrow as transfer_escrow
 use ibc/apps/transfer/escrow.{TransferModuleSpend}

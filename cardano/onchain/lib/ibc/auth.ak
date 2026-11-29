@@ -2,7 +2,7 @@ use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto
 use aiken/primitive/bytearray
-use cardano/assets.{AssetName, PolicyId, Assets, tokens}
+use cardano/assets.{AssetName, Assets, PolicyId, tokens}
 use cardano/transaction.{Output}
 use ibc/native_value
 
