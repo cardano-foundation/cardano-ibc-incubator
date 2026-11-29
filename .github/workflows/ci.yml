@@ -1543,6 +1543,8 @@ jobs:
             path: cosmos/cardano-probabilistic-light-client-core
           - name: injective-light-client-compat
             path: tests/injective-light-client-compat
+          - name: released-light-client-compat
+            path: tests/released-light-client-compat
 
     defaults:
       run:
