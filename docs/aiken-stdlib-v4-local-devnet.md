@@ -69,8 +69,7 @@ python3 scripts/ci/yano_snapshot.py --suite packets \
 Yano exercises locally signed transactions and compiled scripts with its
 ledger and Scalus evaluator. These results do not establish a five-producer
 Cardano-node/Cosmos/Hermes acceptance run or compatibility with an already
-deployed bridge. The public-network deployments and decoder implementations
-are unchanged.
+deployed bridge. The Go decoder implementation is unchanged.
 
 The public Injective testnet reported core `v0.1.7` and adapter `v0.1.9` on
 29 November 2026. The deployed v4 datum also passes against the published core
@@ -84,6 +83,10 @@ for compilation. Format changes with `1.1.21` before pushing.
 
 These results support a fresh deployment with the existing Go light-client
 release. New deployment policy IDs belong in new client instances and the new
-manifest. The public-network deployment and end-to-end acceptance test remain
-outstanding. The previous successful Preview transfers used the existing
-contracts rather than this upgrade.
+manifest. A fresh Cardano Preview deployment completed on 29 November 2026 at branch
+commit `f1cdd2871e7bdc94f6ca40b3011f9d08db2a22df`. All 52 deployed reference
+scripts matched the applied production blueprint. The final HostState datum
+from transaction `83a21c89f851fee24f646ec9900f7a617f94e38d54ef43693ac9023d75a8635d`
+is also covered by the released-core regression. End-to-end acceptance against
+Injective remains outstanding. The previous successful Preview transfers used
+the existing contracts rather than this upgrade.
