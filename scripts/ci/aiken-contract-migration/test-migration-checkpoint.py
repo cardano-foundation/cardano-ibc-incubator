@@ -19,7 +19,7 @@ class Checkpoint(unittest.TestCase):
         (files / 'plutus.json').write_text('compiled deployment')
         (files / 'clock-state.json').write_text('{"offset":-5000000,"steps":[]}')
         (files / 'result.json').write_text(json.dumps({'artifacts': '/owned/source',
-            'networkRuntime': '/owned/source', 'blueprintSha256': checkpoint.sha256(files / 'plutus.json')}))
+            'networkRuntime': '/owned/source', 'protocolVersion': {'major': 11, 'minor': 0}, 'blueprintSha256': checkpoint.sha256(files / 'plutus.json')}))
         (files / 'compose.json').write_text('{"volumes":{"cluster-data":{}}}')
         archive = root / 'cluster-data.tar.gz'
         archive.write_bytes(b'actual saved bytes')
@@ -30,6 +30,25 @@ class Checkpoint(unittest.TestCase):
             'volumes': [{'logical': 'cluster-data', 'file': archive.name, 'sha256': checkpoint.sha256(archive)}]}
         (root / 'checkpoint.json').write_text(json.dumps(metadata))
         return files / 'plutus.json'
+
+    def test_old_or_unrecorded_protocol_is_rejected_before_docker(self):
+        for version in [{'major': 10, 'minor': 0}, None]:
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                blueprint = self.fixture(root)
+                result = root / 'files/result.json'
+                data = json.loads(result.read_text())
+                if version is None:
+                    del data['protocolVersion']
+                else:
+                    data['protocolVersion'] = version
+                result.write_text(json.dumps(data))
+                with patch.object(checkpoint.subprocess, 'run') as run, patch.object(checkpoint.subprocess, 'check_output') as output:
+                    with self.assertRaisesRegex(ValueError, 'protocol version 11'):
+                        checkpoint.restore(root, checkpoint.ROOT / '.deployment-smoke/new-checkpoint-test',
+                                           'cardano-deployment-test-fixture', blueprint, network_only=True)
+                    run.assert_not_called()
+                    output.assert_not_called()
 
     def test_corrupt_history_is_rejected_before_any_docker_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
