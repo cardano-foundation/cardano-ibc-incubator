@@ -210,7 +210,7 @@ async function run(
     const consensus = {
       timestamp: BigInt(now - 60_000) * 1_000_000n,
       next_validators_hash: '11'.repeat(32),
-      root: { hash: pair.root },
+      root: { hash: i === 0 ? pair.root : hash(pair.root) },
     };
     client.state.consensusStates = new Map([[height, consensus]]);
     client.state.processedTimes = new Map([[height, BigInt(now - 60_000) * 1_000_000n]]);
@@ -348,7 +348,9 @@ async function run(
   if (mutation === 'channel-sibling' || mutation === 'upgrade-sibling') {
     const inner = proofs[mutation === 'channel-sibling' ? 0 : 1].proofs[0].exist!.path[0];
     const target = inner.suffix.length ? inner.suffix : inner.prefix;
-    target[target.length - 1] ^= 1;
+    // A right-hand proof embeds the sibling hash before its final 0x20 delimiter.
+    const siblingByte = target.length - (inner.suffix.length ? 1 : 2);
+    target[siblingByte] ^= 1;
   } else if (mutation === 'wrong-value') proofs[0].proofs[0].exist!.value[0] ^= 1;
   else if (mutation === 'swapped-proofs') proofs.reverse();
   const request = {
