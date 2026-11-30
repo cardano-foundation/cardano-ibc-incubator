@@ -3344,7 +3344,7 @@ fn cached_core(role: Int, alter_records: Bool, steal_value: Bool) -> Case {
       ..source,
       datum: InlineDatum(next),
       value: if steal_value {
-        assets.zero
+        assets.add(source.value, "", "", -1)
       } else {
         source.value
       },
