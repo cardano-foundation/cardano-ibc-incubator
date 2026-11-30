@@ -2,11 +2,11 @@
   "schema_version": 6,
   "fixture": "DEPLOYMENT_PLAN_FIXTURE with benchmarkVoucherEnabled=false",
   "validators": {
-    "upgradeable/channel.channel.spend": "ae78ff09eb748ea4a61eb958949cd63185157cacfa1d2a848d1ae4f8",
-    "spending_channel/chan_upgrade.chan_upgrade.mint": "aaee51c0e313ced39c6f6a7cb55d10dbec8c021ab390c120e3766454",
-    "spending_channel/chan_upgrade_handshake.chan_upgrade_handshake.mint": "2ce667a87d3890eb55fc6ba175f42bb26cf9e231376501c0fffd8e85",
-    "spending_channel/chan_upgrade_finish.chan_upgrade_finish.mint": "63e2b26179ee88459db5a56532fa9a2311f6a92d782eb0328d563f2d",
-    "upgradeable/host_state.host_state.spend": "ab82c9a170e294cc0491aeb333b0c7b9c80ceeb6a682955bf9fd1c84",
+    "upgradeable/channel.channel.spend": "1fb971a74ae467aab3b1be7a9b6e3732b58d48073f185a95bbc39bc9",
+    "spending_channel/chan_upgrade.chan_upgrade.mint": "e08b0263c8cf274b5658eb8fb6bbba815e1f09cf631e204af8d3adc8",
+    "spending_channel/chan_upgrade_handshake.chan_upgrade_handshake.mint": "6ca80aef62b0a8739409b8f341e0e45e23dbbcaa56cf42bfa49486d8",
+    "spending_channel/chan_upgrade_finish.chan_upgrade_finish.mint": "7b06308f553d552e56625e19dd3187652b47944295dbc2c820fc0b32",
+    "upgradeable/host_state.host_state.spend": "1c09752085b728b26df2164bffe9c0cd2fae076d06cf62065b8d834b",
     "verifying_proof.verify_proof.mint": "b4305c1213605e3a963c10f616ab51b269d670c07eb9558545334027"
   },
   "compiler": "aiken v1.1.24+bacbeb3",
