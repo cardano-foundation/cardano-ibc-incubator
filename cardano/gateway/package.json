@@ -7,6 +7,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "postinstall": "node scripts/patch-lucid-ogmios.cjs",
+    "test:channel-upgrade-integration": "cd ../offchain && deno run --allow-env --allow-read --allow-write --allow-run=node scripts/gateway-channel-upgrade-integration.ts",
     "test:recovery-integration": "cd ../offchain && deno run --allow-env --allow-read --allow-write --allow-run=node scripts/gateway-recovery-integration.ts",
     "test:lucid-wallet": "node --test scripts/lucid-wallet.test.mjs",
     "test:lucid-ogmios": "node --test scripts/lucid-ogmios.test.mjs",

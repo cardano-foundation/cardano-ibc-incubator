@@ -514,6 +514,19 @@ jobs:
       - name: Evaluate Gateway recovery with governed validators
         run: npm run --prefix cardano/gateway test:recovery-integration
 
+      - name: Evaluate complete Gateway channel-upgrade proof transactions
+        env:
+          CHANNEL_UPGRADE_COMPOSITION_REPORT: ${{ runner.temp }}/channel-upgrade-composition.json
+        run: npm run --prefix cardano/gateway test:channel-upgrade-integration
+
+      - name: Retain composed channel-upgrade budgets
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gateway-channel-upgrade-composition
+          path: ${{ runner.temp }}/channel-upgrade-composition.json
+          if-no-files-found: ignore
+
       - name: Setup Python for Gateway snapshots
         uses: actions/setup-python@v7
         with:
