@@ -7,6 +7,8 @@ import {
   assertRejects,
 } from "@std/assert";
 import {
+  applyDoubleCborEncoding,
+  Constr,
   Data,
   fromText,
   getAddressDetails,
@@ -72,7 +74,7 @@ const EMERGENCY_WALLET = walletFromSeed("zoo ".repeat(11) + "wrong", {
 const EMERGENCY_AUTHORITY =
   getAddressDetails(EMERGENCY_WALLET.address).paymentCredential!.hash;
 const START = 1_700_000_000_000;
-async function fixture() {
+async function fixture(evaluator = createCardanoScalusEvaluator()) {
   const address = walletFromSeed(SEED, { network: "Custom" }).address;
   const emulator = new Emulator(
     Array.from(
@@ -88,7 +90,7 @@ async function fixture() {
   );
   emulator.time = START;
   const lucid = await Lucid(emulator, "Custom", {
-    evaluator: createCardanoScalusEvaluator(),
+    evaluator,
     slotConfig: customEmulatorSlotConfig(emulator),
   });
   lucid.selectWallet.fromSeed(SEED);
@@ -1042,7 +1044,31 @@ Deno.test("compiled registry executes immediate separate-authority restriction a
 });
 
 Deno.test("client migration preserves the cache reference script and state", async () => {
-  const { lucid, plan, successor, unit, utxos } = await fixture();
+  const evaluator = createCardanoScalusEvaluator();
+  const evaluated: Awaited<ReturnType<typeof evaluator.evaluate>>[] = [];
+  const { lucid, emulator, plan, successor, unit, utxos } = await fixture({
+    ...evaluator,
+    evaluate: async (input) => {
+      const result = await evaluator.evaluate(input);
+      evaluated.push(result);
+      return result;
+    },
+  });
+  emulator.evaluateTx = () => {
+    throw new Error("The migration must evaluate the production UPLC scripts");
+  };
+  // Seed authenticated existing state. Client admission is covered separately.
+  const seed = (utxo: UTxO) => {
+    emulator.ledger[utxo.txHash + utxo.outputIndex] = { utxo, spent: false };
+    return utxo;
+  };
+  const reference = (utxo: UTxO, script: typeof plan.mockToken.script) =>
+    seed({
+      ...utxo,
+      address: plan.referenceHolder.address,
+      assets: { lovelace: 100_000_000n },
+      scriptRef: { ...script, script: applyDoubleCborEncoding(script.script) },
+    });
   const registry = structuredClone(plan.registry!);
   registry.phase = {
     Moving: {
@@ -1073,7 +1099,28 @@ Deno.test("client migration preserves the cache reference script and state", asy
       lovelace: 20_000_000n,
       [clientToken.policyId + clientToken.name]: 1n,
     },
-    datum: Data.void(),
+    datum: Data.to(
+      new Constr(0, [
+        new Constr(0, [
+          new Constr(0, [
+            fromText("testchain-1"),
+            new Constr(0, [1n, 3n]),
+            1_209_600_000_000_000n,
+            1_814_400_000_000_000n,
+            10_000_000_000n,
+            new Constr(0, [0n, 0n]),
+            new Constr(0, [0n, 1n]),
+            [],
+            [],
+          ]),
+          new Map(),
+          new Map(),
+          new Map(),
+        ]),
+        new Constr(0, [clientToken.policyId, clientToken.name]),
+        "00".repeat(32),
+      ]),
+    ),
   };
   const cache = {
     clientToken,
@@ -1089,33 +1136,48 @@ Deno.test("client migration preserves the cache reference script and state", asy
       [cache.token.policyId + cache.token.name]: 1n,
     },
     datum: encodeValidatorCache(cache),
-    scriptRef: plan.mockToken.script,
+    scriptRef: {
+      ...plan.mockToken.script,
+      script: applyDoubleCborEncoding(plan.mockToken.script.script),
+    },
   };
   const { tx } = await buildMigrationTransaction(lucid, unit, {
-    registry: {
+    registry: seed({
       ...utxos[2],
       address: plan.implementationRegistry!.address,
       assets: { lovelace: 20_000_000n, [unit]: 1n },
       datum: Data.to(registry, Registry),
-    },
-    registryReference: {
-      ...utxos[3],
-      scriptRef: plan.implementationRegistry!.script,
-    },
-    object: client,
-    objectReference: { ...utxos[4], scriptRef: plan.spendClient.script },
+    }),
+    registryReference: reference(utxos[3], plan.implementationRegistry!.script),
+    object: seed(client),
+    objectReference: reference(utxos[4], plan.spendClient.script),
     clientCache: {
-      utxo: cacheUtxo,
-      reference: { ...utxos[5], scriptRef: plan.cacheSpend.script },
+      utxo: seed(cacheUtxo),
+      reference: reference(utxos[5], plan.cacheSpend.script),
       cache,
     },
     validFrom: START,
     validTo: START + 1000,
   }, { MoveCore: { role: 1n } });
-  const { payToOutputs } = await tx.config();
-  const output = payToOutputs.find((output) =>
-    output.address === cacheUtxo.address
-  )!;
+  const complete = await tx.complete({ localUPLCEval: true });
+  assert(evaluated.length > 0);
+  for (const result of evaluated) {
+    assertEquals(result.length, 3);
+    assertEquals(result.map((redeemer) => redeemer.redeemer_tag), [
+      "spend",
+      "spend",
+      "spend",
+    ]);
+    assertEquals(
+      new Set(result.map((redeemer) => redeemer.redeemer_index)).size,
+      3,
+    );
+  }
+  await (await complete.sign.withWallet().complete()).submit();
+  emulator.awaitBlock();
+  const output = await lucid.utxoByUnit(
+    cache.token.policyId + cache.token.name,
+  );
   assert(output);
   assert(output.scriptRef);
   assertEquals(
