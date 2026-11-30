@@ -8,6 +8,7 @@ import {
 } from "@std/assert";
 import {
   Data,
+  fromText,
   getAddressDetails,
   Lucid,
   PROTOCOL_PARAMETERS_DEFAULT,
@@ -30,8 +31,13 @@ import {
   buildMigrationTransaction,
   readRegistry,
 } from "./migration-transactions.ts";
-import { generateIdentifierTokenName } from "./utils.ts";
+import { generateIdentifierTokenName, generateTokenName } from "./utils.ts";
 import {
+  encodeValidatorCache,
+  validatorCacheToken,
+} from "./tendermint-cache.ts";
+import {
+  bech32Address,
   Proposal,
   Registry,
   RegistryRedeemer,
@@ -1033,4 +1039,98 @@ Deno.test("compiled registry executes immediate separate-authority restriction a
     "emergency quorum",
   );
   await submit(await build({ Restrict: { mask: 15n } }, [authority]));
+});
+
+Deno.test("client migration preserves the cache reference script and state", async () => {
+  const { lucid, plan, successor, unit, utxos } = await fixture();
+  const registry = structuredClone(plan.registry!);
+  registry.phase = {
+    Moving: {
+      target: successor.implementation,
+      limits: { clients: 1n, connections: 0n, channels: 0n },
+      next: { clients: 0n, connections: 0n, channels: 0n },
+      registration: {
+        port_token: registry.token,
+        module_token: registry.token,
+        module_script_hash: plan.spendTransferModule.hash,
+      },
+      escrow_remaining: "00".repeat(32),
+      module_moved: false,
+    },
+  };
+  const clientToken = {
+    policyId: registry.identity.client_policy,
+    name: await generateTokenName(
+      { policy_id: registry.host_policy, name: fromText("ibc_host_state") },
+      fromText("ibc_client"),
+      0n,
+    ),
+  };
+  const client: UTxO = {
+    ...utxos[0],
+    address: bech32Address("Custom", registry.current.addresses[1]),
+    assets: {
+      lovelace: 20_000_000n,
+      [clientToken.policyId + clientToken.name]: 1n,
+    },
+    datum: Data.void(),
+  };
+  const cache = {
+    clientToken,
+    token: validatorCacheToken(clientToken, plan.cacheMint.hash),
+    clientAddress: client.address,
+    records: [{ root: "ab".repeat(32), count: 4, totalPower: 100n }],
+  };
+  const cacheUtxo: UTxO = {
+    ...utxos[1],
+    address: plan.cacheSpend.address,
+    assets: {
+      lovelace: 20_000_000n,
+      [cache.token.policyId + cache.token.name]: 1n,
+    },
+    datum: encodeValidatorCache(cache),
+    scriptRef: plan.mockToken.script,
+  };
+  const { tx } = await buildMigrationTransaction(lucid, unit, {
+    registry: {
+      ...utxos[2],
+      address: plan.implementationRegistry!.address,
+      assets: { lovelace: 20_000_000n, [unit]: 1n },
+      datum: Data.to(registry, Registry),
+    },
+    registryReference: {
+      ...utxos[3],
+      scriptRef: plan.implementationRegistry!.script,
+    },
+    object: client,
+    objectReference: { ...utxos[4], scriptRef: plan.spendClient.script },
+    clientCache: {
+      utxo: cacheUtxo,
+      reference: { ...utxos[5], scriptRef: plan.cacheSpend.script },
+      cache,
+    },
+    validFrom: START,
+    validTo: START + 1000,
+  }, { MoveCore: { role: 1n } });
+  const { payToOutputs } = await tx.config();
+  const output = payToOutputs.find((output) =>
+    output.address === cacheUtxo.address
+  )!;
+  assert(output);
+  assert(output.scriptRef);
+  assertEquals(
+    validatorToScriptHash(output.scriptRef),
+    validatorToScriptHash(cacheUtxo.scriptRef!),
+  );
+  assertEquals(output.assets, cacheUtxo.assets);
+  assertEquals(
+    output.datum,
+    encodeValidatorCache({
+      ...cache,
+      clientAddress: bech32Address(
+        "Custom",
+        successor.implementation.addresses[1],
+      ),
+    }),
+  );
 });
