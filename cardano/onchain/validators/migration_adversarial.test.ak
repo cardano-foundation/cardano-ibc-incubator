@@ -21,6 +21,9 @@ use ibc/apps/transfer/transfer_escrow_shard
 use ibc/apps/transfer/types/escrow_datum.{TransferEscrowDatum}
 use ibc/apps/transfer/types/transfer_module_datum.{TransferModuleDatum}
 use ibc/auth.{AuthToken}
+use ibc/client/ics_007_tendermint_client/cached/identity as cache_identity
+use ibc/client/ics_007_tendermint_client/cached/types.{CacheDatum,
+  Record} as cache_types
 use ibc/client/ics_007_tendermint_client/client_datum.{
   ClientDatum, ClientDatumState,
 }
@@ -3302,4 +3305,75 @@ fn spend_governed_host(
       True
     },
   }
+}
+
+fn cached_core(role: Int, alter_records: Bool, steal_value: Bool) -> Case {
+  let case = core(role)
+  let client_token = core_token(role, 0)
+  let token =
+    AuthToken {
+      policy_id: hash(90),
+      name: cache_identity.token_name(client_token),
+    }
+  let datum =
+    CacheDatum {
+      token,
+      client_token,
+      client_address: from_script(hash(100 + role)),
+      records: [],
+    }
+  let source = object_output(from_script(hash(91)), token, datum)
+  let next =
+    CacheDatum {
+      ..datum,
+      client_address: from_script(hash(200 + role)),
+      records: if alter_records {
+        [
+          Record {
+            root: #"0101010101010101010101010101010101010101010101010101010101010101",
+            count: 1,
+            total_power: 1,
+          },
+        ]
+      } else {
+        []
+      },
+    }
+  let output =
+    Output {
+      ..source,
+      datum: InlineDatum(next),
+      value: if steal_value {
+        assets.zero
+      } else {
+        source.value
+      },
+    }
+  Case {
+    ..case,
+    transaction: Transaction {
+      ..case.transaction,
+      inputs: [input(90, source), ..case.transaction.inputs],
+      outputs: [output, ..case.transaction.outputs],
+    },
+  }
+}
+
+test migration_adversarial_cached_client_move() {
+  run(cached_core(1, False, False))
+}
+
+test migration_adversarial_cache_rejects_record_mutation() fail {
+  expect run(cached_core(1, True, False))
+  True
+}
+
+test migration_adversarial_cache_rejects_value_loss() fail {
+  expect run(cached_core(1, False, True))
+  True
+}
+
+test migration_adversarial_cache_rejects_non_client_role() fail {
+  expect run(cached_core(2, False, False))
+  True
 }

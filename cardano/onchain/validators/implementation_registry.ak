@@ -12,6 +12,8 @@ use ibc/apps/transfer/transfer_escrow_shard
 use ibc/apps/transfer/types/escrow_datum.{TransferEscrowDatum}
 use ibc/apps/transfer/types/transfer_module_datum.{TransferModuleDatum}
 use ibc/auth.{AuthToken}
+use ibc/client/ics_007_tendermint_client/cached/identity as cache_identity
+use ibc/client/ics_007_tendermint_client/cached/types.{CacheDatum} as cache_types
 use ibc/core/ics_025_handler_interface/host_state.{
   Active, HostStateDatum, ModuleRegistration, host_state_token_name,
 }
@@ -72,7 +74,51 @@ fn moved_object(
   token: AuthToken,
 ) -> Bool {
   expect Moving { target, .. } = registry.phase
-  let input = object_input(transaction, own_ref)
+  let candidates =
+    list.filter(
+      script_inputs(transaction),
+      fn(input) { input.output_reference != own_ref },
+    )
+  expect [input] =
+    list.filter(
+      candidates,
+      fn(input) { migration.contains(input.output, token) },
+    )
+  let companions =
+    list.filter(
+      candidates,
+      fn(candidate) { candidate.output_reference != input.output_reference },
+    )
+  expect
+    when companions is {
+      [] -> True
+      [cache] -> {
+        expect role == 1
+        expect datum: CacheDatum =
+          validator_utils.get_inline_datum(cache.output)
+        expect datum.client_token == token
+        expect datum.client_address == input.output.address
+        expect datum.token.name == cache_identity.token_name(token)
+        expect migration.contains(cache.output, datum.token)
+        let continuation =
+          migration.unique_output(transaction.outputs, datum.token)
+        and {
+          continuation.address == cache.output.address,
+          continuation.reference_script == cache.output.reference_script,
+          validator_utils.preserves_state_value(
+            cache.output.value,
+            continuation.value,
+          ),
+          continuation.datum == InlineDatum(
+            CacheDatum {
+              ..datum,
+              client_address: migration.role_address(target, role),
+            },
+          ),
+        }
+      }
+      _ -> False
+    }
   expect input.output.address == migration.role_address(registry.current, role)
   expect migration.contains(input.output, token)
   expect InlineDatum(_) = input.output.datum
