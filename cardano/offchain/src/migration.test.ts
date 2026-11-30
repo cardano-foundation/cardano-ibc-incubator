@@ -7,7 +7,10 @@ import {
   assertRejects,
 } from "@std/assert";
 import {
+  applyDoubleCborEncoding,
+  Constr,
   Data,
+  fromText,
   getAddressDetails,
   Lucid,
   PROTOCOL_PARAMETERS_DEFAULT,
@@ -30,8 +33,13 @@ import {
   buildMigrationTransaction,
   readRegistry,
 } from "./migration-transactions.ts";
-import { generateIdentifierTokenName } from "./utils.ts";
+import { generateIdentifierTokenName, generateTokenName } from "./utils.ts";
 import {
+  encodeValidatorCache,
+  validatorCacheToken,
+} from "./tendermint-cache.ts";
+import {
+  bech32Address,
   Proposal,
   Registry,
   RegistryRedeemer,
@@ -66,7 +74,7 @@ const EMERGENCY_WALLET = walletFromSeed("zoo ".repeat(11) + "wrong", {
 const EMERGENCY_AUTHORITY =
   getAddressDetails(EMERGENCY_WALLET.address).paymentCredential!.hash;
 const START = 1_700_000_000_000;
-async function fixture() {
+async function fixture(evaluator = createCardanoScalusEvaluator()) {
   const address = walletFromSeed(SEED, { network: "Custom" }).address;
   const emulator = new Emulator(
     Array.from(
@@ -82,7 +90,7 @@ async function fixture() {
   );
   emulator.time = START;
   const lucid = await Lucid(emulator, "Custom", {
-    evaluator: createCardanoScalusEvaluator(),
+    evaluator,
     slotConfig: customEmulatorSlotConfig(emulator),
   });
   lucid.selectWallet.fromSeed(SEED);
@@ -1033,4 +1041,158 @@ Deno.test("compiled registry executes immediate separate-authority restriction a
     "emergency quorum",
   );
   await submit(await build({ Restrict: { mask: 15n } }, [authority]));
+});
+
+Deno.test("client migration preserves the cache reference script and state", async () => {
+  const evaluator = createCardanoScalusEvaluator();
+  const evaluated: Awaited<ReturnType<typeof evaluator.evaluate>>[] = [];
+  const { lucid, emulator, plan, successor, unit, utxos } = await fixture({
+    ...evaluator,
+    evaluate: async (input) => {
+      const result = await evaluator.evaluate(input);
+      evaluated.push(result);
+      return result;
+    },
+  });
+  emulator.evaluateTx = () => {
+    throw new Error("The migration must evaluate the production UPLC scripts");
+  };
+  // Seed authenticated existing state. Client admission is covered separately.
+  const seed = (utxo: UTxO) => {
+    emulator.ledger[utxo.txHash + utxo.outputIndex] = { utxo, spent: false };
+    return utxo;
+  };
+  const reference = (utxo: UTxO, script: typeof plan.mockToken.script) =>
+    seed({
+      ...utxo,
+      address: plan.referenceHolder.address,
+      assets: { lovelace: 100_000_000n },
+      scriptRef: { ...script, script: applyDoubleCborEncoding(script.script) },
+    });
+  const registry = structuredClone(plan.registry!);
+  registry.phase = {
+    Moving: {
+      target: successor.implementation,
+      limits: { clients: 1n, connections: 0n, channels: 0n },
+      next: { clients: 0n, connections: 0n, channels: 0n },
+      registration: {
+        port_token: registry.token,
+        module_token: registry.token,
+        module_script_hash: plan.spendTransferModule.hash,
+      },
+      escrow_remaining: "00".repeat(32),
+      module_moved: false,
+    },
+  };
+  const clientToken = {
+    policyId: registry.identity.client_policy,
+    name: await generateTokenName(
+      { policy_id: registry.host_policy, name: fromText("ibc_host_state") },
+      fromText("ibc_client"),
+      0n,
+    ),
+  };
+  const client: UTxO = {
+    ...utxos[0],
+    address: bech32Address("Custom", registry.current.addresses[1]),
+    assets: {
+      lovelace: 20_000_000n,
+      [clientToken.policyId + clientToken.name]: 1n,
+    },
+    datum: Data.to(
+      new Constr(0, [
+        new Constr(0, [
+          new Constr(0, [
+            fromText("testchain-1"),
+            new Constr(0, [1n, 3n]),
+            1_209_600_000_000_000n,
+            1_814_400_000_000_000n,
+            10_000_000_000n,
+            new Constr(0, [0n, 0n]),
+            new Constr(0, [0n, 1n]),
+            [],
+            [],
+          ]),
+          new Map(),
+          new Map(),
+          new Map(),
+        ]),
+        new Constr(0, [clientToken.policyId, clientToken.name]),
+        "00".repeat(32),
+      ]),
+    ),
+  };
+  const cache = {
+    clientToken,
+    token: validatorCacheToken(clientToken, plan.cacheMint.hash),
+    clientAddress: client.address,
+    records: [{ root: "ab".repeat(32), count: 4, totalPower: 100n }],
+  };
+  const cacheUtxo: UTxO = {
+    ...utxos[1],
+    address: plan.cacheSpend.address,
+    assets: {
+      lovelace: 20_000_000n,
+      [cache.token.policyId + cache.token.name]: 1n,
+    },
+    datum: encodeValidatorCache(cache),
+    scriptRef: {
+      ...plan.mockToken.script,
+      script: applyDoubleCborEncoding(plan.mockToken.script.script),
+    },
+  };
+  const { tx } = await buildMigrationTransaction(lucid, unit, {
+    registry: seed({
+      ...utxos[2],
+      address: plan.implementationRegistry!.address,
+      assets: { lovelace: 20_000_000n, [unit]: 1n },
+      datum: Data.to(registry, Registry),
+    }),
+    registryReference: reference(utxos[3], plan.implementationRegistry!.script),
+    object: seed(client),
+    objectReference: reference(utxos[4], plan.spendClient.script),
+    clientCache: {
+      utxo: seed(cacheUtxo),
+      reference: reference(utxos[5], plan.cacheSpend.script),
+      cache,
+    },
+    validFrom: START,
+    validTo: START + 1000,
+  }, { MoveCore: { role: 1n } });
+  const complete = await tx.complete({ localUPLCEval: true });
+  assert(evaluated.length > 0);
+  for (const result of evaluated) {
+    assertEquals(result.length, 3);
+    assertEquals(result.map((redeemer) => redeemer.redeemer_tag), [
+      "spend",
+      "spend",
+      "spend",
+    ]);
+    assertEquals(
+      new Set(result.map((redeemer) => redeemer.redeemer_index)).size,
+      3,
+    );
+  }
+  await (await complete.sign.withWallet().complete()).submit();
+  emulator.awaitBlock();
+  const output = await lucid.utxoByUnit(
+    cache.token.policyId + cache.token.name,
+  );
+  assert(output);
+  assert(output.scriptRef);
+  assertEquals(
+    validatorToScriptHash(output.scriptRef),
+    validatorToScriptHash(cacheUtxo.scriptRef!),
+  );
+  assertEquals(output.assets, cacheUtxo.assets);
+  assertEquals(
+    output.datum,
+    encodeValidatorCache({
+      ...cache,
+      clientAddress: bech32Address(
+        "Custom",
+        successor.implementation.addresses[1],
+      ),
+    }),
+  );
 });
