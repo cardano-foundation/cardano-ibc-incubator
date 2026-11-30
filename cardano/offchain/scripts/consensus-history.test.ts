@@ -85,7 +85,7 @@ const proofSpecs = [[33n, 4n, 12n], [32n, 1n, 1n]].map(([size, min, max]) =>
 const consensus = (time: bigint) =>
   new Constr(0, [time, "22".repeat(32), new Constr(0, ["33".repeat(32)])]);
 
-async function fixture(
+export async function fixture(
   historyCount: number,
   recovery = false,
   unexpired = false,
@@ -593,6 +593,22 @@ async function fixture(
   async function recover(
     mutation?: "missing-history" | "changed-metadata" | "wrong-root",
     preserveReserve = false,
+    gatewayBuilder?: (context: {
+      lucid: Awaited<ReturnType<typeof Lucid>>;
+      emulator: Emulator;
+      deployment: Parameters<typeof withClientRecoveryApproval>[2];
+      client: UTxO;
+      substitute: UTxO;
+      host: UTxO;
+      executorAddress: string;
+      references: {
+        hostStateStt: UTxO;
+        spendClient: UTxO;
+        recoverClient: UTxO;
+      };
+      histories: string[];
+      insertion: { newRoot: string; siblings: string[] };
+    }) => Promise<TxSignBuilder>,
   ) {
     // Main preserves the complete state inventory across a client transition.
     if (preserveReserve) {
@@ -759,6 +775,9 @@ async function fixture(
           }, Registry),
         }, registry.assets);
     let builder = recoveryBuilder();
+    let deployment:
+      | Parameters<typeof withClientRecoveryApproval>[2]
+      | undefined;
     if (governedPlan) {
       const registryUnit = governedPlan.registry!.token.policy_id +
         governedPlan.registry!.token.name;
@@ -809,49 +828,67 @@ async function fixture(
         attachApproval(registry).complete({ localUPLCEval: true })
       );
       emulator.awaitSlot(86_432);
+      deployment = {
+        hostStateNFT: { policyId: hostPolicy, name: HOST_NAME },
+        migration: {
+          profile: "cardano-ibc-compatible-v6",
+          registryUnit,
+          registryAddress: governedPlan.implementationRegistry!.address,
+          generation: "1",
+          compatibility: governedPlan.registry!.current.compatibility,
+          originalAddresses: governedPlan.registry!.current.addresses.map((
+            address,
+          ) => bech32Address("Preprod", address)),
+        },
+        validators: {
+          hostStateStt: { address: hostAddress },
+          spendClient: { address: clientAddress },
+          spendConnection: { address: governedPlan.spendConnection.address },
+          spendChannel: {
+            address: governedPlan.spendingChannel.base.address,
+          },
+          spendTransferModule: {
+            address: governedPlan.spendTransferModule.address,
+          },
+          mintClientStt: { scriptHash: clientPolicyId },
+          mintConnectionStt: { scriptHash: governedPlan.mintConnection.hash },
+          mintChannelStt: { scriptHash: governedPlan.mintChannel.hash },
+          mintTransferEscrowShard: {
+            scriptHash: governedPlan.mintTransferEscrowShard.hash,
+          },
+        },
+        modules: {
+          transfer: { address: governedPlan.spendTransferModule.address },
+        },
+      };
       builder = await withClientRecoveryApproval(
         lucid,
         recoveryBuilder(),
-        {
-          hostStateNFT: { policyId: hostPolicy, name: HOST_NAME },
-          migration: {
-            profile: "cardano-ibc-compatible-v6",
-            registryUnit,
-            registryAddress: governedPlan.implementationRegistry!.address,
-            generation: "1",
-            compatibility: governedPlan.registry!.current.compatibility,
-            originalAddresses: governedPlan.registry!.current.addresses.map((
-              address,
-            ) => bech32Address("Preprod", address)),
-          },
-          validators: {
-            hostStateStt: { address: hostAddress },
-            spendClient: { address: clientAddress },
-            spendConnection: { address: governedPlan.spendConnection.address },
-            spendChannel: {
-              address: governedPlan.spendingChannel.base.address,
-            },
-            spendTransferModule: {
-              address: governedPlan.spendTransferModule.address,
-            },
-            mintClientStt: { scriptHash: clientPolicyId },
-            mintConnectionStt: { scriptHash: governedPlan.mintConnection.hash },
-            mintChannelStt: { scriptHash: governedPlan.mintChannel.hash },
-            mintTransferEscrowShard: {
-              scriptHash: governedPlan.mintTransferEscrowShard.hash,
-            },
-          },
-          modules: {
-            transfer: { address: governedPlan.spendTransferModule.address },
-          },
-        },
+        deployment,
         clientPolicyId + clientName,
         clientPolicyId + substituteName,
         emulator.now(),
         emulator.now() + 30_000,
       );
     }
-    const completed = await builder.complete({ localUPLCEval: true });
+    const completed = gatewayBuilder
+      ? await gatewayBuilder({
+        lucid,
+        emulator,
+        deployment: deployment!,
+        client,
+        substitute,
+        host,
+        executorAddress: executor.address,
+        references: {
+          hostStateStt: references[0],
+          spendClient: recoveryReferences[0],
+          recoverClient: references[2],
+        },
+        histories: histories.map(encodeStored),
+        insertion: { newRoot: nextHistoryRoot, siblings: historySiblings },
+      })
+      : await builder.complete({ localUPLCEval: true });
     const signerFixture = signerEvidence(
       "recovery",
       completed,
