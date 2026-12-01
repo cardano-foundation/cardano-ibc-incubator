@@ -36,6 +36,8 @@ import {
 
 type TransferResultProps = {
   intent?: FundedIntent;
+  submissionPending?: boolean;
+  onRetrySubmission?: () => Promise<void>;
   // eslint-disable-next-line no-unused-vars
   setIsSubmitted: (isSubmitted: boolean) => void;
   resetLastTxData: () => void;
@@ -274,6 +276,8 @@ const buildRouteHopProgress = (params: {
 
 export const TransferResult = ({
   intent,
+  submissionPending = false,
+  onRetrySubmission,
   setIsSubmitted,
   estReceiveAmount,
   estTime,
@@ -285,6 +289,26 @@ export const TransferResult = ({
   const { handleReset, fromNetwork, toNetwork, selectedToken, sendAmount } =
     useContext(TransferContext);
   const [intentStatus, setIntentStatus] = useState<IntentStatus>();
+  const [retryingSubmission, setRetryingSubmission] = useState(false);
+  const [submissionError, setSubmissionError] = useState('');
+  const submissionUnresolved =
+    submissionPending && (!intentStatus || intentStatus.stage === 'pending');
+  const retrySubmission = async () => {
+    if (!onRetrySubmission) return;
+    setRetryingSubmission(true);
+    setSubmissionError('');
+    try {
+      await onRetrySubmission();
+    } catch (error) {
+      setSubmissionError(
+        error instanceof Error
+          ? error.message
+          : 'Submission could not be confirmed.',
+      );
+    } finally {
+      setRetryingSubmission(false);
+    }
+  };
   const includedIntentTx =
     intentStatus?.stage === 'sent' ? intentStatus.packetTxHash : undefined;
   const packetTxHash = intent ? includedIntentTx : lastTxHash;
@@ -450,6 +474,28 @@ export const TransferResult = ({
         }}
       >
         <Box display="inline-grid" gap={4} position="relative" pt={4}>
+          {submissionUnresolved && (
+            <Box p={4} borderWidth="1px" borderRadius="8px">
+              <Text>
+                Waiting to confirm submission. Your signed transfer is saved in
+                this browser and tracking will resume after a refresh.
+              </Text>
+              <Text fontSize="sm">
+                Retry sends the same transaction without creating another
+                payment or requesting another signature.
+              </Text>
+              <Button
+                mt={3}
+                onClick={retrySubmission}
+                isLoading={retryingSubmission}
+              >
+                Retry saved transaction
+              </Button>
+              {submissionError && (
+                <Text color="orange.300">{submissionError}</Text>
+              )}
+            </Box>
+          )}
           {intent && (
             <CardanoIntentProgress intent={intent} onStatus={setIntentStatus} />
           )}
@@ -794,6 +840,7 @@ export const TransferResult = ({
               bg={COLOR.neutral_6}
               border="1px solid #FFFFFF0D"
               onClick={handleBackToTransfer}
+              isDisabled={submissionUnresolved}
               color={COLOR.neutral_1}
               _hover={{
                 bg: COLOR.neutral_6,

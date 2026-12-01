@@ -4,6 +4,15 @@
 This Next.js frontend supports Cardano transfers with the local `v8-classic`
 Cosmos fixture or Injective in public testnet and mainnet modes.
 
+Before broadcasting a Cardano transfer, the browser saves the signed transaction,
+its locally calculated hash and the information needed to track it. If storage
+is unavailable, the transfer is not broadcast. After a lost submission response
+or a page refresh, tracking resumes and **Retry saved transaction** resends the
+same transaction without another signature or a new payment. An uncertain
+submission blocks starting another transfer until submission is acknowledged or
+the funded request is observed on chain. Expired transactions are not rebuilt
+automatically.
+
 ## Setup
 Create `.env` files with the following variables. Chain settings are read when
 the server starts; the optional base path is the one exception because Next.js

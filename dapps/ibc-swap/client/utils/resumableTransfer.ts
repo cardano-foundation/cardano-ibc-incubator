@@ -6,6 +6,10 @@ const RESUMABLE_TRANSFER_STORAGE_KEY = 'ibc-swap:resumable-transfer:v1';
 
 export type ResumableTransferRecord = {
   version: 1;
+  cardanoSubmission?: {
+    signedTxCbor: string;
+    status: 'pending' | 'submitted';
+  };
   intent?: FundedIntent;
   sourceTxHash: string;
   sourceChainId: string;
@@ -101,14 +105,37 @@ const tryBrowserUpdate = (update: () => void): boolean => {
 
 export const persistResumableTransfer = (
   record: ResumableTransferRecord,
+  requireStorage = false,
 ): PersistResumableTransferResult => {
-  if (!canUseBrowserStorage()) return { stored: false, urlUpdated: false };
+  if (!canUseBrowserStorage()) {
+    if (requireStorage)
+      throw new Error(
+        'Browser storage is unavailable. Transfer was not broadcast.',
+      );
+    return { stored: false, urlUpdated: false };
+  }
   const stored = tryBrowserUpdate(() =>
     window.localStorage.setItem(
       RESUMABLE_TRANSFER_STORAGE_KEY,
       JSON.stringify(record),
     ),
   );
+  if (
+    requireStorage &&
+    (!stored ||
+      !tryBrowserUpdate(() => {
+        if (
+          window.localStorage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) !==
+          JSON.stringify(record)
+        ) {
+          throw new Error('Transfer recovery record was not saved.');
+        }
+      }))
+  ) {
+    throw new Error(
+      'Unable to save transfer recovery information. Transfer was not broadcast.',
+    );
+  }
 
   // Keep the source tx in the URL so a hard refresh can resume polling.
   const urlUpdated = tryBrowserUpdate(() => {
