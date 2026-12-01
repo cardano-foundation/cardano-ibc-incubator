@@ -73,7 +73,7 @@ func TestClientStateProofPathNamespace(t *testing.T) {
 			consensus := newProbabilisticTestConsensusState(testBlockHash("path-proof"))
 			consensus.IbcStateRoot = root
 			setTestPacketSnapshot(t, consensus, height.RevisionHeight)
-			cs, _ := installTestCheckpoint(t, ctx.WithBlockTime(ctx.BlockTime().Add(-state.SharedSnapshotChallengePeriod-time.Second)), cdc, clientStore, input, consensus)
+			cs, _ := installTestCheckpoint(t, ctx.WithBlockTime(ctx.BlockTime().Add(-state.VerificationRetentionGracePeriod-time.Second)), cdc, clientStore, input, consensus)
 
 			verify := func(path exported.Path) error {
 				if membership {

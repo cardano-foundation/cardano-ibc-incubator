@@ -31,7 +31,7 @@ func newBoundaryTestApp(t *testing.T, now time.Time) (*simapp.SimApp, sdk.Contex
 	t.Cleanup(func() { require.NoError(t, app.Close()) })
 	RegisterInterfaces(app.InterfaceRegistry())
 	ctx := app.NewContextLegacy(false, cmtproto.Header{ChainID: "boundary-test-1", Height: 100, Time: now})
-	ctx = withTestHostProgress(ctx)
+	ctx = (ctx)
 	store := app.IBCKeeper.ClientKeeper.ClientStore(ctx, ModuleName+"-0")
 	params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
 	params.AllowedClients = append(params.AllowedClients, ModuleName)
@@ -89,7 +89,6 @@ func nativeSettlementHeaderAtAnchor(t *testing.T, original *ProbabilisticHeader,
 
 // Register the same client route as the compatibility profile's simd.
 func registerCapacityClient(app *simapp.SimApp) {
-	InstallHostLiveness(app)
 	RegisterInterfaces(app.InterfaceRegistry())
 }
 

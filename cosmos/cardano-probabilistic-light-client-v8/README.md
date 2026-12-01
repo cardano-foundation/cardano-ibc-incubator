@@ -87,12 +87,6 @@ Consumers can then require it with:
 go get github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8@v0.1.9
 ```
 
-## Epoch challenge deployment
+## Certified stake
 
-Only an uncertified stake distribution starts a six-hour challenge window.
-A matching Mithril certificate removes that wait. Host interruptions pause an
-unfinished window without restarting elapsed time or re-locking usable roots.
-Bootstrap requires Mithril certification. Authorized recovery adopts a usable
-substitute without a new stake challenge. Dependent updates and proof use still
-require a completed host block after their own cutoff. See [operation, migration and remaining trust
-assumptions](../../docs/probabilistic-light-client.md#epoch-context-challenge-window).
+Every epoch requires Mithril-certified stake before updates or proofs can use it. Missing certificates leave the epoch pending. Elapsed time and host downtime never authenticate stake. No global ante handler or block hook is installed. See `PORTING.md` for the coordinated binary upgrade and existing-client requirements.

@@ -23,8 +23,9 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	probabilisticcore "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
-	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 )
+
+const testEpochInterval = 6 * time.Hour
 
 func newProbabilisticTestCodec() codec.BinaryCodec {
 	registry := codectypes.NewInterfaceRegistry()
@@ -49,7 +50,7 @@ func newProbabilisticTestClientStore(t *testing.T, keyName string) (sdk.Context,
 		Time:    time.Unix(1_700_000_000, 0),
 	}, false, log.NewNopLogger())
 
-	return withTestHostProgress(ctx), stateStore.GetKVStore(key)
+	return (ctx), stateStore.GetKVStore(key)
 }
 
 func newProbabilisticTestClientState() *ClientState {
@@ -292,18 +293,6 @@ func testAdapterPoolRegistry(epoch uint64, entries []*StakeDistributionEntry) *P
 		result.Effective = append(result.Effective, binding)
 	}
 	return result
-}
-
-// Unit tests advance a virtual uninterrupted clock. Live hosts use InstallHostLiveness.
-func withTestHostProgress(ctx sdk.Context) sdk.Context {
-	return ctx.WithValue(hostProgressContextKey{}, hostProgressProvider(func(current sdk.Context) *state.HostProgress {
-		return &state.HostProgress{Height: current.BlockHeight(), TimeUnixNs: uint64(current.BlockTime().UnixNano()), PreviousTimeUnixNs: uint64(current.BlockTime().UnixNano() - 1), ClockID: 1, ObservationTime: uint64(current.BlockTime().UnixNano()), PreviousObservationTime: uint64(current.BlockTime().UnixNano() - 1)}
-	}))
-}
-
-// Seed the test genesis with its previously committed observation clock.
-func seedAcceptanceHostProgress(ctx sdk.Context, _ *storetypes.KVStoreKey) {
-	ctx.KVStore(SharedStoreKey).Set(hostProgressKey, encodeHostProgress(&state.HostProgress{Height: 0, TimeUnixNs: uint64(ctx.BlockTime().UnixNano() - 1), PreviousTimeUnixNs: uint64(ctx.BlockTime().UnixNano() - 2), ClockID: 1, ObservationTime: uint64(ctx.BlockTime().UnixNano() - 1), PreviousObservationTime: uint64(ctx.BlockTime().UnixNano() - 2)}))
 }
 
 // installTestCheckpoint prepares explicit trusted fixture data using the same

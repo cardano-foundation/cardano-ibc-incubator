@@ -1,10 +1,7 @@
 package state
 
 import (
-	"math"
 	"time"
-
-	errorsmod "cosmossdk.io/errors"
 )
 
 // The production envelope is per transaction. The logical observation keeps the
@@ -20,14 +17,9 @@ const MaxVerificationWorkGas = MaxOperationGas - 10000000
 // This safety cap also applies to bootstrap imports. The response budget uses
 // the tighter maximum number of authentic observation operations.
 const MaxObservationSteps = uint32(4096)
-const SharedSnapshotChallengePeriod = 6 * time.Hour
+
+// VerificationRetentionGracePeriod retains evidence after client trust expires.
+// It never makes a stake table usable.
+const VerificationRetentionGracePeriod = 6 * time.Hour
 const SupportedInclusionTimePerStep = 8 * time.Second
 const SupportedDetectionAndPreparationTime = 30 * time.Minute
-
-func sharedSnapshotChallengeDeadline(ctx Context) (uint64, error) {
-	now := ctx.BlockTime().UnixNano()
-	if now <= 0 || now > math.MaxInt64-int64(SharedSnapshotChallengePeriod) {
-		return 0, errorsmod.Wrap(ErrInvalidTimestamp, "host time cannot represent the bounded challenge deadline")
-	}
-	return uint64(now + int64(SharedSnapshotChallengePeriod)), nil
-}

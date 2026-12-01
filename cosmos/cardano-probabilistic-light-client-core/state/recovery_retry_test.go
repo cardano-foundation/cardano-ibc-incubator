@@ -67,7 +67,7 @@ func pendingRecovery(t *testing.T, shared storetypes.KVStore, client *ClientStat
 func TestFailedSnapshotRecoveryCanBeReplacedByAuthorizedRetry(t *testing.T) {
 	_, consensus := compactTrustedFixture(t, 65)
 	shared := dbadapter.Store{DB: dbm.NewMemDB()}
-	ctx := Context{HostProgress: testHostProgress, Time: time.Unix(0, int64(consensus.Timestamp)).Add(time.Hour), Height: 100, SelfHeight: NewHostHeight(0, 100), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
+	ctx := Context{Time: time.Unix(0, int64(consensus.Timestamp)).Add(time.Hour), Height: 100, SelfHeight: NewHostHeight(0, 100), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
 	cdc := jsonTestCodec{}
 	subject, private := recoveryRetryClient(t, ctx, cdc, 0, 10, 10)
 	bad, badStore := recoveryRetryClient(t, ctx, cdc, 10, 11, 9)
@@ -115,7 +115,7 @@ func TestFailedSnapshotRecoveryCanBeReplacedByAuthorizedRetry(t *testing.T) {
 func TestSnapshotRecoveryRechecksExpiryAndAllowsFreshAuthorization(t *testing.T) {
 	_, consensus := compactTrustedFixture(t, 65)
 	shared := dbadapter.Store{DB: dbm.NewMemDB()}
-	ctx := Context{HostProgress: testHostProgress, Time: time.Unix(0, int64(consensus.Timestamp)).Add(time.Hour), Height: 100, SelfHeight: NewHostHeight(0, 100), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
+	ctx := Context{Time: time.Unix(0, int64(consensus.Timestamp)).Add(time.Hour), Height: 100, SelfHeight: NewHostHeight(0, 100), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
 	cdc := jsonTestCodec{}
 	subject, private := recoveryRetryClient(t, ctx, cdc, 0, 10, 10)
 	old, oldStore := recoveryRetryClient(t, ctx, cdc, 10, 11, 11)
@@ -147,7 +147,7 @@ func TestSnapshotRecoveryRechecksExpiryAndAllowsFreshAuthorization(t *testing.T)
 func TestSnapshotRecoveryRejectsSubstituteGenerationChange(t *testing.T) {
 	_, consensus := compactTrustedFixture(t, 65)
 	shared := dbadapter.Store{DB: dbm.NewMemDB()}
-	ctx := Context{HostProgress: testHostProgress, Time: time.Unix(0, int64(consensus.Timestamp)).Add(time.Hour), Height: 100, SelfHeight: NewHostHeight(0, 100), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
+	ctx := Context{Time: time.Unix(0, int64(consensus.Timestamp)).Add(time.Hour), Height: 100, SelfHeight: NewHostHeight(0, 100), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
 	cdc := jsonTestCodec{}
 	subject, private := recoveryRetryClient(t, ctx, cdc, 0, 10, 10)
 	substitute, substitutePrivate := recoveryRetryClient(t, ctx, cdc, 10, 11, 11)

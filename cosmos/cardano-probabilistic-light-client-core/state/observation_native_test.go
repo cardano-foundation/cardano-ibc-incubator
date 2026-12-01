@@ -37,9 +37,10 @@ func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + 2*time.Second)
+
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + 2*time.Second)
 	base := bytes.Clone(client.CheckpointReference)
+	certifyTestEpoch(t, ctx, cdc, private, client, fixture.Header.NewEpochContext)
 	plan, err := BuildObservationPlan(client, fixture.Header, nil, uint64(len(fixture.Client.EpochStakeDistribution)), 4)
 	require.NoError(t, err)
 	for _, step := range plan.Steps {
@@ -60,7 +61,7 @@ func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	require.Equal(t, base, client.CheckpointReference)
 	session, err = loadObservationSession(shared, client, plan.SessionID[:])
 	require.NoError(t, err)
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + time.Second)
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + time.Second)
 	activate.ObservationChunk.Sequence = session.Sequence + 1
 	runObservationStep(t, ctx, cdc, private, client, activate)
 	require.NotEqual(t, base, client.CheckpointReference)
@@ -162,8 +163,10 @@ func TestReceiptChallengeAndRecoveryUsePinnedHistory(t *testing.T) {
 	require.NoError(t, err)
 	substitute, _, err := initializeTrusted(t, ctx, cdc, substitutePrivate, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + 2*time.Second)
+
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + 2*time.Second)
+	certifyTestEpoch(t, ctx, cdc, subjectPrivate, subject, fixture.Header.NewEpochContext)
+	certifyTestEpoch(t, ctx, cdc, substitutePrivate, substitute, fixture.Header.NewEpochContext)
 	plan, err := BuildObservationPlan(subject, fixture.Header, nil, 13, 4)
 	require.NoError(t, err)
 	for _, step := range plan.Steps {
@@ -197,7 +200,7 @@ func TestReceiptChallengeAndRecoveryUsePinnedHistory(t *testing.T) {
 	require.NoError(t, err)
 	activation := &ProbabilisticHeader{ObservationChunk: &ObservationChunk{Operation: ObservationActivate, SessionId: honest.SessionID[:], Sequence: stable.Sequence + 1}}
 	runObservationStep(t, ctx, cdc, substitutePrivate, substitute, activation)
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + time.Second)
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + time.Second)
 	activation.ObservationChunk.Sequence++
 	runObservationStep(t, ctx, cdc, substitutePrivate, substitute, activation)
 	receipt, err := loadVerifiedObservation(shared, substitute, stable.Receipt)
@@ -215,7 +218,7 @@ func TestReceiptChallengeAndRecoveryUsePinnedHistory(t *testing.T) {
 	require.Equal(t, substitute.CheckpointReference, subject.CheckpointReference)
 	require.Error(t, subject.VerifyClientMessage(ctx, cdc, subjectPrivate, evidence), "old-generation receipts cannot freeze recovered state")
 	require.False(t, subject.CheckForMisbehaviour(ctx, cdc, subjectPrivate, evidence))
-	require.Error(t, subject.verifyEpochUsable(ctx, substitute.CurrentEpoch), "recovery gives replacement roots a fresh deadline")
+	require.NoError(t, subject.verifyEpochUsable(ctx, subjectPrivate, substitute.CurrentEpoch), "recovery retains certified stake")
 	// Bounded cleanup must leave replacement pages owned by the subject even
 	// after deleting discarded sessions and pruning the substitute's old owners.
 	for i := 0; i < 20; i++ {
@@ -233,7 +236,8 @@ func TestStagingRetriesAndOrderingDoNotChangeDeadlines(t *testing.T) {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
+
+	certifyTestEpoch(t, ctx, cdc, private, client, fixture.Header.NewEpochContext)
 	plan, err := BuildObservationPlan(client, fixture.Header, nil, 13, 4)
 	require.NoError(t, err)
 	runObservationStep(t, ctx, cdc, private, client, plan.Steps[0])
@@ -330,9 +334,10 @@ func TestNativeReceiptsIgnoreDifferentTemporaryTails(t *testing.T) {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
+
 	receipts := [][]byte{}
 	for _, header := range []*ProbabilisticHeader{&earlier, fixture.Fork} {
+		certifyTestEpoch(t, ctx, cdc, private, client, header.NewEpochContext)
 		plan, err := BuildObservationPlan(client, header, nil, 13, 4)
 		require.NoError(t, err)
 		for _, step := range plan.Steps {
