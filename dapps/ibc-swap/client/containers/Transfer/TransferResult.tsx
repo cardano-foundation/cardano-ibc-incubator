@@ -35,6 +35,11 @@ import {
 } from './index.style';
 
 type TransferResultProps = {
+  submissionStatus?: 'unknown' | 'accepted' | 'observed';
+  submissionMessage?: string;
+  retryingSubmission?: boolean;
+  onRetrySubmission?: () => void;
+  onIntentObserved?: () => void;
   intent?: FundedIntent;
   // eslint-disable-next-line no-unused-vars
   setIsSubmitted: (isSubmitted: boolean) => void;
@@ -273,6 +278,11 @@ const buildRouteHopProgress = (params: {
 };
 
 export const TransferResult = ({
+  submissionStatus,
+  submissionMessage,
+  retryingSubmission,
+  onRetrySubmission,
+  onIntentObserved,
   intent,
   setIsSubmitted,
   estReceiveAmount,
@@ -421,7 +431,16 @@ export const TransferResult = ({
       }),
     );
 
+  const submissionUnresolved = Boolean(
+    submissionStatus && submissionStatus !== 'observed',
+  );
+  const handleIntentStatus = (status: IntentStatus) => {
+    setIntentStatus(status);
+    if (status.stage !== 'pending') onIntentObserved?.();
+  };
+
   const handleBackToTransfer = () => {
+    if (submissionUnresolved) return;
     resetLastTxData();
     handleReset();
     setIsSubmitted(false);
@@ -431,8 +450,15 @@ export const TransferResult = ({
     return (
       <StyledWrapContainer>
         <Box p={4}>
-          <CardanoIntentProgress intent={intent} onStatus={setIntentStatus} />
-          <Button mt={4} onClick={handleBackToTransfer}>
+          <CardanoIntentProgress
+            intent={intent}
+            onStatus={handleIntentStatus}
+          />
+          <Button
+            mt={4}
+            isDisabled={submissionUnresolved}
+            onClick={handleBackToTransfer}
+          >
             Start another transfer
           </Button>
         </Box>
@@ -450,8 +476,31 @@ export const TransferResult = ({
         }}
       >
         <Box display="inline-grid" gap={4} position="relative" pt={4}>
+          {submissionUnresolved && (
+            <Box p={4} borderWidth="1px" borderRadius="8px">
+              <Text fontWeight="bold">
+                {submissionStatus === 'unknown'
+                  ? 'Submission outcome unknown'
+                  : 'Waiting for funding confirmation'}
+              </Text>
+              <Text>
+                {submissionMessage ||
+                  'Your signed transaction is saved. Tracking will resume after a reload. Do not create a replacement transfer while its outcome is unknown.'}
+              </Text>
+              <Button
+                mt={3}
+                onClick={onRetrySubmission}
+                isLoading={retryingSubmission}
+              >
+                Retry the same transaction
+              </Button>
+            </Box>
+          )}
           {intent && (
-            <CardanoIntentProgress intent={intent} onStatus={setIntentStatus} />
+            <CardanoIntentProgress
+              intent={intent}
+              onStatus={handleIntentStatus}
+            />
           )}
           <StyledTimerBox>
             <Image width={32} height={32} src={TimerIcon} alt="timer icon" />
@@ -793,6 +842,7 @@ export const TransferResult = ({
             <StyledTransferDetailButton
               bg={COLOR.neutral_6}
               border="1px solid #FFFFFF0D"
+              isDisabled={submissionUnresolved}
               onClick={handleBackToTransfer}
               color={COLOR.neutral_1}
               _hover={{

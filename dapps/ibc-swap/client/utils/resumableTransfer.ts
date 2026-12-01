@@ -6,6 +6,10 @@ const RESUMABLE_TRANSFER_STORAGE_KEY = 'ibc-swap:resumable-transfer:v1';
 
 export type ResumableTransferRecord = {
   version: 1;
+  submission?: {
+    signedTxCbor: string;
+    status: 'unknown' | 'accepted' | 'observed';
+  };
   intent?: FundedIntent;
   sourceTxHash: string;
   sourceChainId: string;
@@ -101,6 +105,7 @@ const tryBrowserUpdate = (update: () => void): boolean => {
 
 export const persistResumableTransfer = (
   record: ResumableTransferRecord,
+  requireStorage = false,
 ): PersistResumableTransferResult => {
   if (!canUseBrowserStorage()) return { stored: false, urlUpdated: false };
   const stored = tryBrowserUpdate(() =>
@@ -109,6 +114,8 @@ export const persistResumableTransfer = (
       JSON.stringify(record),
     ),
   );
+
+  if (requireStorage && !stored) return { stored: false, urlUpdated: false };
 
   // Keep the source tx in the URL so a hard refresh can resume polling.
   const urlUpdated = tryBrowserUpdate(() => {

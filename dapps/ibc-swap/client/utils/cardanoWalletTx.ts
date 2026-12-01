@@ -1,4 +1,5 @@
 import { submitSignedCardanoTx } from '@/apis/restapi/cardano';
+import { submitPreparedCardanoTransaction } from './cardanoSubmission';
 import { getCardanoWalletErrorMessage } from './cardanoWalletStatus';
 import {
   logCardanoWalletDebug,
@@ -204,6 +205,7 @@ const logPreSignDiagnostics = async (
 export async function signAndSubmitCardanoTxWithCip30(
   unsignedTx: string,
   walletName?: string,
+  beforeSubmit?: (txHash: string, signedTxCbor: string) => void,
 ): Promise<string> {
   const provider = resolveCardanoProvider(walletName);
   logCardanoWalletDebug('enable:start', { walletName: provider.name });
@@ -270,6 +272,8 @@ export async function signAndSubmitCardanoTxWithCip30(
     tx.auxiliary_data(),
   ).to_cbor_hex();
 
+  const localTxHash = CML.hash_transaction(tx.body()).to_hex();
+
   logCardanoWalletDebug('assembleSignedTx:success', {
     signedTxLength: signedTx.length,
   });
@@ -283,7 +287,12 @@ export async function signAndSubmitCardanoTxWithCip30(
   const submitStartedAt = Date.now();
   try {
     // Wallets provide witnesses; the dapp backend owns network submission.
-    const txHash = await submitSignedCardanoTx(signedTx);
+    const txHash = await submitPreparedCardanoTransaction(
+      localTxHash,
+      signedTx,
+      beforeSubmit,
+      submitSignedCardanoTx,
+    );
     logCardanoWalletDebug('submitTx:success', {
       walletName: provider.name,
       submitter: 'dapp-backend',

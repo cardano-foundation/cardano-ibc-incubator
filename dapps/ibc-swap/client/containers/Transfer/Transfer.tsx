@@ -52,6 +52,11 @@ import { useSafeCardanoAddress } from '@/hooks/useSafeCardanoAddress';
 import BigNumber from 'bignumber.js';
 import { debounce } from '@/utils/helper';
 import { CARDANO_CHAIN_ID } from '@/configs/runtime';
+import {
+  prepareCardanoSubmission,
+  retryCardanoSubmission,
+} from '@/utils/cardanoSubmission';
+import { submitSignedCardanoTx } from '@/apis/restapi/cardano';
 import { signAndSubmitCardanoTxWithCip30 } from '@/utils/cardanoWalletTx';
 import {
   forgetStoredCardanoWallet,
@@ -364,6 +369,11 @@ const RoutePreview = ({
 
 const Transfer = () => {
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submissionAttempt, setSubmissionAttempt] =
+    useState<ResumableTransferRecord>();
+  const submissionAttemptRef = useRef<ResumableTransferRecord>();
+  const [retryingSubmission, setRetryingSubmission] = useState(false);
+  const [submissionMessage, setSubmissionMessage] = useState('');
   const [fundedIntent, setFundedIntent] = useState<FundedIntent>();
   const [networkList, setNetworkList] = useState<NetworkItemProps[]>([]);
   const [tokenList, setTokenList] = useState<TransferTokenItemProps[]>([]);
@@ -394,6 +404,14 @@ const Transfer = () => {
   } = useWallet();
 
   const resetLastTxData = () => {
+    if (
+      submissionAttemptRef.current?.submission?.status !== 'observed' &&
+      submissionAttemptRef.current
+    )
+      return;
+    submissionAttemptRef.current = undefined;
+    setSubmissionAttempt(undefined);
+    setSubmissionMessage('');
     setEstData(initEstData);
     setLastPrepareFailed(false);
     setLastTxHash('');
@@ -514,6 +532,9 @@ const Transfer = () => {
 
   const restoreResumableTransfer = (record: ResumableTransferRecord) => {
     isRestoringTransferRef.current = true;
+    submittedTxHashRef.current = record.sourceTxHash;
+    submissionAttemptRef.current = record.submission ? record : undefined;
+    setSubmissionAttempt(record.submission ? record : undefined);
     setFundedIntent(record.intent);
     const restoredFromNetwork = networkItemFromChainId(
       record.sourceChainId,
@@ -944,6 +965,34 @@ const Transfer = () => {
     !getSourceWalletMismatch() &&
     verifyAddress(destinationAddress, toNetwork.networkId?.toString());
 
+  const updateSubmissionStatus = (status: 'accepted' | 'observed') => {
+    const { current } = submissionAttemptRef;
+    if (!current?.submission || current.submission.status === 'observed')
+      return;
+    const next = { ...current, submission: { ...current.submission, status } };
+    // A failed status write leaves the original recoverable attempt in storage.
+    persistResumableTransfer(next);
+    submissionAttemptRef.current = next;
+    setSubmissionAttempt(next);
+    setSubmissionMessage('');
+  };
+
+  const retrySubmission = async () => {
+    const { current } = submissionAttemptRef;
+    if (!current || retryingSubmission) return;
+    setRetryingSubmission(true);
+    try {
+      await retryCardanoSubmission(current, submitSignedCardanoTx);
+      updateSubmissionStatus('accepted');
+    } catch {
+      setSubmissionMessage(
+        'Outcome unknown. Keep tracking this transaction. A missing result does not mean it failed.',
+      );
+    } finally {
+      setRetryingSubmission(false);
+    }
+  };
+
   const handleTransferFromCardano = async (
     preparedEstData: EstimateFeeType = estData,
   ) => {
@@ -956,6 +1005,19 @@ const Transfer = () => {
       const txHash = await signAndSubmitCardanoTxWithCip30(
         preparedEstData.msgs[0],
         connectedCardanoWalletName,
+        (hash, signedTxCbor) => {
+          const attempt = prepareCardanoSubmission(
+            buildResumableTransferRecord(hash, preparedEstData),
+            signedTxCbor,
+          );
+          submissionAttemptRef.current = attempt;
+          setSubmissionAttempt(attempt);
+          submittedTxHashRef.current = hash;
+          setLastTxHash(hash);
+          setLastTransferSubmittedAt(attempt.createdAt);
+          setFundedIntent(attempt.intent);
+          setIsSubmitted(true);
+        },
       );
       if (txHash) {
         submittedTxHashRef.current = txHash;
@@ -969,7 +1031,7 @@ const Transfer = () => {
           channel: preparedEstData.intentChannel!,
           signer: cardanoAddress || '',
         });
-        recordSubmittedTransfer(txHash, preparedEstData);
+        updateSubmissionStatus('accepted');
       }
     } catch (e: unknown) {
       logCardanoWalletError('transfer:submit:error', e, {
@@ -977,6 +1039,12 @@ const Transfer = () => {
         elapsedMs: Date.now() - startedAt,
       });
       const message = getCardanoWalletErrorMessage(e);
+      if (submissionAttemptRef.current) {
+        setSubmissionMessage(
+          'Outcome unknown. Tracking the saved transaction. You can retry the same transaction without signing again.',
+        );
+        return;
+      }
       if (isCardanoWalletLockedError(e)) {
         forgetStoredCardanoWallet();
         disconnectCardanoWallet();
@@ -1432,6 +1500,11 @@ const Transfer = () => {
 
   return isSubmitted ? (
     <TransferResult
+      submissionStatus={submissionAttempt?.submission?.status}
+      submissionMessage={submissionMessage}
+      retryingSubmission={retryingSubmission || isProcessingTransfer}
+      onRetrySubmission={retrySubmission}
+      onIntentObserved={() => updateSubmissionStatus('observed')}
       setIsSubmitted={setIsSubmitted}
       estReceiveAmount={estData.estReceiveAmount}
       estFee={estData.estFee}
