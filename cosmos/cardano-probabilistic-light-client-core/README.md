@@ -59,3 +59,5 @@ same decoding and comparison rules. See the
 changing a wire type.
 
 Mithril verification requires positive total stake and a signer stake greater than zero and no greater than that total. These bounds are checked before lottery evaluation, including its always-winning shortcut, and for every signer leaf before membership verification. This tightens certificate acceptance and requires a coordinated partner binary upgrade even though the wire format is unchanged.
+
+Aggregate Mithril verification checks stake bounds, index bounds, uniqueness and quorum before authenticating Merkle membership and the aggregate BLS signature. It evaluates lottery wins only after both authentication checks pass. This avoids lottery arithmetic on unauthenticated certificates but does not replace workload limits and gas accounting for attacker-controlled clients. The verification order changes failure behavior and should be activated in a coordinated partner binary upgrade.

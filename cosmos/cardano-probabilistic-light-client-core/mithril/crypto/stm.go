@@ -68,13 +68,9 @@ func (sig *StmSig) CheckIndices(params *StmParameters, stake Stake, msg []byte, 
 	return nil
 }
 
-// ====================== StmAggrSig implementation ======================
-// Verify all checks from signatures, except for the signature verification itself.
-//
-// Indices and quorum are checked by `CoreVerifier::preliminary_verify` with `msgp`.
-// It collects leaves from signatures and checks the batch proof.
-// After batch proof is checked, it collects and returns the signatures and
-// verification keys to be used by aggregate verification.
+// PreliminaryVerify checks stake, index bounds, uniqueness, quorum and Merkle
+// membership without evaluating lottery wins. The returned keys and signatures
+// still require aggregate BLS verification before any lottery work.
 func (sa *StmAggrSig) PreliminaryVerify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) ([]*Signature, []*VerificationKey, error) {
 	msgp := avk.MTCommitment.ConcatWithMsg(msg)
 	if err := new(CoreVerifier).PreliminaryVerify(avk.TotalStake, sa.Signatures, parameters, msgp); err != nil {
@@ -95,9 +91,9 @@ func (sa *StmAggrSig) PreliminaryVerify(msg []byte, avk *StmAggrVerificationKey,
 
 // Verify aggregate signature, by checking that
 // * each signature contains only valid indices,
-// * the lottery is indeed won by each one of them,
 // * the merkle tree path is valid,
-// * the aggregate signature validates with respect to the aggregate verification key
+// * the aggregate signature validates with respect to the aggregate verification key,
+// * each claimed index wins its lottery, after authentication
 // (aggregation is computed using functions `MSP.BKey` and `MSP.BSig` as described in Section 2.4 of the paper).
 func (sa *StmAggrSig) Verify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) error {
 	msgp := avk.MTCommitment.ConcatWithMsg(msg)
@@ -109,11 +105,18 @@ func (sa *StmAggrSig) Verify(msg []byte, avk *StmAggrVerificationKey, parameters
 	if err := new(Signature).VerifyAggregate(msgp, vks, sigs); err != nil {
 		return err
 	}
+	// Lottery arithmetic only runs for authenticated signer leaves and signatures.
+	for _, sigReg := range sa.Signatures {
+		if err := sigReg.Sig.CheckIndices(parameters, sigReg.RegParty.Stake, msgp, avk.TotalStake); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// Preliminary verification that checks whether indices are unique and the quorum is achieved.
-func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigRegParty, parameters *StmParameters, msg []byte) error {
+// PreliminaryVerify checks stake, index bounds, uniqueness and quorum without
+// evaluating lottery wins. The message argument is unused at this stage.
+func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigRegParty, parameters *StmParameters, _ []byte) error {
 	if totalStake == 0 {
 		return fmt.Errorf("total stake must be positive")
 	}
@@ -141,11 +144,6 @@ func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigR
 		return fmt.Errorf("no quorum: %d < %d", len(uniqueIndices), parameters.K)
 	}
 
-	for _, sigReg := range signatures {
-		if err := sigReg.Sig.CheckIndices(parameters, sigReg.RegParty.Stake, msg, totalStake); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
