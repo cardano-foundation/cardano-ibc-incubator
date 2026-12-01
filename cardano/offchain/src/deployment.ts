@@ -1,3 +1,5 @@
+import { DeploymentJournal, deploymentJournal } from "./deployment-journal.ts";
+import { awaitWalletTx, confirmSignedTx } from "./utils.ts";
 import { writeDeploymentArtifacts } from "./deployment-artifacts.ts";
 import { deriveCardanoNetwork } from "../../../packages/cardano-ibc-tx-builder-runtime/src/bridgeManifest.ts";
 import { Buffer } from "node:buffer";
@@ -196,6 +198,10 @@ export class DeploymentIbcTree {
   private dirty = true;
   private nodesByHeight: Array<Map<bigint, string>> = [];
 
+  snapshot(): Array<[string, string]> {
+    return [...this.leaves];
+  }
+
   set(key: string, valueHex: string): void {
     if (valueHex.length === 0) {
       this.leaves.delete(key);
@@ -353,6 +359,7 @@ const buildBindPortHostStateUpdate = async (
 };
 
 export type DeploymentOptions = {
+  journalDirectory?: string;
   heartbeatSchedule?:
     import("../../../packages/cardano-ibc-tx-builder-runtime/src/heartbeatSchedule.ts").HeartbeatSchedule;
   migration: {
@@ -368,11 +375,99 @@ export const createDeployment = async (
   mode: string | undefined,
   options: DeploymentOptions,
 ) => {
+  const publish = async (deployment: DeploymentTemplate) => {
+    if (mode !== undefined && mode != EMULATOR_ENV) {
+      const networkMagic = Number(Deno.env.get("CARDANO_NETWORK_MAGIC") || 42);
+      const network = deriveCardanoNetwork(networkMagic);
+      await writeDeploymentArtifacts(
+        deployment,
+        {
+          chain_id: Deno.env.get("CARDANO_CHAIN_ID") ||
+            (network === "Custom"
+              ? "cardano-devnet"
+              : `cardano-${network.toLowerCase()}`),
+          network_magic: networkMagic,
+          network,
+        },
+        "./deployments",
+      );
+      console.log(
+        "Bridge manifest saved to ./deployments",
+      );
+    }
+
+    return deployment;
+  };
+  const directory = (options.journalDirectory?.trim() || undefined) ??
+    (Deno.env.get("DEPLOYMENT_JOURNAL_DIR")?.trim() || undefined) ??
+    (mode !== undefined && mode !== EMULATOR_ENV
+      ? "./deployments/recovery"
+      : undefined);
+  if (!directory) {
+    return await publish(await createDeploymentInner(lucid, mode, options));
+  }
+  const sources = await Promise.all([
+    "deployment.ts",
+    "utils.ts",
+    "deployment-journal.ts",
+    "deployment-plan.ts",
+    "deployment-transactions.ts",
+    "../deno.lock",
+    "../../onchain/plutus.json",
+  ].map(async (path) =>
+    await Deno.readTextFile(new URL(path, import.meta.url))
+  ));
+  const fingerprint = await sha256Hex(
+    new TextEncoder().encode(sources.join("\n")),
+  );
+  const journal = await DeploymentJournal.open(directory, {
+    fingerprint,
+    wallet: await lucid.wallet().address(),
+    network: lucid.config().network,
+    protocolParameters: lucid.config().protocolParameters,
+    networkMagic: Deno.env.get("CARDANO_NETWORK_MAGIC") || "42",
+    history: [
+      "YACI_SYNC_START_SLOT",
+      "YACI_SYNC_START_BLOCKHASH",
+      "YACI_SYNC_START_BLOCK_NO",
+    ]
+      .map((key) => Deno.env.get(key) ?? ""),
+    heartbeatSchedule: options.heartbeatSchedule,
+    governance: options.migration.governance,
+    emergency: options.migration.emergency,
+    bootstrapSigners: options.migration.bootstrapSigners,
+  });
+  journal.attach(lucid);
+  try {
+    await journal.reconcile((hash) =>
+      awaitWalletTx(lucid, hash, 1000, 30000, true)
+    );
+    return await publish(
+      await journal.value(
+        "complete",
+        () => createDeploymentInner(lucid, mode, options),
+      ),
+    );
+  } finally {
+    journal.close(lucid);
+  }
+};
+
+const createDeploymentInner = async (
+  lucid: LucidEvolution,
+  mode: string | undefined,
+  options: DeploymentOptions,
+) => {
   if (!options.migration) {
     throw new Error(
       "Every deployment requires migration governance and emergency authority",
     );
   }
+  const journal = deploymentJournal(lucid);
+  const phase = <T>(name: string, run: () => Promise<T>): Promise<T> =>
+    journal ? journal.phase(name, run) : run();
+  const snapshot = <T>(name: string, run: () => Promise<T>): Promise<T> =>
+    journal ? journal.value(name, run) : run();
   console.log("Create governed deployment info");
   // Resolve the replay boundary before submitting any deployment transaction.
   // Public deployments reuse the stable checkpoint selected for their Yaci follower.
@@ -417,16 +512,20 @@ export const createDeployment = async (
     ? walletAddress
     : undefined;
   if (deploymentWalletAddress) {
-    await resetDeploymentCostReport(
-      deploymentWalletAddress,
-      mode,
-      Deno.env.get("CARDANO_NETWORK_MAGIC")?.trim(),
-    );
+    await snapshot("cost-report-initialized", () =>
+      resetDeploymentCostReport(
+        deploymentWalletAddress,
+        mode,
+        Deno.env.get("CARDANO_NETWORK_MAGIC")?.trim(),
+      ));
   }
 
   // The HostState NFT policy id depends on this nonce output reference, so the
   // same UTxO must later be spent by the mint transaction.
-  let signerUtxos = await getLiveWalletUtxos(lucid);
+  let signerUtxos = await snapshot(
+    "initial-wallet",
+    () => getLiveWalletUtxos(lucid),
+  );
   if (signerUtxos.length < 1) throw new Error("No UTXO found.");
 
   let deploymentPlan: DeploymentPlan | undefined;
@@ -483,6 +582,7 @@ export const createDeployment = async (
         ) + "\n",
       );
     }
+    await snapshot("applied-plan", () => Promise.resolve({ plan, nonces }));
     deploymentPlan = plan;
     plannedNonceUtxos = nonces;
   };
@@ -505,43 +605,45 @@ export const createDeployment = async (
     fundedNonceUtxos.length < nonceCount
   ) {
     const address = await lucid.wallet().address();
-    await submitTx(
-      () => {
-        const splitTx = lucid.newTx().collectFrom(signerUtxos);
-        for (let index = 0; index < deploymentSplitOutputCount; index++) {
-          splitTx.pay.ToAddress(address, {
-            lovelace: DEPLOYMENT_NONCE_SPLIT_AMOUNT,
-          });
-        }
-        return splitTx;
-      },
-      lucid,
-      "SplitNonceUtxos",
-      false,
-      false,
-      async (signedTx) => {
-        // A nonce policy depends on the split body hash. Read the exact signed
-        // outputs and preflight their applied scripts before submitting that body.
-        const outputs = signedTx.toTransaction().body().outputs();
-        const hash = CML.TransactionHash.from_hex(signedTx.toHash());
-        const futureWalletUtxos: UTxO[] = [];
-        for (let index = 0; index < outputs.len(); index++) {
-          const output = outputs.get(index);
-          const utxo = coreToUtxo(
-            CML.TransactionUnspentOutput.new(
-              CML.TransactionInput.new(hash, BigInt(index)),
-              output,
-            ),
-          );
-          if (utxo.address === walletAddress) futureWalletUtxos.push(utxo);
-        }
-        await prepareDeploymentPlan(futureWalletUtxos);
-      },
-    );
-    signerUtxos = await getLiveWalletUtxos(
-      lucid,
-      deploymentSplitOutputCount,
-    );
+    await snapshot("nonce-split-result", () =>
+      submitTx(
+        () => {
+          const splitTx = lucid.newTx().collectFrom(signerUtxos);
+          for (let index = 0; index < deploymentSplitOutputCount; index++) {
+            splitTx.pay.ToAddress(address, {
+              lovelace: DEPLOYMENT_NONCE_SPLIT_AMOUNT,
+            });
+          }
+          return splitTx;
+        },
+        lucid,
+        "SplitNonceUtxos",
+        false,
+        false,
+        async (signedTx) => {
+          // A nonce policy depends on the split body hash. Read the exact signed
+          // outputs and preflight their applied scripts before submitting that body.
+          const outputs = signedTx.toTransaction().body().outputs();
+          const hash = CML.TransactionHash.from_hex(signedTx.toHash());
+          const futureWalletUtxos: UTxO[] = [];
+          for (let index = 0; index < outputs.len(); index++) {
+            const output = outputs.get(index);
+            const utxo = coreToUtxo(
+              CML.TransactionUnspentOutput.new(
+                CML.TransactionInput.new(hash, BigInt(index)),
+                output,
+              ),
+            );
+            if (utxo.address === walletAddress) futureWalletUtxos.push(utxo);
+          }
+          await prepareDeploymentPlan(futureWalletUtxos);
+        },
+      ));
+    signerUtxos = await snapshot("split-wallet", () =>
+      getLiveWalletUtxos(
+        lucid,
+        deploymentSplitOutputCount,
+      ));
   }
 
   if (!deploymentPlan) await prepareDeploymentPlan(signerUtxos);
@@ -639,21 +741,31 @@ export const createDeployment = async (
       !plan.registry || !plan.mintImplementationRegistry ||
       !plan.implementationRegistry
     ) throw new Error("Missing preflighted migration artifacts");
-    const bootstrap = await buildRegistryBootstrapTx(lucid, {
-      nonce: reservedNonceUtxos[nonceCount - 1],
-      policy: plan.mintImplementationRegistry.script,
-      address: plan.implementationRegistry.address,
-      registry: plan.registry,
-      signers: migration.bootstrapSigners,
-    }).complete({ localUPLCEval: mode === EMULATOR_ENV });
-    const signed = migration.signRegistryBootstrap
-      ? await migration.signRegistryBootstrap(bootstrap)
-      : await bootstrap.sign.withWallet().complete();
-    const hash = await signed.submit();
-    await lucid.awaitTx(hash);
-    implementationRegistryUtxo = await lucid.utxoByUnit(
-      plan.registry.token.policy_id + plan.registry.token.name,
-    );
+    implementationRegistryUtxo = await phase("registry", async () => {
+      let signed = await journal?.savedTransaction("bootstrap", lucid);
+      if (!signed) {
+        const bootstrap = await buildRegistryBootstrapTx(lucid, {
+          nonce: reservedNonceUtxos[nonceCount - 1],
+          policy: plan.mintImplementationRegistry.script,
+          address: plan.implementationRegistry.address,
+          registry: plan.registry,
+          signers: migration.bootstrapSigners,
+        }).complete({ localUPLCEval: mode === EMULATOR_ENV });
+        signed = migration.signRegistryBootstrap
+          ? await migration.signRegistryBootstrap(bootstrap)
+          : await bootstrap.sign.withWallet().complete();
+        await journal?.saveTransaction("bootstrap", signed);
+      }
+      await confirmSignedTx(lucid, {
+        txName: "Registry bootstrap",
+        txHash: signed.toHash(),
+        signedTx: signed,
+        signedTxBytes: signed.toCBOR().length / 2,
+      }, false);
+      return await lucid.utxoByUnit(
+        plan.registry!.token.policy_id + plan.registry!.token.name,
+      );
+    });
     reservedDeploymentRefs = await setSpendableWalletUtxos();
   }
   const referredValidators = plan.referenceValidators.map(({ script }) =>
@@ -702,35 +814,37 @@ export const createDeployment = async (
     plan.verifyCachedClient,
     plan.verifyGeneralCachedClient,
   ];
-  await submitTx(
-    () => {
-      let tx = lucid.newTx();
-      for (const validator of clientWithdrawalScripts) {
-        tx = tx.register.Stake(
-          validatorToRewardAddress(
-            lucid.config().network || "Custom",
-            validator.script,
-          ),
-        );
-      }
-      return tx;
-    },
-    lucid,
-    "RegisterClientVerifiers",
-    false,
-  );
+  await phase("client-registration", async () =>
+    await submitTx(
+      () => {
+        let tx = lucid.newTx();
+        for (const validator of clientWithdrawalScripts) {
+          tx = tx.register.Stake(
+            validatorToRewardAddress(
+              lucid.config().network || "Custom",
+              validator.script,
+            ),
+          );
+        }
+        return tx;
+      },
+      lucid,
+      "RegisterClientVerifiers",
+      false,
+    ));
   reservedDeploymentRefs = await setSpendableWalletUtxos();
   {
     const approvalAddress = validatorToRewardAddress(
       lucid.config().network || "Custom",
       plan.governanceAuthority.script,
     );
-    await submitTx(
-      () => lucid.newTx().register.Stake(approvalAddress),
-      lucid,
-      "RegisterGovernanceAuthority",
-      false,
-    );
+    await phase("governance-registration", async () =>
+      await submitTx(
+        () => lucid.newTx().register.Stake(approvalAddress),
+        lucid,
+        "RegisterGovernanceAuthority",
+        false,
+      ));
   }
   reservedDeploymentRefs = await setSpendableWalletUtxos();
 
@@ -739,28 +853,44 @@ export const createDeployment = async (
     hostStateStt,
     hostStateNFT,
     hostStateMintOutput,
-  } = await deployHostState(
-    lucid,
-    hostStateNonceUtxo,
-    hostStateOutputReference,
-    mintHostStateNFTValidator,
-    mintHostStateNFTPolicyId,
-    plan.hostState,
-    deployerPaymentKeyHash,
-    plan,
-  );
+  } = await phase("host-state", async () =>
+    await deployHostState(
+      lucid,
+      hostStateNonceUtxo,
+      hostStateOutputReference,
+      mintHostStateNFTValidator,
+      mintHostStateNFTPolicyId,
+      plan.hostState,
+      deployerPaymentKeyHash,
+      plan,
+    ));
   const hostStateTree = new DeploymentIbcTree();
+  const modulePhase = async <T>(
+    name: string,
+    run: () => Promise<T>,
+  ): Promise<T> => {
+    const saved = await phase(
+      name,
+      async () => ({ result: await run(), leaves: hostStateTree.snapshot() }),
+    );
+    for (const [key, value] of saved.leaves) hostStateTree.set(key, value);
+    return saved.result;
+  };
 
   // load mint identifier validator
   const mintIdentifierValidator = plan.mintIdentifier.script;
 
-  const bootstrapRefUtxosInfo = await createReferenceUtxos(
-    lucid,
-    plan.referenceHolder.address,
-    plan.referenceValidators.filter(({ publication }) =>
-      publication === "bootstrap"
-    ).map(({ script }) => script),
-    reservedDeploymentRefs,
+  const bootstrapRefUtxosInfo = await phase(
+    "bootstrap-references",
+    async () =>
+      await createReferenceUtxos(
+        lucid,
+        plan.referenceHolder.address,
+        plan.referenceValidators.filter(({ publication }) =>
+          publication === "bootstrap"
+        ).map(({ script }) => script),
+        reservedDeploymentRefs,
+      ),
   );
   reservedDeploymentRefs = await setSpendableWalletUtxos(0);
   const bootstrapReferenceScripts: BootstrapReferenceScripts = {
@@ -806,17 +936,21 @@ export const createDeployment = async (
     mintVoucher,
     voucherMetadata,
     spendTransferModule,
-  } = await deployTransferModule(
-    lucid,
-    hostStateStt,
-    hostStateTree,
-    mintPortValidator,
-    mintIdentifierValidator,
-    TRANSFER_MODULE_PORT,
-    hostStateNFT,
-    transferModuleNonceUtxo,
-    bootstrapReferenceScripts,
-    plan,
+  } = await modulePhase(
+    "transfer-module",
+    async () =>
+      await deployTransferModule(
+        lucid,
+        hostStateStt,
+        hostStateTree,
+        mintPortValidator,
+        mintIdentifierValidator,
+        TRANSFER_MODULE_PORT,
+        hostStateNFT,
+        transferModuleNonceUtxo,
+        bootstrapReferenceScripts,
+        plan,
+      ),
   );
   reservedDeploymentRefs = await setSpendableWalletUtxos(0);
   const traceRegistryBenchmarkVoucher = plan.benchmarkVoucher && {
@@ -824,12 +958,16 @@ export const createDeployment = async (
     policyId: plan.benchmarkVoucher.hash,
   };
 
-  const traceRegistry = await deployTraceRegistry(
-    lucid,
-    mintIdentifierValidator,
-    traceRegistryDirectoryAuthToken,
-    traceRegistryNonceUtxos,
-    plan.traceRegistry,
+  const traceRegistry = await phase(
+    "trace-registry",
+    async () =>
+      await deployTraceRegistry(
+        lucid,
+        mintIdentifierValidator,
+        traceRegistryDirectoryAuthToken,
+        traceRegistryNonceUtxos,
+        plan.traceRegistry,
+      ),
   );
   reservedDeploymentRefs = await setSpendableWalletUtxos(0);
   // Bootstrap the registry with the bridge so voucher mints can rely on an
@@ -838,35 +976,37 @@ export const createDeployment = async (
   const {
     identifierTokenUnit: mockModuleIdentifier,
     spendModule: spendMockModule,
-  } = await deployGenericModule(
-    lucid,
-    hostStateStt,
-    hostStateTree,
-    mintPortValidator,
-    mintIdentifierValidator,
-    MOCK_MODULE_PORT,
-    hostStateNFT,
-    mockModuleNonceUtxo,
-    bootstrapReferenceScripts,
-    plan.genericModule,
-  );
+  } = await modulePhase("mock-module", async () =>
+    await deployGenericModule(
+      lucid,
+      hostStateStt,
+      hostStateTree,
+      mintPortValidator,
+      mintIdentifierValidator,
+      MOCK_MODULE_PORT,
+      hostStateNFT,
+      mockModuleNonceUtxo,
+      bootstrapReferenceScripts,
+      plan.genericModule,
+    ));
   reservedDeploymentRefs = await setSpendableWalletUtxos(0);
 
   const {
     identifierTokenUnit: icqModuleIdentifier,
     spendModule: spendIcqModule,
-  } = await deployGenericModule(
-    lucid,
-    hostStateStt,
-    hostStateTree,
-    mintPortValidator,
-    mintIdentifierValidator,
-    ICQ_MODULE_PORT,
-    hostStateNFT,
-    icqModuleNonceUtxo,
-    bootstrapReferenceScripts,
-    plan.genericModule,
-  );
+  } = await modulePhase("icq-module", async () =>
+    await deployGenericModule(
+      lucid,
+      hostStateStt,
+      hostStateTree,
+      mintPortValidator,
+      mintIdentifierValidator,
+      ICQ_MODULE_PORT,
+      hostStateNFT,
+      icqModuleNonceUtxo,
+      bootstrapReferenceScripts,
+      plan.genericModule,
+    ));
   reservedDeploymentRefs = await setSpendableWalletUtxos(0);
 
   // Only publish the runtime/bootstrap reference surface eagerly.
@@ -878,18 +1018,23 @@ export const createDeployment = async (
   );
   const refUtxosInfo = {
     ...bootstrapRefUtxosInfo,
-    ...await createReferenceUtxos(
-      lucid,
-      plan.referenceHolder.address,
-      remainingReferredValidators,
-      reservedDeploymentRefs,
-    ),
+    ...await phase("runtime-references", async () =>
+      await createReferenceUtxos(
+        lucid,
+        plan.referenceHolder.address,
+        remainingReferredValidators,
+        reservedDeploymentRefs,
+      )),
   };
   await setSpendableWalletUtxos(0);
 
-  const [mockTokenPolicyId, mockTokenName] = await mintMockToken(
-    lucid,
-    plan.mockToken,
+  const [mockTokenPolicyId, mockTokenName] = await phase(
+    "mock-token",
+    async () =>
+      await mintMockToken(
+        lucid,
+        plan.mockToken,
+      ),
   );
 
   const spendChannelRefValidator = Object.entries(
@@ -908,7 +1053,10 @@ export const createDeployment = async (
 
   console.log("Deployment info created!");
 
-  const deployedAt = new Date().toISOString();
+  const deployedAt = await snapshot(
+    "deployed-at",
+    () => Promise.resolve(new Date().toISOString()),
+  );
 
   const packetValidator = (planned: PlannedValidator) => ({
     title: planned.title,
@@ -1191,25 +1339,6 @@ export const createDeployment = async (
       mock: mockTokenPolicyId + mockTokenName,
     },
   };
-
-  if (mode !== undefined && mode != EMULATOR_ENV) {
-    const network = deriveCardanoNetwork(networkMagic);
-    await writeDeploymentArtifacts(
-      deploymentInfo,
-      {
-        chain_id: Deno.env.get("CARDANO_CHAIN_ID") ||
-          (network === "Custom"
-            ? "cardano-devnet"
-            : `cardano-${network.toLowerCase()}`),
-        network_magic: networkMagic,
-        network,
-      },
-      "./deployments",
-    );
-    console.log(
-      "Bridge manifest saved to ./deployments",
-    );
-  }
 
   return deploymentInfo;
 };
@@ -1724,15 +1853,24 @@ export async function createReferenceUtxos(
           `(${batch.validators.length} validators) ...`,
         );
         let completed:
-          | Awaited<ReturnType<typeof completeReferenceBatchTx>>
+          | Pick<
+            Awaited<ReturnType<typeof completeReferenceBatchTx>>,
+            "signedTx" | "outputs"
+          >
           | undefined;
         try {
-          completed = await completeReferenceBatchTx(
+          const saved = await deploymentJournal(lucid)?.savedTransaction(
+            `Reference validators ${label}`,
             lucid,
-            referenceAddress,
-            batch.validators,
-            { utxo: fundingOutputs[index], leftoverAsFee },
           );
+          completed = saved
+            ? { signedTx: saved, outputs: signedTxOutputs(saved) }
+            : await completeReferenceBatchTx(
+              lucid,
+              referenceAddress,
+              batch.validators,
+              { utxo: fundingOutputs[index], leftoverAsFee },
+            );
         } catch (error) {
           if (
             batch.validators.length > 1 &&
@@ -1761,6 +1899,10 @@ export async function createReferenceUtxos(
           maxTxSize,
           label,
           batch.validators,
+        );
+        await deploymentJournal(lucid)?.saveTransaction(
+          `Reference validators ${label}`,
+          completed.signedTx,
         );
         signedBatches.push({
           batch,
@@ -1887,7 +2029,10 @@ const deployTransferModule = async (
   const spendTransferModuleAddress = plan.spendTransferModule.address;
 
   const hostStateUnit = hostStateNFT.policy_id + hostStateNFT.name;
-  const hostStateUtxo = await lucid.utxoByUnit(hostStateUnit);
+  const journal = deploymentJournal(lucid);
+  const hostStateUtxo = journal
+    ? await journal.value("input-host", () => lucid.utxoByUnit(hostStateUnit))
+    : await lucid.utxoByUnit(hostStateUnit);
   const currentHostStateDatum = Data.from(hostStateUtxo.datum!, HostStateDatum);
   const registration: ModuleRegistration = {
     module_script_hash: spendTransferModuleScriptHash,
@@ -2050,7 +2195,10 @@ const deployGenericModule = async (
   const spendModuleAddress = planned.address;
 
   const hostStateUnit = hostStateNFT.policy_id + hostStateNFT.name;
-  const hostStateUtxo = await lucid.utxoByUnit(hostStateUnit);
+  const journal = deploymentJournal(lucid);
+  const hostStateUtxo = journal
+    ? await journal.value("input-host", () => lucid.utxoByUnit(hostStateUnit))
+    : await lucid.utxoByUnit(hostStateUnit);
   const currentHostStateDatum = Data.from(hostStateUtxo.datum!, HostStateDatum);
   const registration: ModuleRegistration = {
     module_script_hash: spendModuleScriptHash,

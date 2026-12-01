@@ -1,3 +1,4 @@
+import { deploymentJournal } from "./deployment-journal.ts";
 import { applyPlutusParameters } from "./plutus-parameters.ts";
 import blueprint from "../../onchain/plutus.json" with { type: "json" };
 import { crypto } from "@std/crypto";
@@ -294,6 +295,16 @@ export const completeAndSignTx = async (
   logSize = true,
   completeOptions: CompleteOptions = { localUPLCEval: false },
 ): Promise<SignedDeploymentTx> => {
+  const journal = deploymentJournal(lucid);
+  const recovered = await journal?.savedTransaction(txName, lucid);
+  if (recovered) {
+    return {
+      txName,
+      txHash: recovered.toHash(),
+      signedTx: recovered,
+      signedTxBytes: recovered.toCBOR().length / 2,
+    };
+  }
   console.log("Submitting tx [", txName, "]");
   const buildTx = async () => typeof tx === "function" ? await tx() : tx;
   let completedTx;
@@ -370,6 +381,7 @@ export const completeAndSignTx = async (
   // hash from the transport response.
   const txHash = signedTx.toHash();
   console.log("Submitting tx [", txName, "]: tx hash is", txHash);
+  await journal?.saveTransaction(txName, signedTx);
   return { txName, txHash, signedTx, signedTxBytes, completedTxBytes };
 };
 
@@ -404,7 +416,7 @@ const trySubmitSignedTx = async (
  * same body after each adoption timeout. The first submission is skipped when
  * the caller has already sent it.
  */
-const confirmSignedTx = async (
+export const confirmSignedTx = async (
   lucid: LucidEvolution,
   tx: SignedDeploymentTx,
   alreadySubmitted: boolean,
@@ -412,6 +424,8 @@ const confirmSignedTx = async (
 ): Promise<string> => {
   const walletAddress = await lucid.wallet().address();
   let lastError: unknown = null;
+  alreadySubmitted ||= deploymentJournal(lucid)?.isConfirmed(tx.txHash) ??
+    false;
 
   for (let attempt = 1; attempt <= TX_ADOPTION_ATTEMPTS; attempt++) {
     if (attempt > 1 || !alreadySubmitted) {
@@ -426,7 +440,13 @@ const confirmSignedTx = async (
         `]: waiting for adoption (attempt ${attempt}/${TX_ADOPTION_ATTEMPTS}) ...`,
       );
       await Promise.race([
-        awaitWalletTx(lucid, tx.txHash, 1000, adoptionTimeoutMs),
+        awaitWalletTx(
+          lucid,
+          tx.txHash,
+          1000,
+          adoptionTimeoutMs,
+          Boolean(deploymentJournal(lucid)),
+        ),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () =>
@@ -439,6 +459,7 @@ const confirmSignedTx = async (
           );
         }),
       ]);
+      await deploymentJournal(lucid)?.confirm(tx.txHash);
       await recordDeploymentTx(
         tx.txName,
         tx.txHash,
@@ -543,7 +564,9 @@ export const submitTxBatch = async (
       wave.map(({ txName }) => txName).join(", "),
     );
     for (const tx of wave) {
-      await trySubmitSignedTx(tx, 1);
+      if (!deploymentJournal(lucid)?.isConfirmed(tx.txHash)) {
+        await trySubmitSignedTx(tx, 1);
+      }
     }
     // Confirm every transaction before reporting a failure so adopted ones are
     // still recorded in the deployment cost report.
@@ -583,6 +606,7 @@ export const awaitWalletTx = async (
   txHash: string,
   checkInterval = 1000,
   timeoutMs = 30000,
+  includeSpent = false,
 ): Promise<void> => {
   const timeoutAt = Date.now() + timeoutMs;
   const kupoUrl = Deno.env.get("KUPO_URL")?.trim();
@@ -598,6 +622,29 @@ export const awaitWalletTx = async (
     ? resolveManagedKupoRequestVariants(kupoUrl, kupoApiKey)
     : [];
 
+  if (includeSpent && !managedKupoUrl) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const found = await Promise.race([
+        lucid.awaitTx(txHash, checkInterval),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(`Cannot reconcile deployment transaction ${txHash}`),
+              ),
+            timeoutMs,
+          );
+        }),
+      ]);
+      if (!found) {
+        throw new Error(`Deployment transaction ${txHash} is not on chain`);
+      }
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   while (Date.now() < timeoutAt) {
     if (managedKupoUrl) {
       const requestVariants = kupoRequestVariants.length > 0
@@ -618,12 +665,16 @@ export const awaitWalletTx = async (
         for (const [name, value] of Object.entries(variant.headers ?? {})) {
           args.push("-H", `${name}: ${value}`);
         }
-        const matchPredicates = [`*@${txHash}`, walletAddress];
+        const matchPredicates = includeSpent
+          ? [`*@${txHash}`]
+          : [`*@${txHash}`, walletAddress];
         for (const predicate of matchPredicates) {
           const output = await new Deno.Command("/usr/bin/curl", {
             args: [
               ...args,
-              `${variant.baseUrl}/matches/${predicate}?unspent`,
+              `${variant.baseUrl}/matches/${predicate}${
+                includeSpent ? "" : "?unspent"
+              }`,
               "-w",
               "\n%{http_code}",
             ],

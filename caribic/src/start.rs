@@ -1418,7 +1418,24 @@ fn publish_deployed_manifest(
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(source, destination)?;
+        let temporary = destination.with_extension(format!(
+            "manifest-{}.tmp",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let publish = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            std::io::copy(&mut fs::File::open(source)?, &mut output)?;
+            output.sync_all()?;
+            fs::rename(&temporary, destination)?;
+            Ok(())
+        })();
+        let _ = fs::remove_file(&temporary);
+        publish?;
     }
     Ok(())
 }
