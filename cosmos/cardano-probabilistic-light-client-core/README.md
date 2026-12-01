@@ -57,3 +57,5 @@ format. The v8 and v10 adapters supply their protobuf fields and use the
 same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
+
+Packet snapshot lookups visit lane and route keys in sorted order so rejected updates and out-of-gas execution do not depend on Go map iteration order. This changes consensus-visible execution order and must be activated through a coordinated host application upgrade.

@@ -11,6 +11,7 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	"github.com/blinklabs-io/gouroboros/cbor"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 const snapshotPacketLanes byte = 11
@@ -188,7 +189,7 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 	}
 	previous := packetSubset(packet)
 	laneMap := NewSnapshotMap(store, scope, snapshotPacketLanes)
-	for name := range wanted {
+	for _, name := range deterministic.SortedKeys(wanted) {
 		key, _ := hex.DecodeString(name)
 		raw, exists, err := laneMap.Lookup(packet.Lanes, key)
 		if err != nil {
@@ -242,7 +243,8 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 	}
 	routeMap := NewSnapshotMap(store, scope, snapshotPacketRoutes)
 	routeChanges := map[string][]byte{}
-	for route, delta := range routes {
+	for _, route := range deterministic.SortedKeys(routes) {
+		delta := routes[route]
 		raw, exists, err := routeMap.Lookup(packet.Routes, []byte(route))
 		if err != nil {
 			return zero, zero, err
