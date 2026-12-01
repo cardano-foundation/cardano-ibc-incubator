@@ -76,7 +76,7 @@ describe('Mithril-certified stake', () => {
   });
 
   it('checks a proposed table only once Mithril certifies its epoch', async () => {
-    await expect(requireMithrilStakeAgreement(source({}), 9, table)).resolves.toBe(false);
+    await expect(requireMithrilStakeAgreement(source({}), 9, table)).rejects.toThrow("Mithril-certified stake is unavailable");
     await expect(requireMithrilStakeAgreement(source({ 7: stake }), 9, table)).resolves.toBe(true);
     await expect(requireMithrilStakeAgreement(source({ 7: { pool1a: 301, pool1b: 700 } }), 9, table)).rejects.toThrow(
       MithrilStakeMismatchError,

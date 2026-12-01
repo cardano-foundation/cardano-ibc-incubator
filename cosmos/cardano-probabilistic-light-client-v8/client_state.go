@@ -69,7 +69,7 @@ func (cs ClientState) VerifyMembership(
 	if !found {
 		return errorsmod.Wrapf(clienttypes.ErrConsensusStateNotFound, "height (%s)", height)
 	}
-	if err := cs.verifyEpochUsable(ctx, consState.AcceptedEpoch); err != nil {
+	if err := cs.verifyEpochUsable(ctx, clientStore, consState.AcceptedEpoch); err != nil {
 		return err
 	}
 	key, err := ibcStateKeyFromPath(path)
@@ -105,7 +105,7 @@ func (cs ClientState) VerifyNonMembership(
 	if !found {
 		return errorsmod.Wrapf(clienttypes.ErrConsensusStateNotFound, "height (%s)", height)
 	}
-	if err := cs.verifyEpochUsable(ctx, consState.AcceptedEpoch); err != nil {
+	if err := cs.verifyEpochUsable(ctx, clientStore, consState.AcceptedEpoch); err != nil {
 		return err
 	}
 	key, err := ibcStateKeyFromPath(path)

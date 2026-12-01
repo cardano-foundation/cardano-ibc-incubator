@@ -56,7 +56,6 @@ func TestRelayerOperationEvents(t *testing.T) {
 		params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
 		params.AllowedClients = append(params.AllowedClients, ModuleName)
 		app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
-		seedAcceptanceHostProgress(ctx, app.GetKey(exported.StoreKey))
 		return response, nil
 	})
 	require.NoError(t, app.LoadLatestVersion())

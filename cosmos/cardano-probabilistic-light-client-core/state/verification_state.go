@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	errorsmod "cosmossdk.io/errors"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
@@ -33,6 +34,9 @@ func validateClientState(cs *ClientState) error {
 	}
 	if len(cs.BootstrapObjects) > MaxOperationSignedBytes {
 		return fmt.Errorf("bootstrap objects exceed the bounded transport envelope")
+	}
+	if _, ok := cs.mithrilAnchor(); !ok {
+		return errorsmod.Wrap(ErrIBCInvalidClient, "client has no Mithril anchor")
 	}
 	if err := cs.validateMithrilAnchor(); err != nil {
 		return err

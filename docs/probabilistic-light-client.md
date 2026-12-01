@@ -1,6 +1,6 @@
 ## Probabilistic Light Client Design
 
-The client has one storage format. Small public records refer to shared authenticated snapshots and verification runs through bounded transactions. The wire marker is `storage_version = 2`. The former inline format is removed and version `0` is rejected. See [the storage and verification design](probabilistic-bounded-verification.md) for the resource bounds and six-hour response window.
+The client has one storage format. Small public records refer to shared authenticated snapshots and verification runs through bounded transactions. The wire marker is `storage_version = 2`. The former inline format is removed and version `0` is rejected. See [the storage and verification design](probabilistic-bounded-verification.md) for the resource bounds and certificate requirements.
 
 Author: Julius Tranquilli, https://github.com/floor-licker
 
@@ -197,9 +197,9 @@ The Gateway:
 
 ### New Client
 
-Use the ordinary Hermes client creation command. Gateway prepares initial state at the requested Cardano height or its current indexed point. That point must contain the bridge instance's HostState UTxO. The operator trusts the configured node and history providers for initialization. Hermes submits `MsgCreateClient` and automatically finishes the bounded imports. No bootstrap file is required. The creation records contain references only and pending imports resume at the same checkpoint. The final import certifies the bootstrap table with Mithril. Proof use requires a completed host block after that commitment cutoff without a six-hour stake challenge.
+Use the ordinary Hermes client creation command. Gateway prepares initial state at the requested Cardano height or its current indexed point. That point must contain the bridge instance's HostState UTxO. The operator trusts the configured node and history providers for initialization. Hermes submits `MsgCreateClient` and automatically finishes the bounded imports. No bootstrap file is required. The creation records contain references only and pending imports resume at the same checkpoint. The final import certifies the bootstrap table with Mithril. Proof use requires completed bootstrap and verified certification.
 
-An observation may cross one epoch boundary from its trusted checkpoint. A future table without matching Mithril certification starts a six-hour response window when its verified receipt is activated. Until that window and a subsequent committed host block have passed, an observation using that epoch cannot advance the checkpoint or publish a proof root. Qualification remains positioned at the anchor. Temporary descendants advance working verification state only. The committed checkpoint retains the anchor's nonce, registry, production and certificate counters.
+An observation may cross one epoch boundary from its trusted checkpoint. Its new table must match a Mithril certificate already verified by the destination client. Temporary descendants advance working state only. The committed checkpoint retains the anchor nonce, registry, production and certificate counters.
 
 The client derives a block's epoch from its signed slot and the stored current
 epoch boundaries. Those boundaries provide the network's epoch length and slot
@@ -253,26 +253,18 @@ network. Public deployments use the configured current-epoch and historical
 stake snapshot sources and must not enable this fallback when delegations can
 change.
 
-## Epoch Context Challenge Window
+## Epoch certification
 
-Only an uncertified stake distribution starts the six-hour response window. It budgets bounded evidence verification and challenge submission. Repeated proposals do not reset it. Host interruptions pause the unfinished window without resetting elapsed observation time. They do not impose another wait on certified or already cleared allocations. Both activation and proof verification require a completed host block after the allocation's own cutoff. A matching Mithril certificate removes any remaining stake wait. Bootstrap requires certification. Authorized recovery adopts a usable substitute without starting a new stake window.
+Every epoch stake table requires a matching Mithril certificate. Hermes waits for the destination to report that certification before staging dependent updates. A retained proof root still requires its own epoch certificate. Missing certificates cannot be replaced by elapsed time or host activity.
 
-Hermes checks the exact requested proof root before waiting for an epoch proposal. A retained root waits only for its own epoch. A new observation waits for its base epoch and any new table used by its settlement descendants. An unrelated future proposal does not delay packet or handshake proofs or checkpoint refresh. Generation checks, host continuity and connection delays still apply.
-
-Hermes expands the exact saved checkpoint through pinned snapshot queries. It stages the alternative history and submits two verified receipt references as misbehaviour. It never uses the latest history in place of the proposal's original checkpoint. Different temporary tails or an unsigned table disagreement alone cannot freeze the client. Sessions have no signer owner. Any signer can relay authentic progress, but a live session cannot be discarded. Permissionless cleanup is allowed after its fixed expiry.
-
-An independent observer still needs qualifying native evidence and transaction inclusion within the supported window. The delay does not authenticate the stake allocation. Censorship, missing evidence or a false allocation may prevent progress. See [the verification design](probabilistic-bounded-verification.md) for the workload calculation and authorized recovery limitation.
+Conflicting verified histories remain misbehaviour evidence. Sessions have no signer owner. Any signer can relay authentic progress. Sessions expire after a bounded period of host block time and must be restarted after a halt that exceeds their remaining lifetime.
 
 ## Mithril-Certified Stake
 
 The epoch nonce comes from verified block history, and pool identities and VRF
 keys come from the registration registry. Stake amounts are the remaining
-unsigned part of an epoch table. Every client starts from a stake table that
-Mithril certified. Afterwards a Cardano stake distribution certified by Mithril
-outranks an uploaded stake table. Once one is recorded for an epoch, that
-epoch's table must equal it and needs no response window. Until then the
-uploaded table and its 6-hour response window apply. Every existing check
-stays in place.
+part authenticated by Mithril. Every client starts from certified stake and every subsequent epoch table must match a verified certificate. The client waits when the certificate is unavailable.
+
 
 The anchor is three client-state fields, trusted at bootstrap like the
 checkpoint: `mithril_epoch`, `mithril_aggregate_verification_key` and
@@ -344,25 +336,9 @@ the client builds Mithril's Merkle root from the pool IDs and lovelace stakes,
 keeping only the mountain range's peaks. The receipt and the activated epoch
 table record that root. A table that differs from a root Mithril has already
 certified for its epoch does not seal, so no receipt can rely on it. When a
-session first activates a new epoch's table:
+session uses a new epoch table, its root must already match a verified certificate. Missing certification rejects sealing and activation.
 
-- If a certified root is recorded for that epoch, the table's root must equal
-  it. The table is then authenticated, so its deadline is the activation time
-  and it becomes usable after the next committed host block. The host
-  resumption guard still applies.
-- Otherwise the table gets the usual 6-hour response window, and the client
-  records the table's Mithril root as accepted for that epoch.
-
-A certificate can arrive after a table was activated under the response window,
-for example when a relayer catches up on several epochs of certificates. It is
-checked against the accepted root rather than the activated table, which
-retention cleanup deletes. If its distribution differs, the table is proven
-wrong: `CheckForMisbehaviour` reports the certificates and the keeper freezes
-the client. If it agrees, the certified root supersedes the accepted one, and
-the window stays, because installed proof deadlines are immutable within a
-generation. An accepted root lives until a certificate for its epoch is applied,
-or with its generation if Mithril never certifies that epoch, at one small
-record per epoch.
+Older binaries could accept uncertified tables. Their retained accepted roots now block proof use until matching certificates are verified. A contradicting certificate freezes the client. A matching certificate removes its accepted-root record. Recovery cannot carry uncertified history into a replacement generation.
 
 Mithril's authority also bounds misbehaviour evidence. A receipt whose table
 differs from a root Mithril has certified for its epoch cannot serve as
@@ -470,8 +446,7 @@ This adds Mithril's assumptions: the genesis key behind the anchor and an
 honest majority of the stake that signs Mithril certificates. A client cannot
 be created until Mithril certifies the distribution that elects its bootstrap
 epoch's leaders. If Mithril later never certifies some epoch's distribution,
-the anchor cannot advance past that epoch. The client keeps working, and every
-later epoch falls back to the response window.
+the anchor cannot advance past that epoch. Dependent updates and proofs remain blocked until the missing certificate becomes available.
 
 ## Host-Chain Software Upgrades
 

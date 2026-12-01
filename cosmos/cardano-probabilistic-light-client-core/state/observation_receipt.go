@@ -194,7 +194,7 @@ func activateVerifiedObservation(ctx Context, store, private storetypes.KVStore,
 	if !session.Complete || session.Isolated || len(session.OriginalReceipt) != 0 {
 		return nil, fmt.Errorf("only a completed forward observation can activate")
 	}
-	if err := cs.verifyEpochUsable(ctx, cs.CurrentEpoch); err != nil {
+	if err := cs.verifyEpochUsable(ctx, private, cs.CurrentEpoch); err != nil {
 		return nil, err
 	}
 	if !bytes.Equal(session.BaseReference, cs.CheckpointReference) {
@@ -226,15 +226,6 @@ func activateVerifiedObservation(ctx Context, store, private storetypes.KVStore,
 				return nil, err
 			}
 			deadline := uint64(ctx.BlockTime().UnixNano())
-			if !certified {
-				deadline, err = sharedSnapshotChallengeDeadline(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if err := recordAcceptedStake(private, cs.VerificationGeneration, receipt.Table.Epoch, receipt.TableMithrilRoot); err != nil {
-					return nil, err
-				}
-			}
 			if cs.TrustingPeriod <= 0 || live.Timestamp > ^uint64(0)-uint64(cs.TrustingPeriod) || live.Timestamp+uint64(cs.TrustingPeriod) <= deadline {
 				return nil, fmt.Errorf("proposal must leave its entire response window inside the client's trusting period")
 			}
@@ -261,11 +252,6 @@ func activateVerifiedObservation(ctx Context, store, private storetypes.KVStore,
 			}
 			cs.EpochContextChallenges = append(cs.EpochContextChallenges, &EpochContextChallenge{Epoch: receipt.Table.Epoch, UsableAfterUnixNs: deadline})
 			ctx.emitEvent("probabilistic_epoch_context_pending", newEventAttribute("epoch", fmt.Sprint(receipt.Table.Epoch)), newEventAttribute("usable_after_unix_ns", fmt.Sprint(deadline)), newEventAttribute("trusted_height", fmt.Sprintf("0-%d", session.Working.Height-uint64(session.BlockCount))), newEventAttribute("receipt_id", hex.EncodeToString(accepted[:])), newEventAttribute("mithril_certified", fmt.Sprint(certified)))
-			if !certified {
-				if err := startStakeWindow(ctx, store, cs, receipt.Table.Epoch); err != nil {
-					return nil, err
-				}
-			}
 			if err := writeClientState(ctx, cdc, private, cs); err != nil {
 				return nil, err
 			}
@@ -282,12 +268,11 @@ func activateVerifiedObservation(ctx Context, store, private storetypes.KVStore,
 		// Settlement descendants can depend on this table even when the
 		// anchor remains in the old epoch. Apply the same committed-block
 		// and host-continuity gate used by proofs before publishing it.
-		if err := cs.verifyEpochUsable(ctx, proposal.Table.Epoch); err != nil {
+		if err := cs.verifyEpochUsable(ctx, private, proposal.Table.Epoch); err != nil {
 			return nil, err
 		}
 		// The completed window is permanent. Later host interruptions cannot
 		// place this allocation or its dependent roots back into quarantine.
-		store.Delete(stakeWindowKey(cs, proposal.Table.Epoch))
 	}
 	if err := pinVerificationCheckpoint(store, anchor, namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerCurrentCheckpoint, nil)); err != nil {
 		return nil, err

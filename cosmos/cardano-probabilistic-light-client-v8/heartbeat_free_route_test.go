@@ -102,7 +102,7 @@ func TestRouteContinuesWithoutHostStateHeartbeats(t *testing.T) {
 	require.NoError(t, err)
 	app := newSnapshotTestApp(t)
 	t.Cleanup(func() { require.NoError(t, app.Close()) })
-	ctx := withTestHostProgress(app.NewContextLegacy(false, cmtproto.Header{ChainID: "heartbeat-free-1", Height: 1, Time: initialTime}))
+	ctx := (app.NewContextLegacy(false, cmtproto.Header{ChainID: "heartbeat-free-1", Height: 1, Time: initialTime}))
 	cdc := app.AppCodec()
 	clientID := ModuleName + "-0"
 	store := app.IBCKeeper.ClientKeeper.ClientStore(ctx, clientID)
@@ -111,7 +111,7 @@ func TestRouteContinuesWithoutHostStateHeartbeats(t *testing.T) {
 	app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
 	client, _, err := initializeTrusted(t, ctx, cdc, store, history.Client, history.Consensus)
 	require.NoError(t, err)
-	ctx = ctx.WithBlockTime(initialTime.Add(EpochContextChallengePeriod + time.Second))
+	ctx = ctx.WithBlockTime(initialTime.Add(testEpochInterval + time.Second))
 	payer := idleCheckpointAddress().String()
 	app.IBCKeeper.ConnectionKeeper.SetConnection(ctx, "connection-0", connectiontypes.ConnectionEnd{
 		ClientId: clientID, State: connectiontypes.OPEN, Versions: connectiontypes.GetCompatibleVersions(),
@@ -171,6 +171,7 @@ func TestRouteContinuesWithoutHostStateHeartbeats(t *testing.T) {
 		}
 		require.Empty(t, header.HostStateTxHash)
 		ctx = ctx.WithBlockTime(maxTime(ctx.BlockTime(), time.Unix(0, int64(header.DescendantBlocks[len(header.DescendantBlocks)-1].Timestamp))))
+		certifyTestEpoch(t, ctx, cdc, store, client, header.NewEpochContext)
 		steps, id, err := BuildObservationPlan(client, header, nil, 13, 4)
 		require.NoError(t, err)
 		for _, step := range steps {

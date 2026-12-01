@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	sdk "github.com/cosmos/cosmos-sdk/types"
 	"os"
 	"strings"
 	"testing"
@@ -53,7 +52,7 @@ func TestDefaultPacketProofsUseAuthenticatedLaneSnapshot(t *testing.T) {
 	ctx, store := newProbabilisticTestClientStore(t, "packet-lane-proofs")
 	cdc := newProbabilisticTestCodec()
 	height := NewHeight(0, 42)
-	client, installed := installTestCheckpoint(t, ctx.WithBlockTime(ctx.BlockTime().Add(-state.SharedSnapshotChallengePeriod-time.Second)), cdc, store, input, consensus)
+	client, installed := installTestCheckpoint(t, ctx.WithBlockTime(ctx.BlockTime().Add(-state.VerificationRetentionGracePeriod-time.Second)), cdc, store, input, consensus)
 	setConsensusMetadata(ctx, store, height)
 	key := []byte("receipts/ports/transfer/channels/channel-0/sequences/1")
 	empty, _ := packetProofFixture(t, key, nil)
@@ -74,7 +73,7 @@ func TestDefaultPacketProofsUseAuthenticatedLaneSnapshot(t *testing.T) {
 	snapshot.Lanes[hex.EncodeToString(name)] = lane
 	consensus.PacketStateSnapshot, err = probabilisticcore.EncodePacketStateSnapshot(snapshot)
 	require.NoError(t, err)
-	client, installed = installTestCheckpoint(t, ctx.WithBlockTime(ctx.BlockTime().Add(-state.SharedSnapshotChallengePeriod-time.Second)), cdc, store, input, consensus)
+	client, installed = installTestCheckpoint(t, ctx.WithBlockTime(ctx.BlockTime().Add(-state.VerificationRetentionGracePeriod-time.Second)), cdc, store, input, consensus)
 	membership := commitmenttypes.MerkleProof{Proofs: []*ics23.CommitmentProof{{Proof: &ics23.CommitmentProof_Exist{Exist: existence}}}}
 	proof, err = membership.Marshal()
 	require.NoError(t, err)
@@ -85,11 +84,8 @@ func TestDefaultPacketProofsUseAuthenticatedLaneSnapshot(t *testing.T) {
 	// A real host block gap must not re-quarantine this certified old root.
 	before, err := client.GetTimestampAtHeight(ctx, store, cdc, height)
 	require.NoError(t, err)
-	core := coreContext(ctx)
 	resumedAt := ctx.BlockTime().Add(time.Hour)
-	resumed, err := state.AdvanceHostProgress(state.Context{Height: ctx.BlockHeight() + 1, Time: resumedAt}, core.HostProgress(core))
-	require.NoError(t, err)
-	ctx = ctx.WithBlockHeight(ctx.BlockHeight()+1).WithBlockTime(resumedAt).WithValue(hostProgressContextKey{}, hostProgressProvider(func(sdk.Context) *state.HostProgress { return resumed }))
+	ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1).WithBlockTime(resumedAt)
 	require.NoError(t, client.VerifyMembership(ctx, store, cdc, height, 0, 0, proof, commitmenttypes.NewMerklePath("ibc", string(key)), value))
 	after, err := client.GetTimestampAtHeight(ctx, store, cdc, height)
 	require.NoError(t, err)

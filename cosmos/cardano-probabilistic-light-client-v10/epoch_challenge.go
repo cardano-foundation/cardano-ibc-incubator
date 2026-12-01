@@ -1,11 +1,9 @@
 package probabilistic
 
 import (
-	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
+	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
-
-const EpochContextChallengePeriod = state.SharedSnapshotChallengePeriod
 
 func (cs ClientState) epochChallenge(epoch uint64) *EpochContextChallenge {
 	for _, challenge := range cs.EpochContextChallenges {
@@ -15,6 +13,6 @@ func (cs ClientState) epochChallenge(epoch uint64) *EpochContextChallenge {
 	}
 	return nil
 }
-func (cs ClientState) verifyEpochUsable(ctx sdk.Context, epoch uint64) error {
-	return adapterError(toCoreClientState(&cs).VerifyEpochUsable(coreContext(ctx), epoch))
+func (cs ClientState) verifyEpochUsable(ctx sdk.Context, private storetypes.KVStore, epoch uint64) error {
+	return adapterError(toCoreClientState(&cs).VerifyEpochUsable(coreContext(ctx), private, epoch))
 }
