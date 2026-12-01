@@ -1,6 +1,13 @@
 import { testDeploymentGovernance } from "./deployment-governance.ts";
 import { nextHeartbeatTime } from "../../../../packages/cardano-ibc-tx-builder-runtime/src/heartbeatSchedule.ts";
-import { initializeValidatorCache } from "../tendermint-cache.ts";
+import {
+  type CacheLeaf,
+  cacheLeafData,
+  cacheRecord,
+  encodeValidatorCache,
+  initializeValidatorCache,
+  validatorCacheToken,
+} from "../tendermint-cache.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { createCardanoScalusEvaluator } from "../scalus-evaluator.ts";
 import {
@@ -98,8 +105,15 @@ export function clientStateWithHistory(
   };
 }
 
+export type ClientBootstrap = {
+  chainId: string;
+  timestamp: bigint;
+  nextValidatorsHash: string;
+  cacheLeaves: CacheLeaf[];
+};
+
 /** A real deployment funded only at genesis; every subsequent output is submitted. */
-export async function deploymentScenario() {
+export async function deploymentScenario(options: { now?: number } = {}) {
   const seedPhrase = "abandon ".repeat(11) + "about";
   const address = walletFromSeed(seedPhrase, { network: "Custom" }).address;
   const initialLovelace = 10_000_000_000n;
@@ -111,7 +125,7 @@ export async function deploymentScenario() {
       assets: { lovelace: initialLovelace },
     },
   ], { ...PROTOCOL_PARAMETERS_DEFAULT, maxTxSize: 16384 });
-  emulator.time = 1_700_000_000_000;
+  emulator.time = options.now ?? 1_700_000_000_000;
   const lucid = await Lucid(emulator, "Custom", {
     evaluator: createCardanoScalusEvaluator(),
   });
@@ -227,7 +241,11 @@ export async function deploymentScenario() {
       seedPhrase,
       host,
       hostDatum,
-      async createClient(height: number, root = "11".repeat(32)) {
+      async createClient(
+        height: number,
+        root = "11".repeat(32),
+        bootstrap?: ClientBootstrap,
+      ) {
         const input = await host();
         const old = await hostDatum();
         const sequence = old.state.next_client_sequence;
@@ -241,6 +259,12 @@ export async function deploymentScenario() {
           emulator.now(),
           root,
         );
+        if (bootstrap) {
+          client.fields[0] = fromText(bootstrap.chainId);
+          consensus.fields[0] = bootstrap.timestamp;
+          consensus.fields[1] = bootstrap.nextValidatorsHash;
+          state.fields[1] = new Map([[client.fields[6], consensus]]);
+        }
         const datum = record(
           state,
           record(nft.policy_id, nft.name),
@@ -266,6 +290,23 @@ export async function deploymentScenario() {
             cached.cacheMint.scriptHash,
             deployment.validators.spendClient.address,
           );
+          if (bootstrap) {
+            const clientToken = { policyId: nft.policy_id, name: nft.name };
+            cache.datum = encodeValidatorCache({
+              clientToken,
+              token: validatorCacheToken(
+                clientToken,
+                cached.cacheMint.scriptHash,
+              ),
+              clientAddress: deployment.validators.spendClient.address,
+              records: [cacheRecord(bootstrap.cacheLeaves)],
+            });
+            cache.mintRedeemer = encode(record(
+              record(nft.policy_id, nft.name),
+              bootstrap.cacheLeaves.map(cacheLeafData),
+              [],
+            ));
+          }
           creation = creation.readFrom([cached.cacheMint.refUtxo])
             .mintAssets({ [cache.tokenUnit]: 1n }, cache.mintRedeemer)
             .pay.ToContract(cached.cacheSpend.address, {
@@ -332,7 +373,11 @@ export async function deploymentScenario() {
           "create connection",
         );
       },
-      async createChannel(height: number, ordered: boolean) {
+      async createChannel(
+        height: number,
+        ordered: boolean,
+        bootstrap?: ClientBootstrap,
+      ) {
         // Bootstrap a real client with a valid proof of the counterparty's TryOpen
         // connection, then complete the local connection handshake on the ledger.
         const before = await hostDatum();
@@ -363,7 +408,11 @@ export async function deploymentScenario() {
           fromText("connections/connection-0"),
           remote,
         );
-        const clientSequence = await api.createClient(height, membership.root);
+        const clientSequence = await api.createClient(
+          height,
+          membership.root,
+          bootstrap,
+        );
         await api.createConnection(clientSequence);
         emulator.awaitSlot(61);
         const clientNft = await token(
@@ -759,6 +808,13 @@ export async function deploymentScenario() {
       emulator,
       deployment,
       address,
+      tree,
+      token,
+      async useRegistryReference(enabled: boolean) {
+        registryReferences = enabled
+          ? await shutdownRegistryReference(lucid, deployment)
+          : [];
+      },
       async submit(tx: ReturnType<typeof lucid.newTx>, label = "transaction") {
         try {
           const signed = await (await tx.complete()).sign.withWallet()

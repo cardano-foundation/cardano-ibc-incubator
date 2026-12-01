@@ -70,6 +70,8 @@ Upgrade discovery uses the same proof height as the channel query. Only the Gate
 
 `report:tx-budget-models` measures isolated validators and excludes the verify-proof mint. Those figures do not establish capacity for complete signed upgrade transactions. A release still needs measurements of the exact Gateway transactions with all scripts and witnesses. This includes paired TRY/ACK/CONFIRM proofs, TIMEOUT/CANCEL and an eight-lane FLUSH. The supported historical proof size and lane count must come from those measurements and the intended destination application's limits.
 
+`npm run --prefix cardano/gateway test:channel-upgrade-integration` builds TRY, ACK and CONFIRM through the Gateway services and evaluates the HostState, channel, upgrade operation and proof verifier together. It signs and submits the valid transactions and rejects corrupted siblings, swapped proofs and changed proof values during compiled evaluation. Required CI retains their signed sizes and total execution units. These isolated fixtures use two-leaf IAVL proofs at the current client checkpoint and do not establish historical proof capacity or the full application release gate.
+
 `scripts/ci/aiken-contract-migration/measure-channel-upgrade.cjs` records a signed envelope from an authenticated canonical block. It counts all declared execution units and records the proof envelope, historical witness and reference inputs. Ledger acceptance establishes that the actual scripts stayed within those declared bounds. The reported size retains the encoded transaction members and reconstructs their outer envelope. Measurements are still required for every release case above.
 
 ## Before release

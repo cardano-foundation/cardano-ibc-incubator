@@ -1,3 +1,5 @@
+import { BridgeMigrationInProgressError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
+import { GrpcFailedPreconditionException } from '../../exception/grpc_exceptions';
 import { PacketMerkleTree } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { packetLane, packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
 import type { Constr, Data } from '@lucid-evolution/lucid';
@@ -59,6 +61,14 @@ export class PacketStateService {
         height: requested,
       });
       return requested;
+    }
+    try {
+      await this.lucid.assertMigrationOperational();
+    } catch (error) {
+      if (error instanceof BridgeMigrationInProgressError) {
+        throw new GrpcFailedPreconditionException(error.message);
+      }
+      throw error;
     }
     return latestPacketProofHeight(this.history, this.logger);
   }

@@ -629,13 +629,18 @@ export async function buildMigrationTransaction(
         ] !== 1n
     ) throw new Error("Cache identifies another migrating client");
     tx = tx.collectFrom([utxo], MIGRATION_SPEND)
-      .pay.ToContract(utxo.address, {
-        kind: "inline",
-        value: encodeValidatorCache({
-          ...authenticated,
-          clientAddress: destination,
-        }),
-      }, { ...utxo.assets });
+      .pay.ToContract(
+        utxo.address,
+        {
+          kind: "inline",
+          value: encodeValidatorCache({
+            ...authenticated,
+            clientAddress: destination,
+          }),
+        },
+        { ...utxo.assets },
+        utxo.scriptRef ?? undefined,
+      );
   }
   for (const signer of new Set(inputs.signers ?? [])) {
     tx = tx.addSignerKey(signer);

@@ -32,6 +32,8 @@ def inspect_checkpoint(checkpoint, blueprint):
         raise ValueError('Unsupported checkpoint format')
     files = checkpoint / 'files'
     result = json.loads((files / 'result.json').read_text())
+    if result.get('protocolVersion', {}).get('major') != 11:
+        raise ValueError('Checkpoint must use Cardano protocol version 11')
     if result['artifacts'] != metadata['sourceRuntime'] or result['networkRuntime'] != metadata['sourceRuntime']:
         raise ValueError('Checkpoint must contain the original owned baseline')
     if sha256(files / 'runtime/genesis-shelley.json') != metadata['genesisSha256']:
