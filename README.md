@@ -13,7 +13,7 @@ The implementation adheres to the [inter-blockchain communication protocol](http
 > [!CAUTION]
 > *Disclaimer*
 >
-> Please be aware that this is an incubator project, and it is neither complete nor sufficiently tested at this time. The source code and software artifacts in this repository are subject to your own discretion and risk, and are not suggested as adequate for a production bridge deployment.
+> The implementation is pre-production. Production readiness depends on independent security review and validation in the host application. The source code and software artifacts in this repository are subject to your own discretion and risk, and are not suggested as adequate for a production bridge deployment.
 >
 > While we strive for high functionality and user satisfaction, unforeseen issues may arise due to the experimental nature of this project.
 
