@@ -114,13 +114,19 @@ func (sa *StmAggrSig) Verify(msg []byte, avk *StmAggrVerificationKey, parameters
 
 // Preliminary verification that checks whether indices are unique and the quorum is achieved.
 func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigRegParty, parameters *StmParameters, msg []byte) error {
+	if totalStake == 0 {
+		return fmt.Errorf("total stake must be positive")
+	}
 	// Bounds and uniqueness are checked before any lottery evaluation, which
 	// is costly. Otherwise each copy of a repeated winning index would cost an
 	// evaluation, and a certificate could repeat one index hundreds of
 	// thousands of times. This way at most M+1 indices reach the lottery. The
-	// accepted signatures are the same as mithril-stm's.
+	// index bounds follow mithril-stm's.
 	uniqueIndices := make(map[Index]struct{})
 	for _, sigReg := range signatures {
+		if sigReg.RegParty.Stake == 0 || sigReg.RegParty.Stake > totalStake {
+			return fmt.Errorf("signer stake must be positive and no greater than total stake")
+		}
 		for _, index := range sigReg.Sig.Indexes {
 			if uint64(index) > parameters.M {
 				return fmt.Errorf("index out of bound")

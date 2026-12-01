@@ -57,3 +57,5 @@ format. The v8 and v10 adapters supply their protobuf fields and use the
 same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
+
+Mithril verification requires positive total stake and a signer stake greater than zero and no greater than that total. These bounds are checked before lottery evaluation, including its always-winning shortcut, and for every signer leaf before membership verification. This tightens certificate acceptance and requires a coordinated partner binary upgrade even though the wire format is unchanged.
