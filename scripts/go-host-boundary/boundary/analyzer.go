@@ -58,7 +58,7 @@ func forbiddenType(typ types.Type) bool {
 	return false
 }
 
-func run(pass *analysis.Pass) (any, error) {
+func checkForbiddenAPIs(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		if strings.HasSuffix(pass.Fset.Position(file.Pos()).Filename, "_test.go") {
 			continue
