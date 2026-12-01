@@ -226,6 +226,9 @@ func (cs ClientState) mithrilStakeConflict(clientStore storetypes.KVStore, msg *
 // activate nor serve as misbehaviour evidence. If the client's own installed
 // table is the disproved one, the certificate itself freezes the client.
 func requireReceiptStake(clientStore storetypes.KVStore, generation uint64, receipt *verifiedObservation) error {
+	if err := requireCertifiedHistory(clientStore, generation); err != nil {
+		return err
+	}
 	if receipt.Table.Root.Rows == 0 {
 		return nil
 	}

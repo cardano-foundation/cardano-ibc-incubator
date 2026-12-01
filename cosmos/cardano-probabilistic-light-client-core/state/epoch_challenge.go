@@ -31,9 +31,13 @@ func (cs ClientState) verifyEpochUsable(ctx Context, private storetypes.KVStore,
 	if len(private.Get(mithrilStakeRootKey(cs.VerificationGeneration, epoch))) == 0 {
 		return errorsmod.Wrapf(ErrEpochContextPending, "epoch %d is waiting for Mithril-certified stake", epoch)
 	}
+	return requireCertifiedHistory(private, cs.VerificationGeneration)
+}
+
+func requireCertifiedHistory(private storetypes.KVStore, generation uint64) error {
 	// Old binaries could accept uncertified tables. None of that history may
 	// authorize proofs after this upgrade until its certificates are verified.
-	prefix := binary.BigEndian.AppendUint64(bytes.Clone(acceptedStakeRootPrefix), cs.VerificationGeneration)
+	prefix := binary.BigEndian.AppendUint64(bytes.Clone(acceptedStakeRootPrefix), generation)
 	iterator := storetypes.KVStorePrefixIterator(private, prefix)
 	defer iterator.Close()
 	if iterator.Valid() {
