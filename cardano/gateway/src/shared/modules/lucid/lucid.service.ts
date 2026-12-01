@@ -621,8 +621,12 @@ export class LucidService implements OnModuleInit {
    * @returns The HostState UTXO containing the NFT
    * @throws GrpcNotFoundException if NFT or UTXO not found
    */
-  public async findUtxoAtHostStateNFT(restriction = 1n): Promise<UTxO> {
+  public async assertMigrationOperational(restriction = 1n): Promise<void> {
     await migrationReference(this.lucid, this.configService.getOrThrow('deployment'), false, restriction);
+  }
+
+  public async findUtxoAtHostStateNFT(restriction = 1n): Promise<UTxO> {
+    await this.assertMigrationOperational(restriction);
     const { address: addressOrCredential } = this.configService.get('deployment').validators.hostStateStt;
     const hostStateNFTConfig = this.configService.get('deployment').hostStateNFT;
     const hostStateNFT = hostStateNFTConfig.policyId + hostStateNFTConfig.name;
