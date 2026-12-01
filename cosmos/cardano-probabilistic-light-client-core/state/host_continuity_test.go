@@ -25,4 +25,5 @@ func TestElapsedTimeCannotAuthenticateStake(t *testing.T) {
 	// Uncertified history from an older binary cannot survive the policy change.
 	private.Set(acceptedStakeRootKey(1, 7), []byte("old root"))
 	require.ErrorIs(t, client.VerifyEpochUsable(ctx, private, 8), ErrEpochContextPending)
+	require.ErrorIs(t, requireReceiptStake(private, 1, &verifiedObservation{}), ErrEpochContextPending)
 }
