@@ -1579,6 +1579,15 @@ jobs:
           GOWORK: off
         run: go test ./...
 
+      - name: Enforce deterministic light-client map traversal
+        if: contains(fromJSON('["core", "ibc-go-v8", "ibc-go-v10"]'), matrix.module.name)
+        env:
+          GOWORK: off
+        run: |
+          go -C ../../scripts/go-map-determinism test ./...
+          go -C ../../scripts/go-map-determinism build -o "${RUNNER_TEMP}/light-client-maprange" .
+          go vet -vettool="${RUNNER_TEMP}/light-client-maprange" ./...
+
       # gouroboros decoders panicked on malformed relayer block bytes before
       # v0.205.4 (#687). Fuzzing catches a regression after an upgrade.
       - name: Fuzz Cardano block decoding

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/blinklabs-io/gouroboros/ledger"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 	"github.com/fxamacker/cbor/v2"
 )
 
@@ -43,7 +44,8 @@ func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, l
 	next := previous
 	next.HostRoot = bytes.Clone(previous.HostRoot)
 	next.Lanes = make(map[string]TrackedPacketLane, len(previous.Lanes))
-	for name, lane := range previous.Lanes {
+	for _, name := range deterministic.SortedKeys(previous.Lanes) {
+		lane := previous.Lanes[name]
 		if lane.State.Height != previous.Height {
 			return PacketStateSnapshot{}, fmt.Errorf("lane height does not match snapshot cursor")
 		}
@@ -77,7 +79,8 @@ func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, l
 				if strings.EqualFold(input.Id().String(), next.HostTxHash) && input.Index() == next.HostOutputIndex {
 					hostSpent = true
 				}
-				for name, lane := range next.Lanes {
+				for _, name := range deterministic.SortedKeys(next.Lanes) {
+					lane := next.Lanes[name]
 					if strings.EqualFold(input.Id().String(), lane.TxHash) && input.Index() == lane.OutputIndex {
 						spent[name] = lane
 					}
@@ -146,7 +149,7 @@ func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, l
 			if hostSpent && !hostContinued {
 				return PacketStateSnapshot{}, fmt.Errorf("missing HostState continuation")
 			}
-			for name := range spent {
+			for _, name := range deterministic.SortedKeys(spent) {
 				if !continued[name] {
 					nameBytes, err := hex.DecodeString(name)
 					if err != nil || tx.AssetMint() == nil || !assetQuantityEquals(tx.AssetMint().Asset(ledger.NewBlake2b224(lanePolicy), nameBytes), -1) {
@@ -160,7 +163,8 @@ func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, l
 		}
 		next.Height, next.BlockHash = block.BlockNumber(), block.Hash().String()
 	}
-	for name, lane := range next.Lanes {
+	for _, name := range deterministic.SortedKeys(next.Lanes) {
+		lane := next.Lanes[name]
 		lane.State.Height = next.Height
 		next.Lanes[name] = lane
 	}
@@ -175,7 +179,8 @@ func (snapshot PacketStateSnapshot) PacketRoot(key []byte, height uint64) (Packe
 	if snapshot.Height != height {
 		return PacketLaneRoot{}, fmt.Errorf("packet snapshot height mismatch")
 	}
-	for _, tracked := range snapshot.Lanes {
+	for _, deterministicKey := range deterministic.SortedKeys(snapshot.Lanes) {
+		tracked := snapshot.Lanes[deterministicKey]
 		root := tracked.State
 		if root.Port != parsed.Port || root.Channel != parsed.Channel {
 			continue
@@ -204,7 +209,8 @@ func (snapshot PacketStateSnapshot) Validate() error {
 	}
 	refs := map[string]bool{fmt.Sprintf("%s#%d", snapshot.HostTxHash, snapshot.HostOutputIndex): true}
 	counts := map[string]uint32{}
-	for name, tracked := range snapshot.Lanes {
+	for _, name := range deterministic.SortedKeys(snapshot.Lanes) {
+		tracked := snapshot.Lanes[name]
 		state := tracked.State
 		expected, err := PacketLaneTokenName(state.Port, state.Channel, state.Lane, state.LaneCount)
 		if err != nil || hex.EncodeToString(expected) != name || state.Height != snapshot.Height || len(state.Root) != 32 || !validHash(tracked.TxHash) {

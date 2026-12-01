@@ -9,6 +9,7 @@ import (
 
 	errorsmod "cosmossdk.io/errors"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 func clonePoolBinding(binding *PoolRegistrationBinding) *PoolRegistrationBinding {
@@ -80,7 +81,8 @@ func poolRegistriesEqual(left, right *PoolRegistryState) bool {
 		if errA != nil || errB != nil || len(a) != len(b) {
 			return false
 		}
-		for id, binding := range a {
+		for _, id := range deterministic.SortedKeys(a) {
+			binding := a[id]
 			if !bindingEqual(binding, b[id]) {
 				return false
 			}
@@ -142,7 +144,8 @@ func validatePoolRegistry(registry *PoolRegistryState, epoch, slot uint64) error
 		if err != nil {
 			return err
 		}
-		for id, binding := range bindings {
+		for _, id := range deterministic.SortedKeys(bindings) {
+			binding := bindings[id]
 			if known := current[id]; known == nil || known.FirstRegistrationSlot != binding.FirstRegistrationSlot {
 				return errorsmod.Wrap(ErrIBCInvalidClient, "pool registry snapshot has no corresponding authenticated registration age")
 			}
