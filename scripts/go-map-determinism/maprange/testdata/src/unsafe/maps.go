@@ -11,8 +11,9 @@ func check(values namedMap, slice []int) {
 	for _, value := range values { // want "unordered map traversal"
 		_ = value
 	}
-	for range values {
-	} // want "unordered map traversal"
+	for range values { // want "unordered map traversal"
+		_ = values
+	}
 	for _, value := range slice {
 		_ = value
 	}
@@ -26,11 +27,13 @@ func check(values namedMap, slice []int) {
 
 // A similarly named function is not an exemption.
 func SortedKeys(values map[string]int) {
-	for range values {
-	} // want "unordered map traversal"
+	for range values { // want "unordered map traversal"
+		_ = values
+	}
 }
 
 func generic[M ~map[string]int](values M) {
-	for range values {
-	} // want "unordered map traversal"
+	for range values { // want "unordered map traversal"
+		_ = values
+	}
 }

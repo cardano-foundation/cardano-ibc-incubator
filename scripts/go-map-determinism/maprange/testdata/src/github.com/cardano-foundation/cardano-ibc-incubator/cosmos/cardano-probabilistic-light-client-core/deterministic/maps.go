@@ -9,6 +9,7 @@ func SortedKeys(values map[string]int) []string {
 }
 
 func otherHelper(values map[string]int) {
-	for range values {
-	} // want "unordered map traversal"
+	for range values { // want "unordered map traversal"
+		_ = values
+	}
 }
