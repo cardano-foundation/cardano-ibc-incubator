@@ -104,7 +104,6 @@ impl From<TransferRouteChainArg> for RouteChain {
             TransferRouteChainArg::Cardano => Self::Cardano,
             TransferRouteChainArg::Cosmos => Self::Cosmos,
             TransferRouteChainArg::Injective => Self::Injective,
-            TransferRouteChainArg::Osmosis => Self::Osmosis,
         }
     }
 }
@@ -145,10 +144,7 @@ mod tests {
                 "{error}"
             );
         }
-        for destination in [
-            TransferRouteChainArg::Osmosis,
-            TransferRouteChainArg::Injective,
-        ] {
+        for destination in [TransferRouteChainArg::Injective] {
             let error = run_setup_route(
                 &root,
                 TransferRouteChainArg::Cardano,

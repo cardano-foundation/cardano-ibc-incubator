@@ -3,7 +3,7 @@ import { TransferPlannerService } from './transfer-planner.service';
 import { DenomTraceService } from '~@/query/services/denom-trace.service';
 import { PlannerClientService } from './planner-client.service';
 
-const LOCAL_OSMOSIS_REST_ENDPOINT = 'http://localosmosis:1318';
+const COUNTERPARTY_REST_ENDPOINT = 'http://v8-classic-1:1318';
 const CARDANO_REST_ENDPOINT = 'http://gateway:3000';
 
 describe('TransferPlannerService', () => {
@@ -21,7 +21,8 @@ describe('TransferPlannerService', () => {
       get: jest.fn((key: string) => {
         if (key === 'cardanoChainId') return 'cardano-devnet';
         if (key === 'cardanoRestEndpoint') return CARDANO_REST_ENDPOINT;
-        if (key === 'localOsmosisRestEndpoint') return LOCAL_OSMOSIS_REST_ENDPOINT;
+        if (key === 'counterpartyChainId') return 'v8-classic-1';
+        if (key === 'counterpartyRestEndpoint') return COUNTERPARTY_REST_ENDPOINT;
         return undefined;
       }),
     } as unknown as ConfigService;
@@ -68,22 +69,22 @@ describe('TransferPlannerService', () => {
     await expect(
       service.planTransferRoute({
         fromChainId: 'cardano-devnet',
-        toChainId: 'localosmosis',
+        toChainId: 'v8-classic-1',
         tokenDenom: 'lovelace',
       }),
     ).resolves.toMatchObject({
       foundRoute: false,
       mode: null,
-      chains: ['cardano-devnet', 'localosmosis'],
+      chains: ['cardano-devnet', 'v8-classic-1'],
       routes: [],
       tokenTrace: null,
       failureCode: 'no-route-found',
       routeDiagnostics: {
-        expectedChainPath: ['cardano-devnet', 'localosmosis'],
+        expectedChainPath: ['cardano-devnet', 'v8-classic-1'],
         missingHops: [
           {
             fromChainId: 'cardano-devnet',
-            toChainId: 'localosmosis',
+            toChainId: 'v8-classic-1',
             reason: 'no-channel-to-destination',
             availableDestChainIds: [],
           },

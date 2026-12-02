@@ -14,7 +14,7 @@ import {
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
-import { EstimateLocalOsmosisSwapDto, MsgtransferDto, PlanTransferRouteDto, PrunePacketHistoryDto } from './api.dto';
+import { MsgtransferDto, PlanTransferRouteDto, PrunePacketHistoryDto } from './api.dto';
 import {
   CheqdDidDocIcqRequestDto,
   CheqdDidDocVersionIcqRequestDto,
@@ -31,7 +31,6 @@ import { MsgTransfer } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/
 import { GrpcExceptionFilter } from '~@/exception/exception.filter';
 import { DenomTraceService, ResolvedDenomTrace } from '~@/query/services/denom-trace.service';
 import { LOVELACE } from '../constant';
-import { LocalOsmosisSwapPlannerService } from './swap-planner.service';
 import { TransferPlannerService } from './transfer-planner.service';
 import { BridgeManifestService } from '~@/query/services/bridge-manifest.service';
 import { QueryService } from '~@/query/services/query.service';
@@ -84,7 +83,6 @@ export class ApiController {
     private readonly channelService: ChannelService,
     private readonly packetService: PacketService,
     private readonly denomTraceService: DenomTraceService,
-    private readonly localOsmosisSwapPlannerService: LocalOsmosisSwapPlannerService,
     private readonly transferPlannerService: TransferPlannerService,
     private readonly bridgeManifestService: BridgeManifestService,
     private readonly queryService: QueryService,
@@ -434,23 +432,6 @@ export class ApiController {
       destinationChannel,
       sequence,
       eventType,
-    });
-  }
-
-  @Get('local-osmosis/swap/options')
-  async getLocalOsmosisSwapOptions() {
-    return this.localOsmosisSwapPlannerService.getSwapOptions();
-  }
-
-  @Post('local-osmosis/swap/estimate')
-  @HttpCode(200)
-  async estimateLocalOsmosisSwap(@Body() estimateSwapDto: EstimateLocalOsmosisSwapDto) {
-    return this.localOsmosisSwapPlannerService.estimateSwap({
-      fromChainId: estimateSwapDto.from_chain_id,
-      tokenInDenom: estimateSwapDto.token_in_denom,
-      tokenInAmount: estimateSwapDto.token_in_amount,
-      toChainId: estimateSwapDto.to_chain_id,
-      tokenOutDenom: estimateSwapDto.token_out_denom,
     });
   }
 
