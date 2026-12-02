@@ -1682,6 +1682,14 @@ jobs:
           if [ -n "$BLST_CGO_CFLAGS" ]; then export CGO_CFLAGS="$BLST_CGO_CFLAGS"; fi
           go test -count=1 ./mithril/...
 
+      - name: Install CPU emulator
+        if: matrix.blst == 'portable'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+
+      - name: Verify BLST without ADX and with ADX
+        if: matrix.blst == 'portable'
+        run: bash ../../scripts/ci/check-blst-portability.sh
+
   light-client-parity:
     name: Light Client Parity
     if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}

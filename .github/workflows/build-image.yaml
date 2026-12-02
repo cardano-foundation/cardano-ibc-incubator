@@ -128,6 +128,14 @@ jobs:
           IMAGE_ID: ${{ steps.image.outputs.id }}
         run: node scripts/ci/image-smoke.mjs "${COMPONENT}" "${IMAGE_ID}"
 
+      - name: Verify Gateway binary on a CPU without ADX
+        if: inputs.component == 'gateway'
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+          bash scripts/ci/check-gateway-blst-portability.sh "$IMAGE_ID"
+
       - name: Publish tested image
         if: inputs.publish
         shell: bash

@@ -2,6 +2,8 @@
 ARG INJECTIVE_BUILDER_IMAGE=local/injective-bounded-verification-builder
 ARG INJECTIVE_IMAGE=local/injective-bounded-verification
 FROM ${INJECTIVE_BUILDER_IMAGE} AS builder
+# Distributed Go binaries must also start on amd64 CPUs without ADX.
+ENV CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOAMD64=v1
 COPY injective-source.tar /tmp/injective-source.tar
 RUN rm -rf /injective && mkdir /injective && \
     tar -xf /tmp/injective-source.tar -C /injective && rm /tmp/injective-source.tar
