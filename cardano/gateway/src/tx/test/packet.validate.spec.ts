@@ -92,11 +92,27 @@ describe('Send packet denom validation', () => {
       token: { denom, amount: '1' },
       sender: paymentKeyHash,
       receiver: 'cosmos1receiver',
-      signer: 'addr_test1qsigner',
+      signer: paymentKeyHash,
       timeout_height: undefined,
       timeout_timestamp: '0',
       memo: '',
     }) as unknown as MsgTransfer;
+
+  it.each([
+    '*', '*/*', '*?unspent', '%2a', '../matches/*', 'addr_test1*',
+    'addr_test1qsigner', ' ', 'ab', `60${paymentKeyHash}ff`,
+    credentialToAddress('Preview', { type: 'Script', hash: paymentKeyHash }),
+  ])('rejects signer %s before looking up the wallet', (signer) => {
+    const request = buildMsgTransfer('lovelace');
+    request.signer = signer;
+    expect(() => validateAndFormatSendPacketParams(request)).toThrow(GrpcInvalidArgumentException);
+  });
+
+  it('preserves a normalized raw payment key hash as signer', () => {
+    const request = buildMsgTransfer('lovelace');
+    request.signer = ` ${paymentKeyHash.toUpperCase()} `;
+    expect(validateAndFormatSendPacketParams(request).signer).toBe(paymentKeyHash);
+  });
 
   it('rejects empty denom at send-packet validation boundary', () => {
     const request = buildMsgTransfer('   ');
@@ -129,7 +145,7 @@ describe('Send packet denom validation', () => {
     const operator = validateAndFormatSendPacketParams(request);
 
     expect(operator.sender).toBe(paymentKeyHash);
-    expect(operator.signer).toBe(request.signer);
+    expect(operator.signer).toBe(credentialToAddress('Preview', { type: 'Key', hash: paymentKeyHash }));
   });
 
   it.each([

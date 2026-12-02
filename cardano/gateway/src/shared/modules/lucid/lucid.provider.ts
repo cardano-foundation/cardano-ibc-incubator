@@ -1,3 +1,4 @@
+import { normalizeWalletLookup } from '@cardano-ibc/tx-builder-runtime';
 import { ConfigService } from '@nestjs/config';
 import { queryLocalSlotConfig, queryTransactionInclusionBlockHeight } from '../../helpers/time';
 import { Network } from '@lucid-evolution/lucid';
@@ -765,11 +766,14 @@ function kupoQueryPredicate(addressOrCredential: string | { hash: string }): {
   queryPredicate: string;
   isAddress: boolean;
 } {
-  const isAddress = typeof addressOrCredential === 'string';
-  return {
-    queryPredicate: isAddress ? addressOrCredential : addressOrCredential.hash,
-    isAddress,
-  };
+  const normalized = normalizeWalletLookup(
+    typeof addressOrCredential === 'string' ? addressOrCredential : addressOrCredential?.hash,
+  );
+  const isCredential = /^[0-9a-f]{56}$/.test(normalized);
+  if (typeof addressOrCredential !== 'string' && !isCredential) {
+    throw new Error('Kupo credential lookup requires a 28-byte hash');
+  }
+  return { queryPredicate: normalized, isAddress: !isCredential };
 }
 
 function splitUnit(unit: string): { policyId: string; assetName: string } {
