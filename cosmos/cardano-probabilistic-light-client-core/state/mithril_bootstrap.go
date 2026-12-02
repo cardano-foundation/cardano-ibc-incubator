@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"strconv"
 
 	errorsmod "cosmossdk.io/errors"
@@ -38,15 +39,12 @@ func (cs *ClientState) certifyBootstrapStake(ctx Context, private, shared storet
 	if err := validateBootstrapCertificate(certificate); err != nil {
 		return err
 	}
-	if ctx.ConsumeGas != nil {
-		ctx.ConsumeGas(MithrilCertificateVerificationGas, "Mithril certificate verification")
-	}
 	root, err := stakeTableMithrilRoot(shared, scope, stake)
 	if err != nil {
 		return err
 	}
 	anchor, _ := cs.mithrilAnchor()
-	next, err := mithril.VerifyBootstrapStake(anchor, certificate, cs.CurrentEpoch, root)
+	next, err := mithril.VerifyBootstrapStakeWithMeter(anchor, certificate, cs.CurrentEpoch, root, crypto.NewMeter(ctx.ConsumeGas))
 	if err != nil {
 		return errorsmod.Wrap(ErrInvalidHeader, err.Error())
 	}

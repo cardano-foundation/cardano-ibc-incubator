@@ -13,7 +13,7 @@ func (cs ClientState) CheckForMisbehaviour(ctx Context, cdc StateCodec, clientSt
 		conflict, err := cs.verifiedReceiptConflict(ctx, clientStore, evidence)
 		return err == nil && conflict
 	case *MithrilStakeCertificates:
-		return cs.mithrilStakeConflict(clientStore, evidence)
+		return cs.mithrilStakeConflict(ctx, clientStore, evidence)
 	}
 	return false
 }

@@ -36,6 +36,11 @@ func (vk *VerificationKey) ToBytes() []byte {
 // This function fails if the bytes do not represent a compressed point of the prime
 // order subgroup of the curve Bls12-381.
 func (vk *VerificationKey) FromBytes(bytes []byte) (*VerificationKey, error) {
+	return vk.FromBytesWithMeter(bytes, nil)
+}
+
+func (vk *VerificationKey) FromBytesWithMeter(bytes []byte, meter *Meter) (*VerificationKey, error) {
+	meter.Charge(PointDecodeGas)
 	if len(bytes) != 96 {
 		return nil, fmt.Errorf("verification key must be exactly 96 bytes")
 	}
@@ -91,6 +96,11 @@ func (s *Signature) ToBytes() []byte {
 // # Error
 // Returns an error if the byte string does not represent a point in the curve.
 func (s *Signature) FromBytes(data []byte) (*Signature, error) {
+	return s.FromBytesWithMeter(data, nil)
+}
+
+func (s *Signature) FromBytesWithMeter(data []byte, meter *Meter) (*Signature, error) {
+	meter.Charge(PointDecodeGas)
 	if len(data) != 48 {
 		return nil, fmt.Errorf("data must be exactly 48 bytes")
 	}
@@ -158,6 +168,11 @@ func (s *Signature) Aggregate(vks []*VerificationKey, sigs []*Signature) (*Verif
 // Verify a set of signatures with their corresponding verification keys using the
 // aggregation mechanism of Figure 6.
 func (s *Signature) VerifyAggregate(msg []byte, vks []*VerificationKey, sigs []*Signature) error {
+	return s.VerifyAggregateWithMeter(msg, vks, sigs, nil)
+}
+
+func (s *Signature) VerifyAggregateWithMeter(msg []byte, vks []*VerificationKey, sigs []*Signature, meter *Meter) error {
+	meter.Charge(AggregateVerifyGas + uint64(len(vks))*AggregateSignerGas)
 	aggrVk, aggrSig, err := s.Aggregate(vks, sigs)
 	if err != nil {
 		return err

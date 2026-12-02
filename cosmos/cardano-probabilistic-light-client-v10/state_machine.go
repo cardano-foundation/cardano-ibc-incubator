@@ -27,11 +27,20 @@ func (cs *ClientState) VerifyClientMessage(ctx sdk.Context, cdc codec.BinaryCode
 	if err := msg.ValidateBasic(); err != nil {
 		return err
 	}
-	return adapterError(toCoreClientState(cs).VerifyClientMessage(coreContext(ctx), coreCodec{cdc}, store, coreMessage(msg)))
+	execution := coreMessageContext(ctx, msg)
+	verified := false
+	defer func() {
+		if !verified {
+			releaseMithrilVerification(msg, execution.MithrilVerification)
+		}
+	}()
+	err := adapterError(toCoreClientState(cs).VerifyClientMessage(execution, coreCodec{cdc}, store, coreMessage(msg)))
+	verified = err == nil
+	return err
 }
 
 func (cs ClientState) CheckForMisbehaviour(ctx sdk.Context, cdc codec.BinaryCodec, store storetypes.KVStore, msg exported.ClientMessage) bool {
-	return toCoreClientState(&cs).CheckForMisbehaviour(coreContext(ctx), coreCodec{cdc}, store, coreMessage(msg))
+	return toCoreClientState(&cs).CheckForMisbehaviour(coreMessageContext(ctx, msg), coreCodec{cdc}, store, coreMessage(msg))
 }
 
 func (cs *ClientState) UpdateState(ctx sdk.Context, cdc codec.BinaryCodec, store storetypes.KVStore, msg exported.ClientMessage) []exported.Height {
@@ -44,7 +53,9 @@ func (cs *ClientState) UpdateState(ctx sdk.Context, cdc codec.BinaryCodec, store
 		}
 	}
 	shared := toCoreClientState(cs)
-	heights := shared.UpdateState(coreContext(ctx), coreCodec{cdc}, store, coreMessage(msg))
+	execution := coreMessageContext(ctx, msg)
+	defer releaseMithrilVerification(msg, execution.MithrilVerification)
+	heights := shared.UpdateState(execution, coreCodec{cdc}, store, coreMessage(msg))
 	*cs = *fromCoreClientState(shared)
 	return mapCoreSlice(heights, func(h state.HeightValue) exported.Height {
 		return clienttypes.NewHeight(h.GetRevisionNumber(), h.GetRevisionHeight())
@@ -52,7 +63,9 @@ func (cs *ClientState) UpdateState(ctx sdk.Context, cdc codec.BinaryCodec, store
 }
 
 func (cs ClientState) UpdateStateOnMisbehaviour(ctx sdk.Context, cdc codec.BinaryCodec, store storetypes.KVStore, msg exported.ClientMessage) {
-	toCoreClientState(&cs).UpdateStateOnMisbehaviour(coreContext(ctx), coreCodec{cdc}, store, coreMessage(msg))
+	execution := coreMessageContext(ctx, msg)
+	defer releaseMithrilVerification(msg, execution.MithrilVerification)
+	toCoreClientState(&cs).UpdateStateOnMisbehaviour(execution, coreCodec{cdc}, store, coreMessage(msg))
 }
 
 func (cs ClientState) CheckSubstituteAndUpdateState(ctx sdk.Context, cdc codec.BinaryCodec, subjectStore, substituteStore storetypes.KVStore, substitute exported.ClientState) error {

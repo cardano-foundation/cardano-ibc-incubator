@@ -273,6 +273,7 @@ message Misbehaviour {
 // the client's mithril_epoch. Each certified Cardano stake distribution becomes
 // the required stake table of the epoch whose leaders it elects.
 message MithrilStakeCertificates {
+  option (gogoproto.typedecl) = false;
   option (gogoproto.goproto_getters) = false;
 
   repeated string certificates = 1;

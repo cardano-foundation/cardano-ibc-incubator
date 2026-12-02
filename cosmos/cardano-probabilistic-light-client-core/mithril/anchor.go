@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"io"
 	"net/http"
 	"strconv"
@@ -53,10 +54,14 @@ func StakeAnchor(certificate []byte, epoch uint64) (Anchor, error) {
 // certify the distribution that elects epoch's leaders, whose Merkle root
 // must be root. It returns the anchor for epoch.
 func VerifyBootstrapStake(anchor Anchor, certificate []byte, epoch uint64, root string) (Anchor, error) {
+	return VerifyBootstrapStakeWithMeter(anchor, certificate, epoch, root, nil)
+}
+
+func VerifyBootstrapStakeWithMeter(anchor Anchor, certificate []byte, epoch uint64, root string, meter *crypto.Meter) (Anchor, error) {
 	if anchor.Epoch+1 != epoch {
 		return Anchor{}, fmt.Errorf("a client bootstrapped in epoch %d needs the Mithril anchor for epoch %d, not %d", epoch, epoch-1, anchor.Epoch)
 	}
-	next, distribution, err := VerifyCertificate(anchor, certificate)
+	next, distribution, err := VerifyCertificateWithMeter(anchor, certificate, meter)
 	if err != nil {
 		return Anchor{}, err
 	}

@@ -80,6 +80,10 @@ func (k *StmAggrVerificationKey) UnmarshalJSON(data []byte) error {
 }
 
 func (s *StmAggrSig) UnmarshalJSON(data []byte) error {
+	return s.UnmarshalJSONWithMeter(data, nil)
+}
+
+func (s *StmAggrSig) UnmarshalJSONWithMeter(data []byte, meter *Meter) error {
 	var wire wireAggregateSignature
 	if err := strictJSON(data, &wire); err != nil {
 		return fmt.Errorf("aggregate signature: %w", err)
@@ -97,7 +101,7 @@ func (s *StmAggrSig) UnmarshalJSON(data []byte) error {
 	}
 	signatures := make([]StmSigRegParty, 0, len(wire.Signatures))
 	for _, entry := range wire.Signatures {
-		signature, err := decodeSignatureEntry(entry)
+		signature, err := decodeSignatureEntry(entry, meter)
 		if err != nil {
 			return err
 		}
@@ -109,7 +113,7 @@ func (s *StmAggrSig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func decodeSignatureEntry(entry json.RawMessage) (*StmSigRegParty, error) {
+func decodeSignatureEntry(entry json.RawMessage, meter *Meter) (*StmSigRegParty, error) {
 	var pair []json.RawMessage
 	if err := strictJSON(entry, &pair); err != nil || len(pair) != 2 {
 		return nil, fmt.Errorf("signature entry must be a [signature, registered party] pair")
@@ -133,11 +137,11 @@ func decodeSignatureEntry(entry json.RawMessage) (*StmSigRegParty, error) {
 	if err := strictJSON(party[1], &stake); err != nil {
 		return nil, fmt.Errorf("registered party stake: %w", err)
 	}
-	sigma, err := new(Signature).FromBytes(signature.Sigma)
+	sigma, err := new(Signature).FromBytesWithMeter(signature.Sigma, meter)
 	if err != nil {
 		return nil, err
 	}
-	verificationKey, err := new(VerificationKey).FromBytes(key)
+	verificationKey, err := new(VerificationKey).FromBytesWithMeter(key, meter)
 	if err != nil {
 		return nil, err
 	}

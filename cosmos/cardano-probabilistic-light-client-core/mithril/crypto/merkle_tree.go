@@ -62,6 +62,10 @@ func (m *MerkleTreeCommitmentBatchCompat) ConcatWithMsg(msg []byte) []byte {
 // Check follows mithril-stm's verify_leaves_membership_from_batch_path,
 // including its checked arithmetic, and rejects malformed proofs without panicking.
 func (m *MerkleTreeCommitmentBatchCompat) Check(batchVal []MTLeaf, proof *BatchPath) error {
+	return m.CheckWithMeter(batchVal, proof, nil)
+}
+
+func (m *MerkleTreeCommitmentBatchCompat) CheckWithMeter(batchVal []MTLeaf, proof *BatchPath, meter *Meter) error {
 	if proof == nil || len(batchVal) != len(proof.Indices) || len(batchVal) == 0 {
 		return fmt.Errorf("batch value length does not match proof indices length")
 	}
@@ -89,6 +93,7 @@ func (m *MerkleTreeCommitmentBatchCompat) Check(batchVal []MTLeaf, proof *BatchP
 	idx := orderedIndices[0]
 	leaves := make([][]byte, len(batchVal))
 	for i, val := range batchVal {
+		meter.Charge(MerkleHashGas)
 		m.Hasher.Reset()
 		m.Hasher.Write(val.ToBytes())
 		leaves[i] = m.Hasher.Sum(nil)
@@ -116,6 +121,7 @@ func (m *MerkleTreeCommitmentBatchCompat) Check(batchVal []MTLeaf, proof *BatchP
 				if len(values) == 0 {
 					return fmt.Errorf("batch path has too few nodes")
 				}
+				meter.Charge(MerkleHashGas)
 				m.Hasher.Reset()
 				m.Hasher.Write(values[0])
 				m.Hasher.Write(leaves[i])
@@ -127,6 +133,7 @@ func (m *MerkleTreeCommitmentBatchCompat) Check(batchVal []MTLeaf, proof *BatchP
 					return err
 				}
 				if i < len(orderedIndices)-1 && orderedIndices[i+1] == sibling {
+					meter.Charge(MerkleHashGas)
 					m.Hasher.Reset()
 					m.Hasher.Write(leaves[i])
 					m.Hasher.Write(leaves[i+1])
@@ -136,16 +143,19 @@ func (m *MerkleTreeCommitmentBatchCompat) Check(batchVal []MTLeaf, proof *BatchP
 					if len(values) == 0 {
 						return fmt.Errorf("batch path has too few nodes")
 					}
+					meter.Charge(MerkleHashGas)
 					m.Hasher.Reset()
 					m.Hasher.Write(leaves[i])
 					m.Hasher.Write(values[0])
 					newHashes = append(newHashes, m.Hasher.Sum(nil))
 					values = values[1:]
 				} else {
+					meter.Charge(MerkleHashGas)
 					m.Hasher.Reset()
 					m.Hasher.Write([]byte{0})
 					zeroHash := m.Hasher.Sum(nil)
 
+					meter.Charge(MerkleHashGas)
 					m.Hasher.Reset()
 					m.Hasher.Write(leaves[i])
 					m.Hasher.Write(zeroHash)
