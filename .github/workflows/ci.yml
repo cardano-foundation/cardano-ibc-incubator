@@ -1601,6 +1601,22 @@ jobs:
           go test -run '^$' -fuzz '^FuzzDecodeAggregateVerificationKey$' -fuzztime 15s ./mithril/crypto
           go test -run '^$' -fuzz '^FuzzVerifyAggregateSignature$' -fuzztime 30s ./mithril/crypto
 
+      - name: Replay failing Mithril corpus
+        if: failure() && matrix.module.name == 'core'
+        env:
+          GOWORK: off
+        run: |
+          go test -run '^FuzzVerifyAggregateSignature$' -count=1 -timeout=2m -v ./mithril/crypto
+
+      - name: Preserve Go fuzz corpus
+        if: always() && matrix.module.name == 'core'
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-core-fuzz-corpus
+          path: |
+            cosmos/cardano-probabilistic-light-client-core/**/testdata/fuzz/**
+          if-no-files-found: ignore
+
       - name: Vet non-generated packages
         env:
           GOWORK: off
