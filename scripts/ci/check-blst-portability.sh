@@ -17,14 +17,15 @@ go test -c -tags netgo,osusergo -ldflags "$flags" -o "$work/portable-crypto.test
 go test -c -tags netgo,osusergo -ldflags "$flags" -o "$work/portable-mithril.test" ./mithril
 CGO_CFLAGS=-O2 go test -c -tags netgo,osusergo -ldflags "$flags" -o "$work/nonportable.test" ./mithril/crypto
 # Prove the default build is executable, then prove the old-CPU test detects
-# its specific BLST startup failure rather than a loader or emulator problem.
+# its illegal-instruction startup failure rather than a loader problem.
+# QEMU versions may report the target signal instead of BLST's own diagnostic.
 "$qemu" -cpu Broadwell "$work/nonportable.test" -test.run '^$'
 set +e
 "$qemu" -cpu Nehalem "$work/nonportable.test" -test.run '^$' >"$work/nonportable.log" 2>&1
 status=$?
 set -e
 cat "$work/nonportable.log"
-if [[ "$status" != 132 ]] || ! grep -q 'Caught SIGILL in blst_cgo_init' "$work/nonportable.log"; then
+if [[ "$status" != 132 ]] || ! grep -Eq 'Caught SIGILL in blst_cgo_init|uncaught target signal 4 \(Illegal instruction\)' "$work/nonportable.log"; then
  echo 'Non-portable control did not reproduce the expected BLST startup failure' >&2
  exit 1
 fi
