@@ -6,7 +6,7 @@ import (
 	"math/big"
 )
 
-// These consensus charges were calibrated in ../GAS.md.
+// These consensus charges use local calibration described in the core README.
 const (
 	CertificateBaseGas   uint64 = 200_000
 	CertificateByteGas   uint64 = 1
