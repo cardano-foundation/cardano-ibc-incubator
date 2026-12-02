@@ -144,20 +144,18 @@ mod tests {
                 "{error}"
             );
         }
-        for destination in [TransferRouteChainArg::Injective] {
-            let error = run_setup_route(
-                &root,
-                TransferRouteChainArg::Cardano,
-                None,
-                destination,
-                None,
-            )
-            .unwrap_err();
-            assert!(
-                error.contains("DevKit token-transfer routes require Cosmos v8-classic"),
-                "{error}"
-            );
-        }
+        let error = run_setup_route(
+            &root,
+            TransferRouteChainArg::Cardano,
+            None,
+            TransferRouteChainArg::Injective,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("DevKit token-transfer routes require Cosmos v8-classic"),
+            "{error}"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }
