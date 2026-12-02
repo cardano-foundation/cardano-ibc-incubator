@@ -11,15 +11,15 @@ type Controller interface { // want "unapproved interface capability"
 	Configure(func(int) int) // want "unapproved callback capability" "unapproved callback capability"
 }
 
-func arbitrarySetup(control Controller) {}
+func arbitrarySetup(control Controller) {} // want "unapproved interface capability"
 
 type Indirect interface { // want "unapproved interface capability"
 	Reader
 	Controller
 }
 
-type Callbacks struct {
-	Configure func(func(int) int) // want "unapproved callback capability" "unapproved callback capability"
+type Callbacks struct { // want "unapproved callback capability" "unapproved callback capability"
+	Configure func(func(int) int)
 }
 
 type Hook func(int) int // want "unapproved callback capability"

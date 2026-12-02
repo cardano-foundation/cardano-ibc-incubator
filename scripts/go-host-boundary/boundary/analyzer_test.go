@@ -14,7 +14,8 @@ func TestHostBoundary(t *testing.T) {
 func TestRejectsUnreviewedCapabilitiesWithoutKnownHostNames(t *testing.T) {
 	policy := map[string]capabilities{
 		"contract": {
-			Interfaces: []string{"Get([]byte)([]byte)"},
+			Imports:    []string{"cosmossdk.io/store/types"},
+			Interfaces: []string{"Get([]byte)([]byte)", "Error()(string)"},
 			Callbacks:  []string{"([]byte)([]byte)"},
 		},
 	}

@@ -83,27 +83,15 @@ func checkCapabilities(pass *analysis.Pass, policy map[string]capabilities) (any
 				pass.Reportf(spec.Pos(), "dependency outside approved verification boundary: %s", path)
 			}
 		}
+		seen := make(map[types.Type]bool)
 		ast.Inspect(file, func(node ast.Node) bool {
 			switch n := node.(type) {
 			case *ast.InterfaceType:
-				typ := pass.TypesInfo.TypeOf(n)
-				if typ == nil {
-					return true
-				}
-				iface := typ.Underlying().(*types.Interface)
-				if iface.NumMethods() == 0 {
-					return true
-				} // Data-only any and generic constraints.
-				shape := interfaceShape(iface)
-				if !slices.Contains(allowed.Interfaces, shape) {
-					pass.Reportf(n.Pos(), "unapproved interface capability: %s", shape)
-				}
+				checkCapabilityType(pass, n, allowed, seen)
 			case *ast.Field:
-				// Includes callback parameters, results, struct fields and interface methods.
-				checkCallback(pass, n.Type, allowed)
+				checkCapabilityType(pass, n.Type, allowed, seen)
 			case *ast.TypeSpec:
-				// Also covers named callback types and aliases, regardless of their names.
-				checkCallback(pass, n.Type, allowed)
+				checkCapabilityType(pass, n.Type, allowed, seen)
 			}
 			return true
 		})
@@ -111,17 +99,62 @@ func checkCapabilities(pass *analysis.Pass, policy map[string]capabilities) (any
 	return nil, nil
 }
 
-func checkCallback(pass *analysis.Pass, expr ast.Expr, allowed capabilities) {
-	typ := pass.TypesInfo.TypeOf(expr)
-	if typ == nil {
-		return
+// Follow resolved types so imported interfaces and containers cannot hide
+// capabilities. A per-file visited set terminates cycles and avoids repeated diagnostics.
+func checkCapabilityType(pass *analysis.Pass, expr ast.Expr, allowed capabilities, seen map[types.Type]bool) {
+	var inspect func(types.Type)
+	inspect = func(typ types.Type) {
+		if typ == nil || seen[typ] {
+			return
+		}
+		seen[typ] = true
+		// Concrete dependency internals belong to the approved import boundary.
+		// Local struct declarations are traversed through their literal AST type.
+		if named, ok := types.Unalias(typ).(*types.Named); ok {
+			if _, concrete := named.Underlying().(*types.Struct); concrete {
+				return
+			}
+		}
+		// The predeclared error interface carries failure data.
+		if types.Identical(typ, types.Universe.Lookup("error").Type()) {
+			return
+		}
+		switch t := typ.Underlying().(type) {
+		case *types.Interface:
+			t.Complete()
+			if t.NumMethods() > 0 {
+				shape := interfaceShape(t)
+				if !slices.Contains(allowed.Interfaces, shape) {
+					pass.Reportf(expr.Pos(), "unapproved interface capability: %s", shape)
+				}
+			}
+		case *types.Signature:
+			shape := signatureShape(t)
+			if !slices.Contains(allowed.Callbacks, shape) {
+				pass.Reportf(expr.Pos(), "unapproved callback capability: %s", shape)
+			}
+			inspect(t.Params())
+			inspect(t.Results())
+		case *types.Pointer:
+			inspect(t.Elem())
+		case *types.Slice:
+			inspect(t.Elem())
+		case *types.Array:
+			inspect(t.Elem())
+		case *types.Map:
+			inspect(t.Key())
+			inspect(t.Elem())
+		case *types.Chan:
+			inspect(t.Elem())
+		case *types.Struct:
+			for i := 0; i < t.NumFields(); i++ {
+				inspect(t.Field(i).Type())
+			}
+		case *types.Tuple:
+			for i := 0; i < t.Len(); i++ {
+				inspect(t.At(i).Type())
+			}
+		}
 	}
-	sig, ok := typ.Underlying().(*types.Signature)
-	if !ok {
-		return
-	}
-	shape := signatureShape(sig)
-	if !slices.Contains(allowed.Callbacks, shape) {
-		pass.Reportf(expr.Pos(), "unapproved callback capability: %s", shape)
-	}
+	inspect(pass.TypesInfo.TypeOf(expr))
 }

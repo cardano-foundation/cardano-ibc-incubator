@@ -24,7 +24,12 @@
       "strings"
     ],
     "interfaces": [
+      "Address()(github.com/blinklabs-io/gouroboros/ledger/common.Address); Amount()(*math/big.Int); Assets()(*github.com/blinklabs-io/gouroboros/ledger/common.MultiAsset[github.com/blinklabs-io/gouroboros/ledger/common.MultiAssetTypeOutput]); Cbor()([]byte); Datum()(*github.com/blinklabs-io/gouroboros/ledger/common.Datum); DatumHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); ScriptRef()(github.com/blinklabs-io/gouroboros/ledger/common.Script); String()(string); ToPlutusData()(github.com/blinklabs-io/plutigo/data.PlutusData); Utxorpc()(*github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano.TxOutput,error)",
+      "AssetMint()(*github.com/blinklabs-io/gouroboros/ledger/common.MultiAsset[github.com/blinklabs-io/gouroboros/ledger/common.MultiAssetTypeMint]); AuxDataHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); AuxiliaryData()(github.com/blinklabs-io/gouroboros/ledger/common.AuxiliaryData); Cbor()([]byte); Certificates()([]github.com/blinklabs-io/gouroboros/ledger/common.Certificate); Collateral()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); CollateralReturn()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionOutput); Consumed()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); CurrentTreasuryValue()(*math/big.Int); Donation()(*math/big.Int); Fee()(*math/big.Int); Hash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Id()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Inputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); IsValid()(bool); LeiosHash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Metadata()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionMetadatum); Outputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionOutput); Produced()([]github.com/blinklabs-io/gouroboros/ledger/common.Utxo); ProposalProcedures()([]github.com/blinklabs-io/gouroboros/ledger/common.ProposalProcedure); ProtocolParameterUpdates()(uint64,map[github.com/blinklabs-io/gouroboros/ledger/common.Blake2b224]github.com/blinklabs-io/gouroboros/ledger/common.ProtocolParameterUpdate); ReferenceInputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); RequiredSigners()([]github.com/blinklabs-io/gouroboros/ledger/common.Blake2b224); ScriptDataHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); TTL()(uint64); TotalCollateral()(*math/big.Int); Type()(int); Utxorpc()(*github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano.Tx,error); ValidityIntervalStart()(uint64); VotingProcedures()(github.com/blinklabs-io/gouroboros/ledger/common.VotingProcedures); Withdrawals()(map[*github.com/blinklabs-io/gouroboros/ledger/common.Address]*math/big.Int); Witnesses()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionWitnessSet)",
+      "AssetMint()(*github.com/blinklabs-io/gouroboros/ledger/common.MultiAsset[github.com/blinklabs-io/gouroboros/ledger/common.MultiAssetTypeMint]); AuxDataHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Cbor()([]byte); Certificates()([]github.com/blinklabs-io/gouroboros/ledger/common.Certificate); Collateral()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); CollateralReturn()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionOutput); CurrentTreasuryValue()(*math/big.Int); Donation()(*math/big.Int); Fee()(*math/big.Int); Id()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Inputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); Outputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionOutput); ProposalProcedures()([]github.com/blinklabs-io/gouroboros/ledger/common.ProposalProcedure); ProtocolParameterUpdates()(uint64,map[github.com/blinklabs-io/gouroboros/ledger/common.Blake2b224]github.com/blinklabs-io/gouroboros/ledger/common.ProtocolParameterUpdate); ReferenceInputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); RequiredSigners()([]github.com/blinklabs-io/gouroboros/ledger/common.Blake2b224); ScriptDataHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); TTL()(uint64); TotalCollateral()(*math/big.Int); Utxorpc()(*github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano.Tx,error); ValidityIntervalStart()(uint64); VotingProcedures()(github.com/blinklabs-io/gouroboros/ledger/common.VotingProcedures); Withdrawals()(map[*github.com/blinklabs-io/gouroboros/ledger/common.Address]*math/big.Int)",
+      "BlockBodyHash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); BlockBodySize()(uint64); BlockNumber()(uint64); Cbor()([]byte); Era()(github.com/blinklabs-io/gouroboros/ledger/common.Era); Hash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Header()(github.com/blinklabs-io/gouroboros/ledger/common.BlockHeader); IssuerVkey()(github.com/blinklabs-io/gouroboros/ledger/common.IssuerVkey); PrevHash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); SlotNumber()(uint64); Transactions()([]github.com/blinklabs-io/gouroboros/ledger/common.Transaction); Type()(int); Utxorpc()(*github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano.Block,error)",
       "Cbor()([]byte)",
+      "DecOptions()(github.com/fxamacker/cbor/v2.DecOptions); NewDecoder(io.Reader)(*github.com/fxamacker/cbor/v2.Decoder); Unmarshal([]byte,any)(error); UnmarshalFirst([]byte,any)([]byte,error); Valid([]byte)(error); Wellformed([]byte)(error)",
       "rawBlockBodyFields()(github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core.rawBlockBodyFields)"
     ],
     "callbacks": [
@@ -103,7 +108,9 @@
       "sync",
       "sync/atomic"
     ],
-    "interfaces": [],
+    "interfaces": [
+      "BlockSize()(int); Reset()(); Size()(int); Sum([]byte)([]byte); Write([]byte)(int,error)"
+    ],
     "callbacks": []
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/internal/merkleindex": {
@@ -140,7 +147,9 @@
       "strconv",
       "strings"
     ],
-    "interfaces": [],
+    "interfaces": [
+      "Header()(net/http.Header); Write([]byte)(int,error); WriteHeader(int)()"
+    ],
     "callbacks": []
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/mithriltest/signing": {
@@ -156,7 +165,9 @@
       "sort",
       "sync"
     ],
-    "interfaces": [],
+    "interfaces": [
+      "BlockSize()(int); Reset()(); Size()(int); Sum([]byte)([]byte); Write([]byte)(int,error)"
+    ],
     "callbacks": []
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state": {
@@ -192,6 +203,10 @@
       "unicode/utf8"
     ],
     "interfaces": [
+      "AssetMint()(*github.com/blinklabs-io/gouroboros/ledger/common.MultiAsset[github.com/blinklabs-io/gouroboros/ledger/common.MultiAssetTypeMint]); AuxDataHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); AuxiliaryData()(github.com/blinklabs-io/gouroboros/ledger/common.AuxiliaryData); Cbor()([]byte); Certificates()([]github.com/blinklabs-io/gouroboros/ledger/common.Certificate); Collateral()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); CollateralReturn()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionOutput); Consumed()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); CurrentTreasuryValue()(*math/big.Int); Donation()(*math/big.Int); Fee()(*math/big.Int); Hash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Id()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Inputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); IsValid()(bool); LeiosHash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Metadata()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionMetadatum); Outputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionOutput); Produced()([]github.com/blinklabs-io/gouroboros/ledger/common.Utxo); ProposalProcedures()([]github.com/blinklabs-io/gouroboros/ledger/common.ProposalProcedure); ProtocolParameterUpdates()(uint64,map[github.com/blinklabs-io/gouroboros/ledger/common.Blake2b224]github.com/blinklabs-io/gouroboros/ledger/common.ProtocolParameterUpdate); ReferenceInputs()([]github.com/blinklabs-io/gouroboros/ledger/common.TransactionInput); RequiredSigners()([]github.com/blinklabs-io/gouroboros/ledger/common.Blake2b224); ScriptDataHash()(*github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); TTL()(uint64); TotalCollateral()(*math/big.Int); Type()(int); Utxorpc()(*github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano.Tx,error); ValidityIntervalStart()(uint64); VotingProcedures()(github.com/blinklabs-io/gouroboros/ledger/common.VotingProcedures); Withdrawals()(map[*github.com/blinklabs-io/gouroboros/ledger/common.Address]*math/big.Int); Witnesses()(github.com/blinklabs-io/gouroboros/ledger/common.TransactionWitnessSet)",
+      "BlockBodyHash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); BlockBodySize()(uint64); BlockNumber()(uint64); Cbor()([]byte); Era()(github.com/blinklabs-io/gouroboros/ledger/common.Era); Hash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); Header()(github.com/blinklabs-io/gouroboros/ledger/common.BlockHeader); IssuerVkey()(github.com/blinklabs-io/gouroboros/ledger/common.IssuerVkey); PrevHash()(github.com/blinklabs-io/gouroboros/ledger/common.Blake2b256); SlotNumber()(uint64); Transactions()([]github.com/blinklabs-io/gouroboros/ledger/common.Transaction); Type()(int); Utxorpc()(*github.com/utxorpc/go-codegen/utxorpc/v1alpha/cardano.Block,error)",
+      "CacheWrap()(cosmossdk.io/store/types.CacheWrap); CacheWrapWithTrace(io.Writer,cosmossdk.io/store/types.TraceContext)(cosmossdk.io/store/types.CacheWrap); Delete([]byte)(); Get([]byte)([]byte); GetStoreType()(cosmossdk.io/store/types.StoreType); Has([]byte)(bool); Iterator([]byte,[]byte)(cosmossdk.io/store/types.Iterator); ReverseIterator([]byte,[]byte)(cosmossdk.io/store/types.Iterator); Set([]byte,[]byte)()",
+      "Close()(error); Domain()([]byte,[]byte); Error()(error); Key()([]byte); Next()(); Valid()(bool); Value()([]byte)",
       "DecodeClient([]byte)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.ClientState); DecodeConsensus([]byte)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.ConsensusState,error); EncodeClient(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.ClientState)([]byte); EncodeConsensus(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.ConsensusState)([]byte)",
       "GetRevisionHeight()(uint64); GetRevisionNumber()(uint64); String()(string)"
     ],
