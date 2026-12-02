@@ -1,0 +1,8 @@
+=== RUN   TestInvestigationTranscriptDecodesBeforeWitnessBound
+    cbor_cost_investigation_test.go:21: 150007-byte witness reaches transcript CBOR decoding before the 98304-byte witness check
+--- PASS: TestInvestigationTranscriptDecodesBeforeWitnessBound (0.00s)
+=== RUN   TestInvestigationInvalidCBORDoesNotReachNativeGasCharge
+    cbor_cost_investigation_test.go:31: decode rejected before any explicit native verification gas: Conway decoding: decode Conway block error: cbor: unexpected "break" code, Babbage decoding: decode Babbage block error: cbor: unexpected "break" code; raw block fallback failed: cbor: unexpected "break" code
+--- PASS: TestInvestigationInvalidCBORDoesNotReachNativeGasCharge (0.00s)
+PASS
+ok  	github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state	0.706s

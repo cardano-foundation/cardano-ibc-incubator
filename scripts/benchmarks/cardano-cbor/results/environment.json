@@ -1,0 +1,17 @@
+{
+  "recorded_at": "2026-12-02T03:01:42.425547+00:00",
+  "base_commit": "c8da29adb7f4031a20af11f92029be45c514dd44",
+  "platform": "macOS-26.4-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M5",
+  "go": "go version go1.26.1 darwin/arm64",
+  "go_env": {
+    "CGO_ENABLED": "1",
+    "GOARCH": "arm64",
+    "GOFLAGS": "",
+    "GOGC": "",
+    "GOMEMLIMIT": "",
+    "GOOS": "darwin"
+  },
+  "command": "go test . -run '^$' -bench '^BenchmarkCardanoCBOR$' -benchtime=30x -count=3 -timeout=10m",
+  "notes": "Elapsed wall time per operation, not isolated CPU cycles. Allocated bytes are cumulative allocation per operation, not peak resident memory. Local calibration only."
+}

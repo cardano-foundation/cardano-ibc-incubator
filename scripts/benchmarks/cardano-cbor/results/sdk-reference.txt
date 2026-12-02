@@ -1,0 +1,12 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8
+cpu: Apple M5
+BenchmarkCBORGasReference/ed25519-10         	   10000	     55412 ns/op	       590.0 gas/op	       0 B/op	       0 allocs/op
+BenchmarkCBORGasReference/ed25519-10         	   10000	     65573 ns/op	       590.0 gas/op	       0 B/op	       0 allocs/op
+BenchmarkCBORGasReference/ed25519-10         	   10000	     55139 ns/op	       590.0 gas/op	       0 B/op	       0 allocs/op
+BenchmarkCBORGasReference/secp256k1-10       	    3584	    163797 ns/op	      1000 gas/op	     744 B/op	      15 allocs/op
+BenchmarkCBORGasReference/secp256k1-10       	    3771	    161979 ns/op	      1000 gas/op	     744 B/op	      15 allocs/op
+BenchmarkCBORGasReference/secp256k1-10       	    3633	    160874 ns/op	      1000 gas/op	     744 B/op	      15 allocs/op
+PASS
+ok  	github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8	5.471s
