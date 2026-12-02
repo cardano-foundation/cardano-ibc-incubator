@@ -12,7 +12,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn counterparty_chain_id() -> &'static str {
-    "localosmosis"
+    "v8-classic-1"
 }
 
 fn normalize_env_value(value: &str) -> String {
@@ -2463,7 +2463,7 @@ fn run_hermes_health_check(project_root: &Path) -> Result<(), Box<dyn std::error
     }
 
     let combined_output = format!("{}{}", stdout, stderr);
-    for required_chain in ["cardano-devnet", "localosmosis"] {
+    for required_chain in ["cardano-devnet", "v8-classic-1"] {
         if !hermes_chain_health_line_present(&combined_output, required_chain) {
             let chain_lines = hermes_chain_health_lines(&combined_output, required_chain);
             let chain_output = if chain_lines.is_empty() {
@@ -2968,7 +2968,7 @@ fn create_test_client(project_root: &Path) -> Result<String, Box<dyn std::error:
         .into());
     }
 
-    logger::verbose("   Running: hermes create client --host-chain cardano-devnet --reference-chain localosmosis (target Cosmos chain)");
+    logger::verbose("   Running: hermes create client --host-chain cardano-devnet --reference-chain v8-classic-1 (target Cosmos chain)");
 
     let command = build_hermes_command(
         project_root,
@@ -2991,7 +2991,7 @@ fn create_test_client(project_root: &Path) -> Result<String, Box<dyn std::error:
              \n\
              Ensure Hermes is configured and keys are added:\n\
              - hermes keys add --chain cardano-devnet --mnemonic-file ~/cardano.txt\n\
-             - hermes keys add --chain localosmosis --mnemonic-file ~/localosmosis.txt (Hermes chain id: {})",
+             - hermes keys add --chain v8-classic-1 --mnemonic-file ~/v8-classic-1.txt (Hermes chain id: {})",
             counterparty_chain_id(),
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -3051,7 +3051,7 @@ async fn create_test_connection(project_root: &Path) -> Result<String, Box<dyn s
     // last submitted (OpenInit/OpenTry/OpenAck/OpenConfirm) in `~/.hermes/hermes.log`, then check
     // Gateway logs for the corresponding unsigned-tx build/evaluation errors (Plutus failures,
     // PastHorizon/slot horizon issues, etc).
-    logger::verbose("   Running: hermes create connection --a-chain cardano-devnet --b-chain localosmosis (target Cosmos chain)");
+    logger::verbose("   Running: hermes create connection --a-chain cardano-devnet --b-chain v8-classic-1 (target Cosmos chain)");
 
     let run_connection_handshake =
         |project_root: &Path| -> Result<String, Box<dyn std::error::Error>> {

@@ -12,7 +12,7 @@ const record: ResumableTransferRecord = {
   version: 1,
   sourceTxHash: 'ab'.repeat(32),
   sourceChainId: 'cardano-devnet',
-  destinationChainId: 'localosmosis',
+  destinationChainId: 'v8-classic-1',
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 

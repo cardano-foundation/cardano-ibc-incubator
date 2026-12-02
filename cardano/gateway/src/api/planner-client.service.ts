@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  createPlannerClient,
-  type PlannerClient,
-  type PlannerClientConfig,
+  createTransferPlannerClient,
+  type TransferPlannerClient,
+  type TransferPlannerClientConfig,
   type ResolvedCardanoAssetTrace,
 } from '@cardano-ibc/planner';
 import { DenomTraceService } from '~@/query/services/denom-trace.service';
@@ -13,34 +13,36 @@ const CARDANO_POLICY_ID_HEX_LENGTH = 56;
 
 @Injectable()
 export class PlannerClientService {
-  private plannerClient?: PlannerClient;
+  private plannerClient?: TransferPlannerClient;
 
   constructor(
     private readonly configService: ConfigService,
     private readonly denomTraceService: DenomTraceService,
   ) {}
 
-  getClient(): PlannerClient {
+  getClient(): TransferPlannerClient {
     if (!this.plannerClient) {
-      this.plannerClient = createPlannerClient(this.buildConfig());
+      this.plannerClient = createTransferPlannerClient(this.buildConfig());
     }
 
     return this.plannerClient;
   }
 
-  private buildConfig(): PlannerClientConfig {
+  private buildConfig(): TransferPlannerClientConfig {
     return {
       cardanoChainId:
         this.configService.get<string>('cardanoChainId') || 'cardano-devnet',
       cardanoRestEndpoint:
         this.configService.get<string>('cardanoRestEndpoint') ||
         process.env.CARDANO_REST_ENDPOINT,
-      localOsmosisRestEndpoint: this.requireConfig(
-        'localOsmosisRestEndpoint',
-        'LOCAL_OSMOSIS_REST_ENDPOINT',
+      counterpartyChainId: this.requireConfig(
+        'counterpartyChainId',
+        'COUNTERPARTY_CHAIN_ID',
       ),
-      swapRouterAddress:
-        this.configService.get<string>('swapRouterAddress') || '',
+      counterpartyRestEndpoint: this.requireConfig(
+        'counterpartyRestEndpoint',
+        'COUNTERPARTY_REST_ENDPOINT',
+      ),
       resolveCardanoAssetDenomTrace: (assetId) =>
         this.resolveCardanoAssetDenomTrace(assetId),
     };

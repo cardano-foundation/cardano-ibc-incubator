@@ -43,7 +43,6 @@ pub fn run_stop(
         Some(StopTarget::All) | None => {
             stop::stop_dapp(project_root_path);
             stop_all_managed_optional_chain_networks(project_root_path, "cosmos")?;
-            stop_all_managed_optional_chain_networks(project_root_path, "osmosis")?;
             stop_all_managed_optional_chain_networks(project_root_path, "cheqd")?;
             stop_all_managed_optional_chain_networks(project_root_path, "injective")?;
             bridge_down(project_root_path);
@@ -64,7 +63,6 @@ pub fn run_stop(
         }
         Some(StopTarget::Demo) => {
             stop_all_managed_optional_chain_networks(project_root_path, "cosmos")?;
-            stop_all_managed_optional_chain_networks(project_root_path, "osmosis")?;
             stop_all_managed_optional_chain_networks(project_root_path, "cheqd")?;
             stop_all_managed_optional_chain_networks(project_root_path, "injective")?;
             logger::log("\nDemo services stopped successfully");

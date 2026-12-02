@@ -7,7 +7,6 @@ import { QueryModule } from '~@/query/query.module';
 import { LucidModule } from '@shared/modules/lucid/lucid.module';
 import { HttpModule } from '@nestjs/axios';
 import { TxModule } from '~@/tx/tx.module';
-import { LocalOsmosisSwapPlannerService } from './swap-planner.service';
 import { CheqdIcqService } from './cheqd-icq.service';
 import { TransferPlannerService } from './transfer-planner.service';
 import { PlannerClientService } from './planner-client.service';
@@ -20,7 +19,6 @@ import { PlannerClientService } from './planner-client.service';
     HistoricalReadOnlyGuard,
     CheqdIcqService,
     PlannerClientService,
-    LocalOsmosisSwapPlannerService,
     TransferPlannerService,
   ],
 })
