@@ -57,3 +57,5 @@ format. The v8 and v10 adapters supply their protobuf fields and use the
 same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
+
+Block updates enforce witness byte limits and prepay the existing native-verification allowance before transcript parsing. They parse only the signed header and raw body fields, verify the header against the trusted client state, then check all four raw body fields against its signed commitment before decoding transactions, witnesses or metadata. Body continuations still require the exact authenticated buffer saved by an earlier step. This changes rejection and retry gas accounting and requires a coordinated partner binary upgrade. Decoder gas calibration remains separate work under [#1194](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1194).
