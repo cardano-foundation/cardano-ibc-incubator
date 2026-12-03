@@ -14,7 +14,7 @@ import (
 
 // Mainnet certificates from epochs 660 and 661 certify the stake distributions
 // of epochs 659 and 660, which elect the slot leaders of epochs 661 and 662.
-func readFixture(t *testing.T, name string) []byte {
+func readFixture(t testing.TB, name string) []byte {
 	t.Helper()
 	file, err := os.Open("../testdata/mithril/" + name)
 	require.NoError(t, err)

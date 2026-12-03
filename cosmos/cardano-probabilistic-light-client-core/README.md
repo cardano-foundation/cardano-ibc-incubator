@@ -61,3 +61,5 @@ changing a wire type.
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
 Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. The [gas formula](mithril/crypto/gas.go) prices one verification pass. The [mainnet worst-case bound](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) and partner hardware validation remain open.
+
+Run `go test ./mithril/... -run '^$' -bench 'Mithril|LotteryCost' -benchmem` from this module to measure verification time and gas. One pass over each of the three mainnet fixtures cost 11.19 to 11.73 million gas. For comparison with the SDK's default signature prices, run `go test . -run '^$' -bench MithrilGasReference -benchmem` from the v8 adapter.
