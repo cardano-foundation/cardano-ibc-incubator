@@ -64,7 +64,12 @@ func TestObservationAuthenticatesBeforeTypedBodyDecode(t *testing.T) {
 			var gas uint64
 			f.ctx.ConsumeGas = func(amount uint64, _ string) { gas += amount }
 			err = f.client.VerifyClientMessage(f.ctx, f.cdc, f.private, step)
-			require.Equal(t, NativeBlockVerificationGas, gas)
+			scanGas := NativeBlockVerificationGas + CBORScanBaseGas + CBORScanByteGas*uint64(len(block.BlockCbor))
+			if scenario == "valid block" {
+				require.Greater(t, gas, scanGas)
+			} else {
+				require.Equal(t, scanGas, gas)
+			}
 			switch scenario {
 			case "invalid header":
 				require.ErrorContains(t, err, "header failed native Cardano verification")
@@ -106,7 +111,7 @@ func TestObservationPrepaysParsingEvenForInvalidTranscript(t *testing.T) {
 	var charged uint64
 	f.ctx.ConsumeGas = func(amount uint64, _ string) { charged += amount }
 	require.Error(t, f.client.VerifyClientMessage(f.ctx, f.cdc, f.private, header))
-	require.Equal(t, NativeBlockVerificationGas, charged)
+	require.Equal(t, NativeBlockVerificationGas+CBORScanBaseGas+CBORScanByteGas, charged)
 	sentinel := "out of gas before parsing"
 	f.ctx.ConsumeGas = func(uint64, string) { panic(sentinel) }
 	require.PanicsWithValue(t, sentinel, func() { _ = f.client.VerifyClientMessage(f.ctx, f.cdc, f.private, header) })

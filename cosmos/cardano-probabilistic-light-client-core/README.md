@@ -59,3 +59,5 @@ same decoding and comparison rules. See the
 changing a wire type.
 
 Block updates authenticate the header and body commitment before decoding transactions. Coordinate activation with the host chain.
+
+Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.

@@ -19,21 +19,23 @@ type BlockEnvelope struct {
 	body   rawBlockBodyFields
 }
 
+type rawBlockEnvelope struct {
+	cbor.StructAsArray
+	Header              cbor.RawMessage
+	Transactions        cbor.RawMessage
+	Witnesses           cbor.RawMessage
+	Metadata            cbor.RawMessage
+	InvalidTransactions cbor.RawMessage
+}
+
 func DecodeBlockEnvelope(raw []byte) (envelope *BlockEnvelope, err error) {
 	defer recoverDecodePanic(&envelope, &err)
-	if len(raw) > MaxBlockCBORBytes {
-		return nil, fmt.Errorf("block witness exceeds %d bytes", MaxBlockCBORBytes)
+	if err := validateBlockCBOR(raw); err != nil {
+		return nil, err
 	}
 	// A fixed outer shape avoids allocating one RawMessage per element of an
 	// attacker-supplied top-level array before discovering it is not a block.
-	var fields struct {
-		cbor.StructAsArray
-		Header              cbor.RawMessage
-		Transactions        cbor.RawMessage
-		Witnesses           cbor.RawMessage
-		Metadata            cbor.RawMessage
-		InvalidTransactions cbor.RawMessage
-	}
+	var fields rawBlockEnvelope
 	consumed, err := cbor.Decode(raw, &fields)
 	if err != nil {
 		return nil, err
