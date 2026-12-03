@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded operations and six-hour response window.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -58,4 +58,4 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Block updates enforce witness byte limits and prepay the existing native-verification allowance before transcript parsing. They parse only the signed header and raw body fields, verify the header against the trusted client state, then check all four raw body fields against its signed commitment before decoding transactions, witnesses or metadata. Body continuations still require the exact authenticated buffer saved by an earlier step. This changes rejection and retry gas accounting and requires a coordinated partner binary upgrade. Decoder gas calibration remains separate work under [#1194](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1194).
+Block updates authenticate the header and body commitment before decoding transactions. Coordinate activation with the host chain.
