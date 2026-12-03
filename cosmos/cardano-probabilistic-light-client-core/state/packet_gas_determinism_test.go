@@ -22,7 +22,7 @@ import (
 
 // These tests exercise the real packet transition after header authentication.
 // The fixture has valid wire encoding and body hashes, not valid signatures.
-func packetGasFixture(t *testing.T) (core.PacketStateSnapshot, []byte, *ClientState) {
+func packetGasFixture(t *testing.T) (core.PacketStateSnapshot, ledger.Block, *ClientState) {
 	t.Helper()
 	snapshot := core.PacketStateSnapshot{Height: 41, BlockHash: hex.EncodeToString(bytes.Repeat([]byte{3}, 32)), HostTxHash: hex.EncodeToString(bytes.Repeat([]byte{4}, 32)), HostRoot: make([]byte, 32), Lanes: map[string]core.TrackedPacketLane{}}
 	client := &ClientState{PacketLanePolicyId: bytes.Repeat([]byte{0x11}, 28), HostStateNftPolicyId: bytes.Repeat([]byte{0x22}, 28), HostStateNftTokenName: []byte("ibc_host_state")}
@@ -65,7 +65,9 @@ func packetGasFixture(t *testing.T) (core.PacketStateSnapshot, []byte, *ClientSt
 	require.NoError(t, err)
 	block, err := cbor.Marshal([]any{cbor.RawMessage(rawHeader), encoded[0], encoded[1], encoded[2], encoded[3]})
 	require.NoError(t, err)
-	return snapshot, block, client
+	decoded, err := core.DecodeLedgerBlock(block)
+	require.NoError(t, err)
+	return snapshot, decoded, client
 }
 
 type packetGasResult struct {
@@ -76,7 +78,7 @@ type packetGasResult struct {
 	State           map[string][]byte
 }
 
-func runPacketGas(t *testing.T, snapshot core.PacketStateSnapshot, block []byte, client *ClientState, failure string, position int, limit uint64, reverse bool) (result packetGasResult) {
+func runPacketGas(t *testing.T, snapshot core.PacketStateSnapshot, block ledger.Block, client *ClientState, failure string, position int, limit uint64, reverse bool) (result packetGasResult) {
 	t.Helper()
 	raw := dbadapter.Store{DB: dbm.NewMemDB()}
 	scope := sha256.Sum256([]byte("packet gas determinism"))
