@@ -6,10 +6,12 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import tempfile
 
 root = Path(__file__).resolve().parents[3]
 core = root/'cosmos/cardano-probabilistic-light-client-core'
-out = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).parent/'results'
+out = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(tempfile.mkdtemp(prefix='cardano-cbor-'))
+print(f'Benchmark output: {out}', flush=True)
 out.mkdir(parents=True,exist_ok=True)
 def capture(*args):
     return subprocess.check_output(args,cwd=root,text=True).strip()
