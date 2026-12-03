@@ -16,15 +16,4 @@ The output keeps the exact native export, committed transactions, source fixture
 
 The [retained run from 16 October 2026](evidence/live-readiness-20261016/results.json) completed 504 successful committed transactions and one expected unauthorized recovery rejection. The watcher froze the client with 21,542 seconds left on the proposal deadline. Recovery committed checks for 32 of 51 counters before restart and then finished. The largest signed transaction was 6,423 bytes. Peak execution was 4,253,457 gas and the largest successful gas allowance was 7,647,204. These are measurements of this fixture rather than maximum supported workload certification. Compressed transaction records, source data, events and recovery continuations accompany the report.
 
-The host upgrade driver takes two Linux binaries and one disposable local validator home. Enable the REST API and RPC on loopback. Before stopping the old host, schedule the named upgrade far enough ahead for the driver to inspect it. For the populated case, stop relaying acknowledgements after sending the packet. Keep the counterparty available. Run the driver on the host that owns the disposable home.
-
-```sh
-python3 rehearse_host_upgrade.py --old "$OLD_BINARY" --old-sha256 "$OLD_SHA" \
-  --candidate "$CANDIDATE_BINARY" --candidate-sha256 "$CANDIDATE_SHA" \
-  --plan "$PLAN" --height "$HEIGHT" --home "$NODE_HOME" --output "$RESULTS" \
-  --scenario populated --client "$CLIENT_ID" --channel "$CHANNEL_ID" --sequence "$SEQUENCE"
-```
-
-Use `--scenario empty` without the packet arguments for an installation with no Cardano clients. The driver checks the old upgrade marker, chain history, applied plan height and module version. The populated check compares the original connection, channel and packet commitment on both sides of the upgrade. The output records the binary hashes and retains both node logs. Packet settlement, post-upgrade client creation and rejection of unsupported inline state still need a host integration fixture.
-
-For local testing the public v1.18 Injective app can supply both sides of the upgrade. Build the existing `Dockerfile.readiness` with target `builder` and tag it `local/cardano-rehearsal-builder` using the staged context from `prepare_readiness.sh`. From this directory run `docker build --output type=local,dest=./upgrade-binaries devnet-upgrade`. The exported old binary contains the Cardano store. The candidate also registers two named plans through Injective's normal SDK upgrade keeper. Use `cardano-rehearsal-upgrade` with the exported old binary. For `cardano-rehearsal-install`, use the pinned host built before adding the Cardano module as the old binary. Run both executables in the matching Linux runtime with its native libraries. These plans are test fixtures.
+Schedule the upgrade on a disposable Injective validator, then stop the node. The [upgrade runner](rehearse_host_upgrade.py) restarts both binaries against that database and checks that a pending packet commitment survives in the populated case. Run `python3 rehearse_host_upgrade.py --help` for arguments.
