@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded operations and six-hour response window.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -58,4 +58,4 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Mithril verification requires positive total stake and a signer stake greater than zero and no greater than that total. These bounds are checked before lottery evaluation, including its always-winning shortcut, and for every signer leaf before membership verification. This tightens certificate acceptance and requires a coordinated partner binary upgrade even though the wire format is unchanged.
+Mithril requires `0 < signer stake <= total stake`. Coordinate this change in certificate acceptance with the host chain.
