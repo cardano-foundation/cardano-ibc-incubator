@@ -3,9 +3,9 @@ package probabilisticcore
 import (
 	"encoding/hex"
 	"fmt"
-	"sort"
 
 	"github.com/blinklabs-io/gouroboros/ledger"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 // PacketDependencies enumerates every input and lane-policy output in a complete
@@ -47,10 +47,5 @@ func PacketDependenciesFromBlock(block ledger.Block, policy []byte) ([]PacketInp
 			}
 		}
 	}
-	sorted := make([]string, 0, len(names))
-	for name := range names {
-		sorted = append(sorted, name)
-	}
-	sort.Strings(sorted)
-	return inputs, sorted, nil
+	return inputs, deterministic.SortedKeys(names), nil
 }

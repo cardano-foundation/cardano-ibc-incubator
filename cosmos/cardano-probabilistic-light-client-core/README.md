@@ -65,3 +65,5 @@ Mithril prepays verification work up to 36 million gas per operation and reuses 
 Block updates authenticate the header and body commitment before decoding transactions. Coordinate activation with the host chain.
 
 Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
+
+Packet snapshot lookups visit lane and route keys in sorted order so rejected updates and out-of-gas execution do not depend on Go map iteration order. This changes consensus-visible execution order and must be activated through a coordinated host application upgrade.
