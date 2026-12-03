@@ -73,7 +73,7 @@ func (sig *StmSig) CheckIndicesWithMeter(params *StmParameters, stake Stake, msg
 	return nil
 }
 
-// PreliminaryVerify checks stake, index bounds, uniqueness, quorum and Merkle
+// PreliminaryVerify checks total stake, index bounds, uniqueness, quorum and Merkle
 // membership without evaluating lottery wins. The returned keys and signatures
 // still require aggregate BLS verification before any lottery work.
 func (sa *StmAggrSig) PreliminaryVerify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) ([]*Signature, []*VerificationKey, error) {
@@ -127,7 +127,7 @@ func (sa *StmAggrSig) VerifyWithMeter(msg []byte, avk *StmAggrVerificationKey, p
 	return nil
 }
 
-// PreliminaryVerify checks stake, index bounds, uniqueness and quorum without
+// PreliminaryVerify checks total stake, index bounds, uniqueness and quorum without
 // evaluating lottery wins. The message argument is unused at this stage.
 func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigRegParty, parameters *StmParameters, _ []byte) error {
 	return cv.PreliminaryVerifyWithMeter(totalStake, signatures, parameters, nil, nil)
@@ -144,9 +144,6 @@ func (cv *CoreVerifier) PreliminaryVerifyWithMeter(totalStake Stake, signatures 
 	// index bounds follow mithril-stm's.
 	uniqueIndices := make(map[Index]struct{})
 	for _, sigReg := range signatures {
-		if sigReg.RegParty.Stake == 0 || sigReg.RegParty.Stake > totalStake {
-			return fmt.Errorf("signer stake must be positive and no greater than total stake")
-		}
 		for _, index := range sigReg.Sig.Indexes {
 			meter.Charge(IndexVisitGas)
 			if uint64(index) > parameters.M {

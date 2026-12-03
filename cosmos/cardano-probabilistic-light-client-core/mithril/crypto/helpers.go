@@ -55,7 +55,7 @@ func EvLtPhi(phiF float64, ev []byte, stake Stake, totalStake Stake) bool {
 
 func EvLtPhiWithMeter(phiF float64, ev []byte, stake Stake, totalStake Stake, meter *Meter) bool {
 	meter.Charge(LotteryGas)
-	if totalStake == 0 || stake == 0 || stake > totalStake || len(ev) != 64 {
+	if totalStake == 0 || len(ev) != 64 {
 		return false
 	}
 	if math.Abs(phiF-1.0) < machineEpsilon {

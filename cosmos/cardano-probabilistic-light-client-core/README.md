@@ -58,8 +58,6 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Mithril requires `0 < signer stake <= total stake`. Coordinate this change in certificate acceptance with the host chain.
-
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
 Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. The [gas formula](mithril/crypto/gas.go) prices one verification pass. The [mainnet worst-case bound](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) and partner hardware validation remain open.
