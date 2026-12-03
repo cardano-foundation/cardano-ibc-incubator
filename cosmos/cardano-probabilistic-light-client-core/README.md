@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded verification operations.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -39,7 +39,7 @@ Staged activation emits `probabilistic_activation_result` with the session ID, s
 
 The logical workload supports 4,000 stake rows, 128 headers and at most 97 full bodies. Each body is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Canonical stake segments prevent valid fragmentation from exhausting the session budget. Exact retries and rejected no-op transitions do not consume another submitter's progress.
 
-Every stake distribution must match a verified Mithril certificate before it can authorize updates or proofs. Missing certificates leave the epoch pending regardless of elapsed time or host downtime. Recovery adopts only certified stake. Existing uncertified history remains blocked until matching certificates are verified.
+Updates, proofs and recovery require Mithril-certified stake. An epoch stays pending until its certificate arrives.
 
 Native cryptography, qualification and nonce regressions also use an independent batch oracle in test code. It has no client update, initialization, storage or recovery implementation. Production authentication runs only through bounded observations.
 
@@ -58,8 +58,8 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Mithril verification requires positive total stake and a signer stake greater than zero and no greater than that total. These bounds are checked before lottery evaluation, including its always-winning shortcut, and for every signer leaf before membership verification. This tightens certificate acceptance and requires a coordinated partner binary upgrade even though the wire format is unchanged.
+Mithril requires `0 < signer stake <= total stake`. Coordinate this change in certificate acceptance with the host chain.
 
-Aggregate Mithril verification checks stake bounds, index bounds, uniqueness and quorum before authenticating Merkle membership and the aggregate BLS signature. It evaluates lottery wins only after both authentication checks pass. This avoids lottery arithmetic on unauthenticated certificates but does not replace workload limits and gas accounting for attacker-controlled clients. The verification order changes failure behavior and should be activated in a coordinated partner binary upgrade.
+Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
-Mithril verification charges for work before it runs and stops when either the transaction gas limit or the 36 million gas verification budget is exhausted. Rates are defined in `mithril/crypto/gas.go` and come from [local calibration](https://github.com/cardano-foundation/cardano-ibc-incubator/pull/1214), with partner-hardware validation and a coordinated binary upgrade required before production activation. Verified results are reused only within one message execution. Simulation, CheckTx, ReCheckTx and committed execution each authenticate independently. Hermes requires successful simulation and commits catch-up certificates one at a time.
+Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. Validate the [gas rates](mithril/crypto/gas.go) on partner hardware before activation.
