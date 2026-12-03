@@ -23,6 +23,14 @@ func PacketDependencies(raw, policy []byte) ([]PacketInput, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	return PacketDependenciesFromBlock(block, policy)
+}
+
+// PacketDependenciesFromBlock reuses an already decoded authenticated body.
+func PacketDependenciesFromBlock(block ledger.Block, policy []byte) ([]PacketInput, []string, error) {
+	if block == nil || len(policy) != 28 {
+		return nil, nil, fmt.Errorf("invalid packet block or lane policy")
+	}
 	inputs := []PacketInput{}
 	names := map[string]bool{}
 	for _, tx := range block.Transactions() {

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"github.com/blinklabs-io/gouroboros/ledger"
 	"sort"
 
 	storetypes "cosmossdk.io/store/types"
@@ -155,13 +156,13 @@ func createPacketCheckpoint(store storetypes.KVStore, scope [32]byte, snapshot c
 func packetSubset(packet *packetCheckpoint) core.PacketStateSnapshot {
 	return core.PacketStateSnapshot{Height: packet.Height, BlockHash: hex.EncodeToString(packet.BlockHash[:]), HostTxHash: hex.EncodeToString(packet.HostTxHash[:]), HostOutputIndex: packet.HostOutputIndex, HostRoot: bytes.Clone(packet.HostRoot[:]), Lanes: map[string]core.TrackedPacketLane{}}
 }
-func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte, block []byte, cs *ClientState) ([32]byte, [32]byte, error) {
+func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte, block ledger.Block, cs *ClientState) ([32]byte, [32]byte, error) {
 	var zero [32]byte
 	packet, err := loadPacketCheckpoint(store, scope, reference)
 	if err != nil {
 		return zero, zero, err
 	}
-	inputs, names, err := core.PacketDependencies(block, cs.PacketLanePolicyId)
+	inputs, names, err := core.PacketDependenciesFromBlock(block, cs.PacketLanePolicyId)
 	if err != nil {
 		return zero, zero, err
 	}
@@ -202,7 +203,7 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 			previous.Lanes[name] = lane
 		}
 	}
-	next, err := core.AdvancePacketStateSnapshot(previous, [][]byte{block}, cs.PacketLanePolicyId, cs.HostStateNftPolicyId, cs.HostStateNftTokenName)
+	next, err := core.AdvancePacketStateSnapshotFromBlocks(previous, []ledger.Block{block}, cs.PacketLanePolicyId, cs.HostStateNftPolicyId, cs.HostStateNftTokenName)
 	if err != nil {
 		return zero, zero, err
 	}

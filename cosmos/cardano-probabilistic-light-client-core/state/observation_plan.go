@@ -109,7 +109,10 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 	}
 	blocksRead := 0
 	for len(blocks) > 0 {
-		count := minimumInt(len(blocks), blocksPerStep)
+		count, err := observationBlockBatchCount(blocks, blocksPerStep)
+		if err != nil {
+			return nil, err
+		}
 		for i := 0; i < count; i++ {
 			block := blocks[i]
 			if len(block.BlockCbor) > 0 {

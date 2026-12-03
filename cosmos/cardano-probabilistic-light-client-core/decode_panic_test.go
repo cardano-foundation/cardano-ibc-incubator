@@ -83,6 +83,12 @@ func FuzzDecodeLedgerBlock(f *testing.F) {
 	policyID := bytes.Repeat([]byte{0x24}, 28)
 	tokenName := []byte("host-state")
 	f.Fuzz(func(t *testing.T, blockCbor []byte) {
+		envelope, envelopeErr := DecodeBlockEnvelope(blockCbor)
+		requireNoDecodePanic(t, "decode block envelope", envelopeErr)
+		if envelopeErr == nil {
+			_ = envelope.Header().Hash()
+			_ = envelope.VerifyBodyCommitment()
+		}
 		block, err := DecodeLedgerBlock(blockCbor)
 		requireNoDecodePanic(t, "decode block", err)
 		if err != nil {

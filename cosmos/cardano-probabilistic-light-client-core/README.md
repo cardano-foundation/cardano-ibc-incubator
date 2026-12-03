@@ -61,3 +61,7 @@ changing a wire type.
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
 Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. The [gas formula](mithril/crypto/gas.go) prices one verification pass. The [mainnet worst-case bound](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) and partner hardware validation remain open.
+
+Block updates authenticate the header and body commitment before decoding transactions. Coordinate activation with the host chain.
+
+Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
