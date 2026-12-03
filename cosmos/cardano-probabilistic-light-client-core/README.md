@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded verification operations.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -39,7 +39,7 @@ Staged activation emits `probabilistic_activation_result` with the session ID, s
 
 The logical workload supports 4,000 stake rows, 128 headers and at most 97 full bodies. Each body is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Canonical stake segments prevent valid fragmentation from exhausting the session budget. Exact retries and rejected no-op transitions do not consume another submitter's progress.
 
-Every stake distribution must match a verified Mithril certificate before it can authorize updates or proofs. Missing certificates leave the epoch pending regardless of elapsed time or host downtime. Recovery adopts only certified stake. Existing uncertified history remains blocked until matching certificates are verified.
+Updates, proofs and recovery require Mithril-certified stake. An epoch stays pending until its certificate arrives.
 
 Native cryptography, qualification and nonce regressions also use an independent batch oracle in test code. It has no client update, initialization, storage or recovery implementation. Production authentication runs only through bounded observations.
 
