@@ -6,7 +6,17 @@ import (
 	"math/big"
 )
 
-// These consensus charges use local calibration described in the core README.
+// One full certificate verification charges the following gas, before any
+// separate message-cache lookup or host transaction charges:
+//
+//	CertificateBaseGas + CertificateByteGas * certificateBytes
+//	+ PointDecodeGas * decodedPoints + AggregateSignerGas * aggregatedSigners
+//	+ AggregateVerifyGas * aggregateChecks + MerkleHashGas * merkleHashes
+//	+ IndexVisitGas * indexVisits + LotteryGas * lotteryChecks
+//	+ TaylorWordSquareGas * sum(words * words over all Taylor steps)
+//
+// Each step counts the 64-bit words needed for its largest tracked numerator
+// or denominator, rounded up with a minimum of one word.
 const (
 	CertificateBaseGas   uint64 = 200_000
 	CertificateByteGas   uint64 = 1

@@ -62,4 +62,4 @@ Mithril requires `0 < signer stake <= total stake`. Coordinate this change in ce
 
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
-Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. Validate the [gas rates](mithril/crypto/gas.go) on partner hardware before activation.
+Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. The [gas formula](mithril/crypto/gas.go) prices one verification pass. The [mainnet worst-case bound](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1192) and partner hardware validation remain open.
