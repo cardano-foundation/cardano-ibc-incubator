@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded operations and six-hour response window.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -58,4 +58,4 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Packet snapshot lookups visit lane and route keys in sorted order so rejected updates and out-of-gas execution do not depend on Go map iteration order. This changes consensus-visible execution order and must be activated through a coordinated host application upgrade.
+Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
