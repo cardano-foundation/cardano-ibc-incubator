@@ -15,3 +15,14 @@ READINESS_CARGO_TARGET_DIR="$HOME/cardano-hermes-build" \
 The output keeps the exact native export, committed transactions, source fixtures, Gateway requests and Hermes events. `run_readiness.py --resume` accepts the same image and helper arguments to continue an interrupted run. It reads committed state and retained stage results. A successful local rehearsal records `live_rehearsal_complete`. It leaves `production_gate_closed` false. Natural expiry of an uncertified allocation after six hours of credited host progress is not part of this short run. Neither is admission of these source transactions on a real Cardano ledger or a binary upgrade between different Injective application versions. Deployment certification still needs the actual release candidate and approved parameters with the real source services and production Mithril anchor.
 
 The [retained run from 16 October 2026](evidence/live-readiness-20261016/results.json) completed 504 successful committed transactions and one expected unauthorized recovery rejection. The watcher froze the client with 21,542 seconds left on the proposal deadline. Recovery committed checks for 32 of 51 counters before restart and then finished. The largest signed transaction was 6,423 bytes. Peak execution was 4,253,457 gas and the largest successful gas allowance was 7,647,204. These are measurements of this fixture rather than maximum supported workload certification. Compressed transaction records, source data, events and recovery continuations accompany the report.
+
+The host upgrade driver takes two Linux binaries and one disposable local validator home. Enable the REST API and RPC on loopback. Before stopping the old host, schedule the named upgrade far enough ahead for the driver to inspect it. For the populated case, stop relaying acknowledgements after sending the packet. Keep the counterparty available. Run the driver on the host that owns the disposable home.
+
+```sh
+python3 rehearse_host_upgrade.py --old "$OLD_BINARY" --old-sha256 "$OLD_SHA" \
+  --candidate "$CANDIDATE_BINARY" --candidate-sha256 "$CANDIDATE_SHA" \
+  --plan "$PLAN" --height "$HEIGHT" --home "$NODE_HOME" --output "$RESULTS" \
+  --scenario populated --client "$CLIENT_ID" --channel "$CHANNEL_ID" --sequence "$SEQUENCE"
+```
+
+Use `--scenario empty` without the packet arguments for an installation with no Cardano clients. The driver checks the old upgrade marker, chain history, applied plan height and module version. The populated check compares the original connection, channel and packet commitment on both sides of the upgrade. The output records the binary hashes and retains both node logs. Packet settlement, post-upgrade client creation and rejection of unsupported inline state still need a host integration fixture.
