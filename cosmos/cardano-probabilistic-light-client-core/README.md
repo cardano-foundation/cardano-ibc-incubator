@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded operations and six-hour response window.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -58,8 +58,4 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Run `python3 scripts/benchmarks/cardano-cbor/run.py` from the repository root to reproduce the CBOR decoding measurements for [#1194](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1194). The harness covers 38 fixtures across the full decoder, primary and fallback paths, raw-field extraction and header decoding. It records three samples of 30 decodes per case and path plus separate first-use measurements in fresh processes. Input hashes, outcomes, environment details and raw results are written to the temporary directory printed by the runner. Synthetic bodies test decoding cost and are not signed ledger-valid blocks.
-
-On the local Apple M5, an 87.6 KB synthetic block took up to 36.9 ms for its first decode and allocated 50.8 MB. Late rejection reached 31.2 ms and 38.0 MB. Equal-sized 96 KiB blocks varied by about 11 times in median repeated-decode time as nesting increased. These are observed samples, not worst-case bounds or peak memory measurements. No gas rates change here. SDK signature benchmarks provide a local comparison at default SDK gas prices, not Injective's configured prices or complete transaction accounting.
-
-The CBOR runner replays its historical state probes at `c8da29adb7f4031a20af11f92029be45c514dd44`. It records that revision in `state-probe-environment.json`. Decoder measurements still use the current checkout so witness validation fixes do not invalidate the historical probe.
+On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
