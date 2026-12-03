@@ -19,12 +19,6 @@ use crate::{
             testnet_chain_id as injective_testnet_chain_id,
             workspace_dir as injective_workspace_dir,
         },
-        osmosis::{
-            configure_hermes_for_demo as configure_osmosis_hermes_for_demo,
-            demo_chain_id as osmosis_demo_chain_id,
-            sync_workspace_assets as sync_osmosis_workspace_assets,
-            workspace_dir as osmosis_workspace_dir,
-        },
     },
     config, logger,
     start::{run_hermes_command, run_hermes_command_with_timeout},
@@ -40,7 +34,6 @@ pub enum RouteChain {
     Cardano,
     Cosmos,
     Injective,
-    Osmosis,
 }
 
 impl RouteChain {
@@ -49,7 +42,6 @@ impl RouteChain {
             Self::Cardano => "Cardano",
             Self::Cosmos => "Cosmos compatibility chain",
             Self::Injective => "Injective",
-            Self::Osmosis => "Osmosis",
         }
     }
 }
@@ -319,11 +311,6 @@ fn configure_destination_chain_for_hermes(
     destination_network: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     match destination_chain {
-        RouteChain::Osmosis => {
-            let osmosis_dir = osmosis_workspace_dir(project_root_path);
-            sync_osmosis_workspace_assets(project_root_path, osmosis_dir.as_path())?;
-            configure_osmosis_hermes_for_demo(osmosis_dir.as_path(), destination_network)
-        }
         RouteChain::Injective => {
             let injective_dir = injective_workspace_dir(project_root_path);
             match destination_network {
@@ -354,7 +341,6 @@ fn destination_chain_id_for_network(
 ) -> Result<&'static str, String> {
     match destination_chain {
         RouteChain::Injective => injective_chain_id_for_network(network),
-        RouteChain::Osmosis => osmosis_demo_chain_id(network),
         RouteChain::Cosmos => {
             if cosmos_profile_semantics(network)? != IbcSemantics::Classic {
                 return Err(format!(

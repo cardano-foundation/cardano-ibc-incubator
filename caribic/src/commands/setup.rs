@@ -104,7 +104,6 @@ impl From<TransferRouteChainArg> for RouteChain {
             TransferRouteChainArg::Cardano => Self::Cardano,
             TransferRouteChainArg::Cosmos => Self::Cosmos,
             TransferRouteChainArg::Injective => Self::Injective,
-            TransferRouteChainArg::Osmosis => Self::Osmosis,
         }
     }
 }
@@ -145,23 +144,18 @@ mod tests {
                 "{error}"
             );
         }
-        for destination in [
-            TransferRouteChainArg::Osmosis,
+        let error = run_setup_route(
+            &root,
+            TransferRouteChainArg::Cardano,
+            None,
             TransferRouteChainArg::Injective,
-        ] {
-            let error = run_setup_route(
-                &root,
-                TransferRouteChainArg::Cardano,
-                None,
-                destination,
-                None,
-            )
-            .unwrap_err();
-            assert!(
-                error.contains("DevKit token-transfer routes require Cosmos v8-classic"),
-                "{error}"
-            );
-        }
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("DevKit token-transfer routes require Cosmos v8-classic"),
+            "{error}"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

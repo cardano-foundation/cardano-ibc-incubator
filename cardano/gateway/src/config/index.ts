@@ -122,8 +122,8 @@ interface Config {
   kupoApiKey?: string;
   yaciStoreEndpoint: string;
   cardanoRestEndpoint?: string;
-  localOsmosisRestEndpoint: string;
-  swapRouterAddress: string;
+  counterpartyChainId: string;
+  counterpartyRestEndpoint: string;
   database: PostgresConnectionOptions;
 
   cardanoChainHost: string;
@@ -183,8 +183,8 @@ export default (): Partial<Config> => {
     kupoApiKey: process.env.KUPO_API_KEY,
     yaciStoreEndpoint: process.env.YACI_STORE_ENDPOINT,
     cardanoRestEndpoint: process.env.CARDANO_REST_ENDPOINT,
-    localOsmosisRestEndpoint: process.env.LOCAL_OSMOSIS_REST_ENDPOINT,
-    swapRouterAddress: process.env.SWAP_ROUTER_ADDRESS || '',
+    counterpartyChainId: process.env.COUNTERPARTY_CHAIN_ID,
+    counterpartyRestEndpoint: process.env.COUNTERPARTY_REST_ENDPOINT,
 
     cardanoChainHost: process.env.CARDANO_CHAIN_HOST,
     cardanoChainPort: Number(process.env.CARDANO_CHAIN_PORT || 3001),

@@ -5,6 +5,10 @@ building APIs for Cardano. It queries chain data, prepares proofs and unsigned
 transactions with Lucid Evolution, and tracks confirmed IBC state updates. Hermes
 validates and signs relayer transactions before submitting them to Ogmios.
 
+Transfer `signer` values must be a Cardano payment-key address in bech32 or hex
+form or a 28-byte payment key hash. Wallet lookups reject malformed addresses and
+Kupo query patterns before making provider requests.
+
 Packet deployments retain `packet-lanes-v1` and require `receipt_storage: "merkle-history-v1"` in their manifest. Receipts and acknowledgement hashes remain in the lane's Merkle tree while their datum fields stay empty. The Gateway rebuilds proofs from canonical raw transactions retained by Yaci and checks every continuation root. Keep that history available when restarting or moving the Gateway. This requires fresh Cardano scripts and deployment artifacts. Changing a manifest marker does not migrate existing contracts. The Go light-client modules and packet proof format are unchanged. ICS-20 lanes retain receipts and acknowledgements permanently and cannot be pruned. The separate legacy channel format still supports authenticated cleanup for other application ports.
 
 Packet trees adapt the existing incremental SQLite tree to share immutable nodes between lane versions. Clones copy root pointers. A changed leaf updates its 64 ancestors and a separate numeric sequence index. Historical queries preserve the latest checkpoint and concurrent requests for the same version share reconstruction. Packet lists paginate through the sequence index. Snapshot queries read canonical lane metadata without building Merkle trees.
@@ -251,3 +255,8 @@ The Cardano Gateway is part of the Cardano IBC Incubator and is licensed under
 Connection and channel transactions use a two-minute validity window by default. Set `CARDANO_HANDSHAKE_TX_TTL_MS=300000` when sparse public-network blocks need a five-minute window. The setting accepts positive integer milliseconds up to `900000` and remains anchored to node ledger time and capped by its forecast safe zone. Choose a window supported by the deployed validators and relayer signing policy. Heartbeat, client-update and packet validity windows are unchanged.
 
 Authoritative Ogmios UTxO queries can take longer on public networks. `OGMIOS_REQUEST_TIMEOUT_MS` controls their request deadline and defaults to `20000`. For a deployment where those queries take about a minute, `OGMIOS_REQUEST_TIMEOUT_MS=180000` provides a bounded three-minute deadline. Keep it below the calling relayer RPC deadline with enough time left for transaction construction. This changes query waiting time, not transaction validity.
+
+The transfer planning API requires `COUNTERPARTY_CHAIN_ID` and
+`COUNTERPARTY_REST_ENDPOINT` in the Gateway environment for the selected Cosmos
+or Injective chain. These settings identify the destination chain and its Cosmos
+REST API.

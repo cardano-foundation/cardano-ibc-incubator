@@ -64,15 +64,6 @@ if [ -z "${SOURCE_MODULE_PATH}" ]; then
 fi
 
 case "${MODULE_PATH}" in
-  github.com/osmosis-labs/osmosis/*)
-    if [ "${IBC_GO_MAJOR}" != "8" ]; then
-      echo "[cardano-light-client-patch] Osmosis patching currently supports ibc-go/v8 only" >&2
-      exit 1
-    fi
-    CLIENT_REL_DIR="x/cardano-probabilistic-light-client"
-    APP_FILE="${CHAIN_DIR}/app/keepers/modules.go"
-    APP_KIND="osmosis"
-    ;;
   github.com/InjectiveLabs/injective-core)
     if [ "${IBC_GO_MAJOR}" != "8" ]; then
       echo "[cardano-light-client-patch] Injective patching currently supports ibc-go/v8 only" >&2
@@ -141,14 +132,7 @@ find "${CLIENT_DIR}" -type f -name '*.go' -exec perl -pi -e \
   "s#${SOURCE_MODULE_PATH}#${CLIENT_IMPORT}#g;
    s#${SOURCE_CORE_MODULE_PATH}#${CLIENT_IMPORT}/internal/core#g" {} +
 
-if [ "${APP_KIND}" = "osmosis" ]; then
-  if ! grep -q "${CLIENT_IMPORT}" "${APP_FILE}"; then
-    perl -0pi -e "s#(tendermint \"github.com/cosmos/ibc-go/v8/modules/light-clients/07-tendermint\"\\n)#\$1\tcardanoprobabilistic \"${CLIENT_IMPORT}\"\\n#" "${APP_FILE}"
-  fi
-  if ! grep -q 'cardanoprobabilistic.AppModuleBasic{}' "${APP_FILE}"; then
-    perl -0pi -e 's#(\ttendermint\.AppModuleBasic\{\},\n)#${1}\tcardanoprobabilistic.AppModuleBasic{},\n#' "${APP_FILE}"
-  fi
-elif [ "${APP_KIND}" = "injective" ]; then
+if [ "${APP_KIND}" = "injective" ]; then
   if ! grep -q "${CLIENT_IMPORT}" "${APP_FILE}"; then
     perl -0pi -e "s#(ibctm \"github.com/cosmos/ibc-go/v8/modules/light-clients/07-tendermint\"\\n)#\$1\tcardanoprobabilistic \"${CLIENT_IMPORT}\"\\n#" "${APP_FILE}"
   fi

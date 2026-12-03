@@ -13,9 +13,6 @@ pub async fn run_token_transfer_demo(
     chain: Option<OptionalChainId>,
     network: Option<&str>,
 ) -> Result<(), String> {
-    if chain == Some(OptionalChainId::Osmosis) {
-        return Err("The Osmosis demo executes a swap. Use `caribic demo token-swap --chain osmosis` instead.".to_string());
-    }
     if crate::local_network::is_local(project_root_path) {
         if chain.unwrap_or(OptionalChainId::Cosmos) != OptionalChainId::Cosmos {
             return Err("The DevKit token-transfer demo requires --chain cosmos --network v8-classic, the only fixture with a matching Cardano clock. Select that fixture.".into());
@@ -91,7 +88,6 @@ fn run_token_transfer_demo_without_daemon(
     };
     let network_label = network.unwrap_or(default_network);
     let route_chain = match resolved_chain {
-        OptionalChainId::Osmosis => unreachable!("Osmosis transfers must not run the swap demo"),
         OptionalChainId::Injective => RouteChain::Injective,
         OptionalChainId::Cosmos => RouteChain::Cosmos,
         OptionalChainId::Cheqd => {
@@ -129,7 +125,7 @@ fn run_token_transfer_demo_without_daemon(
             transfer_route.direct_channel_pair.a_channel_id.as_str(),
             transfer_route.direct_channel_pair.b_channel_id.as_str(),
         ),
-        OptionalChainId::Osmosis | OptionalChainId::Cheqd => {
+        OptionalChainId::Cheqd => {
             unreachable!("unsupported transfer chain returned earlier")
         }
     }
