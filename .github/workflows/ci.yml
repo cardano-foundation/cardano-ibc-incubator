@@ -1658,7 +1658,8 @@ jobs:
           - runner: ubuntu-latest
             blst: default
             cflags: ""
-          - runner: ubuntu-latest
+          # The static C runtime must also support the emulated Nehalem CPU.
+          - runner: ubuntu-24.04
             blst: portable
             cflags: "-O2 -D__BLST_PORTABLE__"
           - runner: ubuntu-24.04-arm
