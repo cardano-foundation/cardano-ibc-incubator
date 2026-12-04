@@ -30,9 +30,9 @@ export type ResumableTransferRecord = {
 const canUseBrowserStorage = (): boolean => typeof window !== 'undefined';
 
 const recoveryKeys = createStore('ibc-swap-recovery', 'keys');
-const keyName = 'cardano-transfer';
+const keyName = 'transfer-record';
 
-async function sealCardanoRecord(record: ResumableTransferRecord) {
+async function encryptTransferRecord(record: ResumableTransferRecord) {
   let key = await get<CryptoKey>(keyName, recoveryKeys);
   if (!key) {
     const candidate = await crypto.subtle.generateKey(
@@ -153,32 +153,26 @@ const tryBrowserUpdate = (operation: () => void): boolean => {
   }
 };
 
-const persistRecoveryValue = (
-  record: ResumableTransferUrlRecord,
-  value: string,
-  requireStorage: boolean,
-): PersistResumableTransferResult => {
-  if (!canUseBrowserStorage()) {
-    if (requireStorage)
-      throw new Error(
-        'Browser storage is unavailable. Transfer was not broadcast.',
-      );
-    return { stored: false, urlUpdated: false };
+export const persistResumableTransfer = async (
+  record: ResumableTransferRecord,
+  requireStorage = false,
+): Promise<PersistResumableTransferResult> => {
+  let stored = false;
+  try {
+    const storage = window.localStorage;
+    const previous = storage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY);
+    const encrypted = await encryptTransferRecord(record);
+    // Preserve a newer transfer or a clear while the encryption was pending.
+    if (storage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) === previous) {
+      storage.setItem(RESUMABLE_TRANSFER_STORAGE_KEY, encrypted);
+      stored = storage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) === encrypted;
+    } else if (!requireStorage) {
+      return { stored: false, urlUpdated: false };
+    }
+  } catch {
+    // A submitted Cosmos transfer can still be tracked by its URL.
   }
-  const stored = tryBrowserUpdate(() =>
-    window.localStorage.setItem(RESUMABLE_TRANSFER_STORAGE_KEY, value),
-  );
-  if (
-    requireStorage &&
-    (!stored ||
-      !tryBrowserUpdate(() => {
-        if (
-          window.localStorage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) !== value
-        ) {
-          throw new Error('Transfer recovery record was not saved.');
-        }
-      }))
-  ) {
+  if (requireStorage && !stored) {
     throw new Error(
       'Unable to save transfer recovery information. Transfer was not broadcast.',
     );
@@ -194,29 +188,6 @@ const persistRecoveryValue = (
   });
   return { stored, urlUpdated };
 };
-
-// Unsigned tracking records keep the existing storage format.
-export const persistResumableTransfer = (
-  record: ResumableTransferRecord & { cardanoSubmission?: never },
-): PersistResumableTransferResult =>
-  persistRecoveryValue(record, JSON.stringify(record), false);
-
-export async function persistCardanoTransfer(
-  record: ResumableTransferRecord,
-  requireStorage = false,
-) {
-  try {
-    const sealed = await sealCardanoRecord(record);
-    return persistRecoveryValue(record, sealed, requireStorage);
-  } catch {
-    if (requireStorage) {
-      throw new Error(
-        'Unable to save transfer recovery information. Transfer was not broadcast.',
-      );
-    }
-    return { stored: false, urlUpdated: false };
-  }
-}
 
 export const clearResumableTransfer = (): void => {
   if (!canUseBrowserStorage()) return;

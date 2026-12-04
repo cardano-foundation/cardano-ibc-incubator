@@ -1,4 +1,6 @@
 /* global globalThis */
+// eslint-disable-next-line import/no-extraneous-dependencies -- IndexedDB for Node tests.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -8,7 +10,7 @@ import {
   type ResumableTransferRecord,
 } from './resumableTransfer';
 
-const record: Omit<ResumableTransferRecord, 'cardanoSubmission'> = {
+const record: ResumableTransferRecord = {
   version: 1,
   sourceTxHash: 'ab'.repeat(32),
   sourceChainId: 'cardano-devnet',
@@ -50,7 +52,7 @@ test('persisting a transfer survives full storage and still writes the URL', asy
   await withBrowser(
     { setItem: quotaExceeded, getItem: () => null },
     async () => {
-      assert.deepEqual(persistResumableTransfer(record), {
+      assert.deepEqual(await persistResumableTransfer(record), {
         stored: false,
         urlUpdated: true,
       });
@@ -74,7 +76,7 @@ test('persisting a transfer reports a stored record', async () => {
       getItem: (key) => values.get(key) ?? null,
     },
     async () => {
-      assert.deepEqual(persistResumableTransfer(record), {
+      assert.deepEqual(await persistResumableTransfer(record), {
         stored: true,
         urlUpdated: true,
       });
@@ -91,11 +93,17 @@ test('clearing a transfer survives blocked storage and still clears the URL', as
         throw new DOMException('Storage is blocked', 'SecurityError');
       },
     },
-    () => {
-      persistResumableTransfer(record);
+    async () => {
+      await persistResumableTransfer(record);
       assert.notEqual(browserLocation.search, '');
       assert.doesNotThrow(() => clearResumableTransfer());
       assert.equal(browserLocation.search, '');
     },
   );
+});
+
+test('tracking records saved by earlier releases still restore', async () => {
+  await withBrowser({ getItem: () => JSON.stringify(record) }, async () => {
+    assert.deepEqual(await readResumableTransfer(), record);
+  });
 });

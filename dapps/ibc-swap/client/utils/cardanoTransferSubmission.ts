@@ -1,5 +1,5 @@
 import {
-  persistCardanoTransfer,
+  persistResumableTransfer,
   type ResumableTransferRecord,
 } from './resumableTransfer';
 import type { SignedCardanoTransaction } from './cardanoWalletTx';
@@ -16,7 +16,7 @@ export async function submitSavedCardanoTransfer(
     ...record,
     cardanoSubmission: { ...record.cardanoSubmission, status: 'pending' },
   };
-  await persistCardanoTransfer(pending, true);
+  await persistResumableTransfer(pending, true);
   onSaved(pending);
   const hash = await submit({
     txHash: pending.sourceTxHash,
@@ -29,6 +29,6 @@ export async function submitSavedCardanoTransfer(
     ...pending,
     cardanoSubmission: { ...pending.cardanoSubmission!, status: 'submitted' },
   };
-  await persistCardanoTransfer(submitted);
+  await persistResumableTransfer(submitted);
   return submitted;
 }
