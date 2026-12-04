@@ -473,7 +473,7 @@ const Transfer = () => {
     sourceTxHash: string,
     submittedEstData: EstimateFeeType,
     createdAt = new Date().toISOString(),
-  ): Omit<ResumableTransferRecord, 'cardanoSubmission'> => ({
+  ): ResumableTransferRecord => ({
     version: 1,
     sourceTxHash,
     ...(submittedEstData.intentChannel
@@ -499,7 +499,7 @@ const Transfer = () => {
     createdAt,
   });
 
-  const recordSubmittedTransfer = (
+  const recordSubmittedTransfer = async (
     sourceTxHash: string,
     submittedEstData: EstimateFeeType,
   ) => {
@@ -508,7 +508,7 @@ const Transfer = () => {
     setLastTxHash(sourceTxHash);
     setLastTransferSubmittedAt(submittedAt);
     setIsSubmitted(true);
-    const { stored } = persistResumableTransfer(
+    const { stored } = await persistResumableTransfer(
       buildResumableTransferRecord(sourceTxHash, submittedEstData, submittedAt),
     );
     if (!stored) {
@@ -1070,7 +1070,7 @@ const Transfer = () => {
         console.log(tx);
         if (tx.code === 0) {
           submittedTxHashRef.current = tx.transactionHash;
-          recordSubmittedTransfer(tx.transactionHash, estData);
+          await recordSubmittedTransfer(tx.transactionHash, estData);
         } else {
           const rawLog = tx.rawLog ? `: ${tx.rawLog}` : '';
           toast.error(
