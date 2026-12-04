@@ -1,4 +1,6 @@
 /* global globalThis */
+// eslint-disable-next-line import/no-extraneous-dependencies -- IndexedDB for Node tests.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { submitSavedCardanoTransfer } from './cardanoTransferSubmission';
@@ -48,7 +50,7 @@ async function withBrowser(
 }
 
 test('lost submission response retains the signed transaction and tracking metadata for reload and exact retry', async () => {
-  await withBrowser(async () => {
+  await withBrowser(async (values) => {
     let savedBeforeSubmit = false;
     let submissions = 0;
     await assert.rejects(
@@ -57,7 +59,13 @@ test('lost submission response retains the signed transaction and tracking metad
         async (transaction) => {
           submissions += 1;
           assert.equal(savedBeforeSubmit, true);
-          assert.deepEqual(readResumableTransfer(), record);
+          const storedValue = [...values.values()][0];
+          assert.equal(JSON.parse(storedValue).version, 2);
+          assert.ok(
+            !storedValue.includes(record.cardanoSubmission!.signedTxCbor),
+          );
+          assert.ok(!storedValue.includes(record.intent!.signer));
+          assert.deepEqual(await readResumableTransfer(), record);
           assert.equal(
             transaction.signedTxCbor,
             record.cardanoSubmission!.signedTxCbor,
@@ -70,7 +78,7 @@ test('lost submission response retains the signed transaction and tracking metad
       ),
       /Response lost/,
     );
-    const restored = readResumableTransfer()!;
+    const restored = (await readResumableTransfer())!;
     assert.deepEqual(restored, record);
     const retried = await submitSavedCardanoTransfer(
       restored,
@@ -86,7 +94,7 @@ test('lost submission response retains the signed transaction and tracking metad
     );
     assert.equal(submissions, 2);
     assert.equal(retried.cardanoSubmission!.status, 'submitted');
-    assert.deepEqual(readResumableTransfer(), retried);
+    assert.deepEqual(await readResumableTransfer(), retried);
   });
 });
 
@@ -135,7 +143,7 @@ test('closing the page after saving leaves a pending record before any broadcast
       /Page closed/,
     );
     assert.equal(submissions, 0);
-    assert.deepEqual(readResumableTransfer(), record);
+    assert.deepEqual(await readResumableTransfer(), record);
   });
 });
 
@@ -149,7 +157,7 @@ test('an unexpected response hash leaves the original submission pending', async
       ),
       /different transaction hash/,
     );
-    assert.deepEqual(readResumableTransfer(), record);
+    assert.deepEqual(await readResumableTransfer(), record);
   });
 });
 
@@ -166,6 +174,26 @@ test('failure to save an acknowledgement does not hide a successful submission',
       () => {},
     );
     assert.equal(submitted.cardanoSubmission!.status, 'submitted');
-    assert.equal(readResumableTransfer()!.cardanoSubmission!.status, 'pending');
+    assert.equal(
+      (await readResumableTransfer())!.cardanoSubmission!.status,
+      'pending',
+    );
+  });
+});
+
+test('unavailable encryption prevents broadcast without writing plaintext', async (t) => {
+  await withBrowser(async (values) => {
+    t.mock.method(crypto.subtle, 'encrypt', async () => {
+      throw new Error('Encryption unavailable');
+    });
+    await assert.rejects(
+      submitSavedCardanoTransfer(
+        record,
+        async () => assert.fail('broadcast'),
+        () => assert.fail('saved'),
+      ),
+      /not broadcast/,
+    );
+    assert.equal(values.size, 0);
   });
 });

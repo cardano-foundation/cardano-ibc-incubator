@@ -473,7 +473,7 @@ const Transfer = () => {
     sourceTxHash: string,
     submittedEstData: EstimateFeeType,
     createdAt = new Date().toISOString(),
-  ): ResumableTransferRecord => ({
+  ): Omit<ResumableTransferRecord, 'cardanoSubmission'> => ({
     version: 1,
     sourceTxHash,
     ...(submittedEstData.intentChannel
@@ -1223,27 +1223,29 @@ const Transfer = () => {
 
   useEffect(() => {
     if (resumeChecked || isSubmitted) {
-      return;
+      return undefined;
     }
 
-    const record = readResumableTransfer();
-    if (!record) {
+    let active = true;
+    const restore = async () => {
+      const record = await readResumableTransfer();
+      if (!active) return;
+      if (record) {
+        const address = getSourceWalletAddress(record.sourceChainId);
+        if (
+          !record.sourceWalletAddress ||
+          !address ||
+          record.sourceWalletAddress === address
+        ) {
+          restoreResumableTransfer(record);
+        }
+      }
       setResumeChecked(true);
-      return;
-    }
-
-    const currentWalletAddress = getSourceWalletAddress(record.sourceChainId);
-    if (
-      record.sourceWalletAddress &&
-      currentWalletAddress &&
-      record.sourceWalletAddress !== currentWalletAddress
-    ) {
-      setResumeChecked(true);
-      return;
-    }
-
-    restoreResumableTransfer(record);
-    setResumeChecked(true);
+    };
+    restore();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardanoAddress, cosmosChain.address, isSubmitted, resumeChecked]);
 
@@ -1469,6 +1471,7 @@ const Transfer = () => {
     !isProcessingTransfer &&
     !isPreparingTransfer;
   const transferButtonDisabled =
+    !resumeChecked ||
     (!estimateMatchesCurrentTransfer(estData) && !canRetryCardanoPrepare) ||
     routeAvailability !== 'available' ||
     isProcessingTransfer ||

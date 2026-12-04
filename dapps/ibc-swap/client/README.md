@@ -5,7 +5,8 @@ This Next.js frontend supports Cardano transfers with the local `v8-classic`
 Cosmos fixture or Injective in public testnet and mainnet modes.
 
 Before broadcasting a Cardano transfer, the browser saves the signed transaction,
-its locally calculated hash and the information needed to track it. If storage
+its locally calculated hash and the information needed to track it. The recovery
+record is encrypted with a browser-generated, non-exportable key held in IndexedDB. If storage
 is unavailable, the transfer is not broadcast. After a lost submission response
 or a page refresh, tracking resumes and **Retry saved transaction** resends the
 same transaction without another signature or a new payment. An uncertain
