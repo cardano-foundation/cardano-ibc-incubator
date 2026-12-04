@@ -1,3 +1,4 @@
+import { createStore, get, update } from 'idb-keyval';
 import type { NetworkItemProps } from '@/components/NetworkItem/NetworkItem';
 import type { TransferTokenItemProps } from '@/components/TransferTokenItem/TransferTokenItem';
 import type { FundedIntent } from './cardanoIntent';
@@ -28,12 +29,60 @@ export type ResumableTransferRecord = {
 
 const canUseBrowserStorage = (): boolean => typeof window !== 'undefined';
 
-const readStoredRecord = (): ResumableTransferRecord | null => {
+const recoveryKeys = createStore('ibc-swap-recovery', 'keys');
+const keyName = 'cardano-transfer';
+
+async function sealCardanoRecord(record: ResumableTransferRecord) {
+  let key = await get<CryptoKey>(keyName, recoveryKeys);
+  if (!key) {
+    const candidate = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    );
+    // Tabs creating their first record must agree on the same persisted key.
+    await update<CryptoKey>(
+      keyName,
+      (existing) => existing ?? candidate,
+      recoveryKeys,
+    );
+    key = await get<CryptoKey>(keyName, recoveryKeys);
+  }
+  if (!key) throw new Error('Transfer recovery key was not saved.');
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(JSON.stringify(record)),
+  );
+  return JSON.stringify({
+    version: 2,
+    iv: Array.from(iv),
+    ciphertext: Array.from(new Uint8Array(ciphertext)),
+  });
+}
+
+async function decodeStoredRecord(
+  value: string,
+): Promise<Partial<ResumableTransferRecord>> {
+  const saved = JSON.parse(value);
+  if (saved.version !== 2) return saved;
+  const key = await get<CryptoKey>(keyName, recoveryKeys);
+  if (!key) throw new Error('Transfer recovery key is unavailable.');
+  const data = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: new Uint8Array(saved.iv) },
+    key,
+    new Uint8Array(saved.ciphertext),
+  );
+  return JSON.parse(new TextDecoder().decode(data));
+}
+
+const readStoredRecord = async (): Promise<ResumableTransferRecord | null> => {
   if (!canUseBrowserStorage()) return null;
   try {
     const value = window.localStorage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY);
     if (!value) return null;
-    const record = JSON.parse(value) as Partial<ResumableTransferRecord>;
+    const record = await decodeStoredRecord(value);
     if (
       record.version !== 1 ||
       !record.sourceTxHash ||
@@ -68,25 +117,26 @@ const readUrlRecord = (): ResumableTransferUrlRecord | null => {
   };
 };
 
-export const readResumableTransfer = (): ResumableTransferRecord | null => {
-  const urlRecord = readUrlRecord();
-  const storedRecord = readStoredRecord();
-  if (!urlRecord) return storedRecord;
-  if (storedRecord?.sourceTxHash === urlRecord.sourceTxHash) {
+export const readResumableTransfer =
+  async (): Promise<ResumableTransferRecord | null> => {
+    const urlRecord = readUrlRecord();
+    const storedRecord = await readStoredRecord();
+    if (!urlRecord) return storedRecord;
+    if (storedRecord?.sourceTxHash === urlRecord.sourceTxHash) {
+      return {
+        ...storedRecord,
+        ...urlRecord,
+        version: 1,
+      };
+    }
     return {
-      ...storedRecord,
-      ...urlRecord,
       version: 1,
+      sourceTxHash: urlRecord.sourceTxHash,
+      sourceChainId: urlRecord.sourceChainId,
+      destinationChainId: urlRecord.destinationChainId,
+      createdAt: new Date().toISOString(),
     };
-  }
-  return {
-    version: 1,
-    sourceTxHash: urlRecord.sourceTxHash,
-    sourceChainId: urlRecord.sourceChainId,
-    destinationChainId: urlRecord.destinationChainId,
-    createdAt: new Date().toISOString(),
   };
-};
 
 export type PersistResumableTransferResult = {
   stored: boolean;
@@ -94,18 +144,19 @@ export type PersistResumableTransferResult = {
 };
 
 // Storage can be full or blocked; that must never fail a submitted transfer.
-const tryBrowserUpdate = (update: () => void): boolean => {
+const tryBrowserUpdate = (operation: () => void): boolean => {
   try {
-    update();
+    operation();
     return true;
   } catch {
     return false;
   }
 };
 
-export const persistResumableTransfer = (
-  record: ResumableTransferRecord,
-  requireStorage = false,
+const persistRecoveryValue = (
+  record: ResumableTransferUrlRecord,
+  value: string,
+  requireStorage: boolean,
 ): PersistResumableTransferResult => {
   if (!canUseBrowserStorage()) {
     if (requireStorage)
@@ -115,18 +166,14 @@ export const persistResumableTransfer = (
     return { stored: false, urlUpdated: false };
   }
   const stored = tryBrowserUpdate(() =>
-    window.localStorage.setItem(
-      RESUMABLE_TRANSFER_STORAGE_KEY,
-      JSON.stringify(record),
-    ),
+    window.localStorage.setItem(RESUMABLE_TRANSFER_STORAGE_KEY, value),
   );
   if (
     requireStorage &&
     (!stored ||
       !tryBrowserUpdate(() => {
         if (
-          window.localStorage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) !==
-          JSON.stringify(record)
+          window.localStorage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) !== value
         ) {
           throw new Error('Transfer recovery record was not saved.');
         }
@@ -147,6 +194,29 @@ export const persistResumableTransfer = (
   });
   return { stored, urlUpdated };
 };
+
+// Unsigned tracking records keep the existing storage format.
+export const persistResumableTransfer = (
+  record: ResumableTransferRecord & { cardanoSubmission?: never },
+): PersistResumableTransferResult =>
+  persistRecoveryValue(record, JSON.stringify(record), false);
+
+export async function persistCardanoTransfer(
+  record: ResumableTransferRecord,
+  requireStorage = false,
+) {
+  try {
+    const sealed = await sealCardanoRecord(record);
+    return persistRecoveryValue(record, sealed, requireStorage);
+  } catch {
+    if (requireStorage) {
+      throw new Error(
+        'Unable to save transfer recovery information. Transfer was not broadcast.',
+      );
+    }
+    return { stored: false, urlUpdated: false };
+  }
+}
 
 export const clearResumableTransfer = (): void => {
   if (!canUseBrowserStorage()) return;
