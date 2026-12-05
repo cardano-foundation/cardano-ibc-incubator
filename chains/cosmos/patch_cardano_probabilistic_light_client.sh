@@ -201,6 +201,8 @@ from pathlib import Path
 path = Path(sys.argv[1])
 kind, major = sys.argv[2:]
 source = path.read_text()
+# Earlier patchers installed this call in both host apps.
+source = re.sub(r"(?m)^[ \t]*cardanoprobabilistic\.InstallHostLiveness\(app\)[ \t]*\n", "", source)
 if kind in ("injective", "ibc-go-simapp"):
     mounted = re.search(r"\bapp\.MountKVStores\((app\.keys|keys)\)", source)
     if mounted is None:

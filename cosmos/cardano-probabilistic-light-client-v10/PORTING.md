@@ -51,6 +51,8 @@ Use ordinary Hermes creation. Gateway obtains operator-trusted initial context f
 
 Clients must set a positive `max_clock_drift` and authenticate `latest_checkpoint_slot` and `latest_checkpoint_timestamp` at their checkpoint. There is no consensus-timestamp fallback for a missing cursor. The host must mount `SharedStoreKey` and register the module's genesis export/import handlers. These preserve the authenticated snapshot objects as well as the IBC client metadata.
 
+The shared store lets a recovered client reuse verified data without copying it. At 4,000 pools, [local measurements](../../docs/probabilistic-bounded-verification.md) put sharing at about 102,000 storage gas versus 142 million for copying with reference tracking, excluding the rest of recovery.
+
 These timing rules are consensus changes for the maintained local profiles. Deploy them at a coordinated application upgrade. CometBFT timestamps reflect signed commits, so the guard detects an interruption when that gap appears in committed host time. It does not detect watcher outages or guarantee inclusion against censorship. Public destinations still need an approved block-gap bound and demonstrated challenge transport, gas and inclusion capacity.
 
 
