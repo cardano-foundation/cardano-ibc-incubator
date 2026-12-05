@@ -48,7 +48,7 @@ jobs:
         run: |
           cargo build --locked --manifest-path caribic/Cargo.toml
           python3 -m unittest discover -s chains/cardano/devkit -p 'test_*.py'
-          python3 -m unittest discover -s chains/cosmos/scripts -p 'test_local_clock.py'
+          python3 -m unittest discover -s chains/cosmos/scripts -p 'test_*.py'
           go -C cosmos/cardano-probabilistic-light-client-core test -mod=readonly \
             ../../chains/cardano/devkit/verify-blocks/main.go \
             ../../chains/cardano/devkit/verify-blocks/main_test.go
