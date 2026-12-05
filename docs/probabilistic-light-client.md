@@ -288,8 +288,9 @@ starting at `mithril_epoch`. For each certificate the client:
 5. records the certified Merkle root for the epoch that distribution elects, and
    moves the anchor to the next epoch's signed verification key and parameters.
 
-The multi-signature is verified as mithril-stm 0.12.0 verifies it. That is the
-version the Mithril mainnet aggregator 0.9.22 (`3f6cb73`) builds with.
+The verifier tests use reference vectors from mithril-stm 0.12.0, the version
+used by Mithril mainnet aggregator 0.9.22 (`3f6cb73`). The lottery index bound
+follows the [upstream correction](https://github.com/IntersectMBO/mithril/pull/3692).
 
 - **Lottery.** An index wins if `ev / 2^512 < 1 - (1 - phi_f)^(stake / total)`.
   `ev` is the BLAKE2b-512 hash of `map`, the commitment-prefixed message, the
@@ -299,7 +300,7 @@ version the Mithril mainnet aggregator 0.9.22 (`3f6cb73`) builds with.
   and `phi_f` within `f64::EPSILON` of 1 always wins. The logarithm is
   correctly rounded with exact arithmetic, so every processor reaches the same
   result.
-- **Indices.** Every claimed index must win and be at most `m`. Indices must be
+- **Indices.** Every claimed index must win and be less than `m`. Indices must be
   unique, and at least `k` are needed.
 - **`phi_f`.** Mithril authenticates `phi_f` only through its U8F24 encoding in
   the parameters hash, while the lottery uses the exact float. The client

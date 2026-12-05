@@ -74,6 +74,24 @@ func TestLightClientModuleUpdateStateOnMisbehaviourEmitsFrozenEvent(t *testing.T
 	require.Equal(t, "misbehaviour", eventAttributeValue(t, event, AttributeKeyReason))
 }
 
+func TestLightClientModuleFreezeReleasesMithrilVerification(t *testing.T) {
+	ctx, store, module, clientID := newProbabilisticTestModule(t, "mithril-freeze")
+	client, _ := installTestCheckpoint(t, ctx, module.cdc, store, newProbabilisticTestClientState(),
+		newProbabilisticTestConsensusState(testBlockHash("initial")))
+	certificate, err := bootstrapNetwork.StakeCertificate(client.MithrilEpoch, bootstrapNetwork, testBlockHash("stake root"))
+	require.NoError(t, err)
+	msg := &MithrilStakeCertificates{Certificates: []string{certificate}}
+	require.NoError(t, module.VerifyClientMessage(ctx, clientID, msg))
+	memo := &msg.XXX_mithrilVerification
+	require.NotNil(t, memo.cache)
+	require.NotNil(t, memo.scope.store)
+	require.NotNil(t, memo.scope.gas)
+
+	module.UpdateStateOnMisbehaviour(ctx, clientID, msg)
+	require.Nil(t, memo.cache)
+	require.Zero(t, memo.scope)
+}
+
 func TestLightClientModuleRecoverClientUsesPrefixedClientStores(t *testing.T) {
 	ctx, subjectStore, module, subjectClientID := newProbabilisticTestModule(t, "probabilistic-recovery-module")
 	cdc := newProbabilisticTestCodec()

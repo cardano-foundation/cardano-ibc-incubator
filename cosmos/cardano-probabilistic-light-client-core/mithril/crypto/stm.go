@@ -59,7 +59,7 @@ func (sig *StmSig) CheckIndices(params *StmParameters, stake Stake, msg []byte, 
 func (sig *StmSig) CheckIndicesWithMeter(params *StmParameters, stake Stake, msg []byte, totalStake Stake, meter *Meter) error {
 	for _, index := range sig.Indexes {
 		meter.Charge(IndexVisitGas)
-		if uint64(index) > params.M {
+		if uint64(index) >= params.M {
 			return fmt.Errorf("index out of bound")
 		}
 		ev, err := sig.Sigma.Eval(msg, index)
@@ -140,13 +140,12 @@ func (cv *CoreVerifier) PreliminaryVerifyWithMeter(totalStake Stake, signatures 
 	// Bounds and uniqueness are checked before any lottery evaluation, which
 	// is costly. Otherwise each copy of a repeated winning index would cost an
 	// evaluation, and a certificate could repeat one index hundreds of
-	// thousands of times. This way at most M+1 indices reach the lottery. The
-	// index bounds follow mithril-stm's.
+	// thousands of times. At most M distinct indices can reach the lottery.
 	uniqueIndices := make(map[Index]struct{})
 	for _, sigReg := range signatures {
 		for _, index := range sigReg.Sig.Indexes {
 			meter.Charge(IndexVisitGas)
-			if uint64(index) > parameters.M {
+			if uint64(index) >= parameters.M {
 				return fmt.Errorf("index out of bound")
 			}
 			if _, repeated := uniqueIndices[index]; repeated {
