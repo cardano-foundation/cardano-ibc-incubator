@@ -1,3 +1,7 @@
+# Use this file only as a regression test for the local devnet host patcher.
+# Run it locally or in CI. It patches a temporary Injective source tree twice
+# with Go hidden from the patcher and checks that exactly one current gouroboros pin remains.
+
 import json
 import os
 from pathlib import Path
