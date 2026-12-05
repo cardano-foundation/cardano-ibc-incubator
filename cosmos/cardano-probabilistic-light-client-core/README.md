@@ -62,3 +62,5 @@ Block updates authenticate the header and body commitment before decoding transa
 Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
 
 On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
+
+Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.

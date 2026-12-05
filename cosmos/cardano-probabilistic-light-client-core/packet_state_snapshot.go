@@ -35,7 +35,22 @@ type TrackedPacketLane struct {
 // modifies the trusted snapshot on failure. Descendants must not be included:
 // they establish settlement but are not part of the anchor's state.
 func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
-	if previous.Height == 0 || len(previous.BlockHash) != 64 || len(previous.HostTxHash) != 64 || len(previous.HostRoot) != 32 || len(lanePolicy) != 28 || len(hostPolicy) != 28 || len(blocks) == 0 {
+	return advancePacketStateSnapshot(previous, len(blocks), func(i int) (ledger.Block, error) { return DecodeLedgerBlock(blocks[i]) }, lanePolicy, hostPolicy, hostName)
+}
+
+// AdvancePacketStateSnapshotFromBlocks reuses authenticated decoded bodies.
+// Continuity, body commitments and state-transition checks remain mandatory.
+func AdvancePacketStateSnapshotFromBlocks(previous PacketStateSnapshot, blocks []ledger.Block, lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
+	return advancePacketStateSnapshot(previous, len(blocks), func(i int) (ledger.Block, error) {
+		if blocks[i] == nil {
+			return nil, fmt.Errorf("nil packet block")
+		}
+		return blocks[i], nil
+	}, lanePolicy, hostPolicy, hostName)
+}
+
+func advancePacketStateSnapshot(previous PacketStateSnapshot, count int, read func(int) (ledger.Block, error), lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
+	if previous.Height == 0 || len(previous.BlockHash) != 64 || len(previous.HostTxHash) != 64 || len(previous.HostRoot) != 32 || len(lanePolicy) != 28 || len(hostPolicy) != 28 || count == 0 {
 		return PacketStateSnapshot{}, fmt.Errorf("invalid packet state cursor or policies")
 	}
 	if err := previous.Validate(); err != nil {
@@ -52,8 +67,8 @@ func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, l
 		lane.State.Root = bytes.Clone(lane.State.Root)
 		next.Lanes[name] = lane
 	}
-	for _, raw := range blocks {
-		block, err := DecodeLedgerBlock(raw)
+	for i := 0; i < count; i++ {
+		block, err := read(i)
 		if err != nil {
 			return PacketStateSnapshot{}, err
 		}

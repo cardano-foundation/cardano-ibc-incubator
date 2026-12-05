@@ -210,7 +210,7 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 		if err := envelope.VerifyBodyCommitment(); err != nil {
 			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
 		}
-		decoded, err = decodeLedgerBlock(block.BlockCbor)
+		decoded, err = decodeLedgerBlockMetered(ctx, block.BlockCbor)
 		if err != nil {
 			return err
 		}
@@ -255,12 +255,12 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 			copy := *block
 			copy.BlockCbor = nil
 			session.PendingBlock = &copy
-			return continueObservationBody(ctx, store, cs, session)
+			return applyPendingBodyCertificates(store, cs, session, block.BlockCbor, decoded, certificates)
 		}
 		if err := applyObservationCertificates(store, session, certificates); err != nil {
 			return err
 		}
-		return finishObservationBody(store, cs, session, block, key)
+		return finishObservationBody(store, cs, session, block, decoded, key)
 	}
 	if session.Anchor == nil {
 		return fmt.Errorf("descendants cannot precede the completely processed anchor")
@@ -352,7 +352,11 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 		return fmt.Errorf("no authenticated body is awaiting completion")
 	}
 	raw := store.Get(pendingBodyKey(session.Working.Scope, [32]byte(session.PendingBody)))
-	if len(raw) > MaxBlockCBORBytes || sha256.Sum256(raw) != [32]byte(session.PendingBody) {
+	if len(raw) > MaxBlockCBORBytes {
+		return fmt.Errorf("authenticated body buffer exceeds capacity")
+	}
+	chargeBlockDecode(ctx, raw)
+	if sha256.Sum256(raw) != [32]byte(session.PendingBody) {
 		return fmt.Errorf("authenticated body buffer is missing or changed")
 	}
 	decoded, err := decodeLedgerBlock(raw)
@@ -363,6 +367,10 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	if err != nil {
 		return err
 	}
+	return applyPendingBodyCertificates(store, cs, session, raw, decoded, certificates)
+}
+
+func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, session *observationSession, raw []byte, decoded ledger.Block, certificates []core.PoolCertificate) error {
 	from := int(session.PendingCertificate)
 	if from >= len(certificates) {
 		return fmt.Errorf("invalid body certificate cursor")
@@ -384,7 +392,7 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	if err != nil {
 		return err
 	}
-	if err := finishObservationBody(store, cs, session, &block, key); err != nil {
+	if err := finishObservationBody(store, cs, session, &block, decoded, key); err != nil {
 		return err
 	}
 	session.PendingBlock = nil
@@ -392,8 +400,8 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	session.PendingCertificate = 0
 	return nil
 }
-func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *observationSession, block *ProbabilisticBlock, pool []byte) error {
-	reference, hostRoot, err := advancePacketCheckpoint(store, session.Working.Scope, session.Working.PacketReference, block.BlockCbor, cs)
+func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *observationSession, block *ProbabilisticBlock, decoded ledger.Block, pool []byte) error {
+	reference, hostRoot, err := advancePacketCheckpoint(store, session.Working.Scope, session.Working.PacketReference, decoded, cs)
 	if err != nil {
 		return err
 	}
@@ -414,9 +422,8 @@ func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *o
 	}
 	if session.Working.Height == session.AnchorHeight {
 		if session.HostTxHash != "" {
-			header := &ProbabilisticHeader{AnchorBlock: block, HostStateTxHash: session.HostTxHash}
-			if err := verifyHostStateTxIncludedInAnchorBlock(header); err != nil {
-				return err
+			if _, err := core.ExtractHostStateTxBodyCborFromBlock(decoded, session.HostTxHash); err != nil {
+				return hostStateExtractionError(err)
 			}
 		}
 		anchor := session.Working
