@@ -6,11 +6,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"sort"
 
 	storetypes "cosmossdk.io/store/types"
 	"github.com/blinklabs-io/gouroboros/cbor"
+	"github.com/blinklabs-io/gouroboros/ledger"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 const snapshotPacketLanes byte = 11
@@ -104,10 +105,10 @@ func loadPacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte) (
 }
 func orderedPacketChanges(changes map[string][]byte) []SnapshotChange {
 	ordered := make([]SnapshotChange, 0, len(changes))
-	for key, value := range changes {
+	for _, key := range deterministic.SortedKeys(changes) {
+		value := changes[key]
 		ordered = append(ordered, SnapshotChange{[]byte(key), value})
 	}
-	sort.Slice(ordered, func(i, j int) bool { return bytes.Compare(ordered[i].Key, ordered[j].Key) < 0 })
 	return ordered
 }
 func createPacketCheckpoint(store storetypes.KVStore, scope [32]byte, snapshot core.PacketStateSnapshot) ([32]byte, error) {
@@ -120,7 +121,8 @@ func createPacketCheckpoint(store storetypes.KVStore, scope [32]byte, snapshot c
 	copy(packet.HostRoot[:], snapshot.HostRoot)
 	lanes, inputs := map[string][]byte{}, map[string][]byte{}
 	routes := map[string][]byte{}
-	for name, lane := range snapshot.Lanes {
+	for _, name := range deterministic.SortedKeys(snapshot.Lanes) {
+		lane := snapshot.Lanes[name]
 		key, _ := hex.DecodeString(name)
 		raw, err := encodePacketLane(lane)
 		if err != nil {
@@ -155,13 +157,13 @@ func createPacketCheckpoint(store storetypes.KVStore, scope [32]byte, snapshot c
 func packetSubset(packet *packetCheckpoint) core.PacketStateSnapshot {
 	return core.PacketStateSnapshot{Height: packet.Height, BlockHash: hex.EncodeToString(packet.BlockHash[:]), HostTxHash: hex.EncodeToString(packet.HostTxHash[:]), HostOutputIndex: packet.HostOutputIndex, HostRoot: bytes.Clone(packet.HostRoot[:]), Lanes: map[string]core.TrackedPacketLane{}}
 }
-func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte, block []byte, cs *ClientState) ([32]byte, [32]byte, error) {
+func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte, block ledger.Block, cs *ClientState) ([32]byte, [32]byte, error) {
 	var zero [32]byte
 	packet, err := loadPacketCheckpoint(store, scope, reference)
 	if err != nil {
 		return zero, zero, err
 	}
-	inputs, names, err := core.PacketDependencies(block, cs.PacketLanePolicyId)
+	inputs, names, err := core.PacketDependenciesFromBlock(block, cs.PacketLanePolicyId)
 	if err != nil {
 		return zero, zero, err
 	}
@@ -188,7 +190,7 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 	}
 	previous := packetSubset(packet)
 	laneMap := NewSnapshotMap(store, scope, snapshotPacketLanes)
-	for name := range wanted {
+	for _, name := range deterministic.SortedKeys(wanted) {
 		key, _ := hex.DecodeString(name)
 		raw, exists, err := laneMap.Lookup(packet.Lanes, key)
 		if err != nil {
@@ -202,7 +204,7 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 			previous.Lanes[name] = lane
 		}
 	}
-	next, err := core.AdvancePacketStateSnapshot(previous, [][]byte{block}, cs.PacketLanePolicyId, cs.HostStateNftPolicyId, cs.HostStateNftTokenName)
+	next, err := core.AdvancePacketStateSnapshotFromBlocks(previous, []ledger.Block{block}, cs.PacketLanePolicyId, cs.HostStateNftPolicyId, cs.HostStateNftTokenName)
 	if err != nil {
 		return zero, zero, err
 	}
@@ -212,7 +214,8 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 		Count          uint32
 	}
 	routes := map[string]routeDelta{}
-	for name, old := range previous.Lanes {
+	for _, name := range deterministic.SortedKeys(previous.Lanes) {
+		old := previous.Lanes[name]
 		key, _ := hex.DecodeString(name)
 		laneChanges[string(key)] = nil
 		input, _ := packetInputKey(old.TxHash, old.OutputIndex)
@@ -222,7 +225,8 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 		delta.Removed++
 		routes[route] = delta
 	}
-	for name, lane := range next.Lanes {
+	for _, name := range deterministic.SortedKeys(next.Lanes) {
+		lane := next.Lanes[name]
 		key, _ := hex.DecodeString(name)
 		raw, err := encodePacketLane(lane)
 		if err != nil {
@@ -242,7 +246,8 @@ func advancePacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte
 	}
 	routeMap := NewSnapshotMap(store, scope, snapshotPacketRoutes)
 	routeChanges := map[string][]byte{}
-	for route, delta := range routes {
+	for _, route := range deterministic.SortedKeys(routes) {
+		delta := routes[route]
 		raw, exists, err := routeMap.Lookup(packet.Routes, []byte(route))
 		if err != nil {
 			return zero, zero, err

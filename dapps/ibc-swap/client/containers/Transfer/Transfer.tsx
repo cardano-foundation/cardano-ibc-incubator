@@ -52,7 +52,11 @@ import { useSafeCardanoAddress } from '@/hooks/useSafeCardanoAddress';
 import BigNumber from 'bignumber.js';
 import { debounce } from '@/utils/helper';
 import { CARDANO_CHAIN_ID } from '@/configs/runtime';
-import { signAndSubmitCardanoTxWithCip30 } from '@/utils/cardanoWalletTx';
+import {
+  signCardanoTxWithCip30,
+  submitSignedCardanoTransaction,
+} from '@/utils/cardanoWalletTx';
+import { submitSavedCardanoTransfer } from '@/utils/cardanoTransferSubmission';
 import {
   forgetStoredCardanoWallet,
   getCardanoWalletErrorMessage,
@@ -365,6 +369,8 @@ const RoutePreview = ({
 const Transfer = () => {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [fundedIntent, setFundedIntent] = useState<FundedIntent>();
+  const [cardanoTransferRecord, setCardanoTransferRecord] =
+    useState<ResumableTransferRecord>();
   const [networkList, setNetworkList] = useState<NetworkItemProps[]>([]);
   const [tokenList, setTokenList] = useState<TransferTokenItemProps[]>([]);
   const [validationAddress, setValidationAddress] = useState<string>('');
@@ -381,7 +387,7 @@ const Transfer = () => {
     useState<string>('');
   const [resumeChecked, setResumeChecked] = useState(false);
   const isRestoringTransferRef = useRef(false);
-  // Set as soon as a transfer is broadcast so nothing can submit it twice.
+  // Block a new payment once its signed transaction is saved for submission.
   const submittedTxHashRef = useRef('');
   const routePreflightGenerationRef = useRef(0);
   const routePreviewGenerationRef = useRef(0);
@@ -398,6 +404,7 @@ const Transfer = () => {
     setLastPrepareFailed(false);
     setLastTxHash('');
     setFundedIntent(undefined);
+    setCardanoTransferRecord(undefined);
     setLastTransferSubmittedAt('');
     submittedTxHashRef.current = '';
     clearResumableTransfer();
@@ -492,7 +499,7 @@ const Transfer = () => {
     createdAt,
   });
 
-  const recordSubmittedTransfer = (
+  const recordSubmittedTransfer = async (
     sourceTxHash: string,
     submittedEstData: EstimateFeeType,
   ) => {
@@ -501,7 +508,7 @@ const Transfer = () => {
     setLastTxHash(sourceTxHash);
     setLastTransferSubmittedAt(submittedAt);
     setIsSubmitted(true);
-    const { stored } = persistResumableTransfer(
+    const { stored } = await persistResumableTransfer(
       buildResumableTransferRecord(sourceTxHash, submittedEstData, submittedAt),
     );
     if (!stored) {
@@ -514,6 +521,8 @@ const Transfer = () => {
 
   const restoreResumableTransfer = (record: ResumableTransferRecord) => {
     isRestoringTransferRef.current = true;
+    submittedTxHashRef.current = record.sourceTxHash;
+    setCardanoTransferRecord(record.cardanoSubmission ? record : undefined);
     setFundedIntent(record.intent);
     const restoredFromNetwork = networkItemFromChainId(
       record.sourceChainId,
@@ -556,6 +565,26 @@ const Transfer = () => {
     window.setTimeout(() => {
       isRestoringTransferRef.current = false;
     }, 0);
+  };
+
+  const showSavedCardanoTransfer = (record: ResumableTransferRecord) => {
+    submittedTxHashRef.current = record.sourceTxHash;
+    setCardanoTransferRecord(record);
+    setFundedIntent(record.intent);
+    setLastTxHash(record.sourceTxHash);
+    setLastTransferSubmittedAt(record.createdAt);
+    setIsSubmitted(true);
+  };
+
+  const retryCardanoSubmission = async () => {
+    if (!cardanoTransferRecord) return;
+    setCardanoTransferRecord(
+      await submitSavedCardanoTransfer(
+        cardanoTransferRecord,
+        submitSignedCardanoTransaction,
+        showSavedCardanoTransfer,
+      ),
+    );
   };
 
   const getSourceWalletMismatch = (): string | null => {
@@ -953,30 +982,48 @@ const Transfer = () => {
     const startedAt = Date.now();
     setIsProcessingTransfer(true);
     try {
-      const txHash = await signAndSubmitCardanoTxWithCip30(
+      const signed = await signCardanoTxWithCip30(
         preparedEstData.msgs[0],
         connectedCardanoWalletName,
       );
-      if (txHash) {
-        submittedTxHashRef.current = txHash;
-        logCardanoWalletDebug('transfer:submit:success', {
-          walletName: connectedCardanoWalletName,
-          elapsedMs: Date.now() - startedAt,
-          txHash: shortValue(txHash),
-        });
-        setFundedIntent({
-          hash: txHash,
-          channel: preparedEstData.intentChannel!,
-          signer: cardanoAddress || '',
-        });
-        recordSubmittedTransfer(txHash, preparedEstData);
-      }
+      const record: ResumableTransferRecord = {
+        ...buildResumableTransferRecord(
+          signed.txHash,
+          preparedEstData,
+          new Date().toISOString(),
+        ),
+        cardanoSubmission: {
+          signedTxCbor: signed.signedTxCbor,
+          status: 'pending',
+        },
+      };
+      const submitted = await submitSavedCardanoTransfer(
+        record,
+        submitSignedCardanoTransaction,
+        showSavedCardanoTransfer,
+      );
+      setCardanoTransferRecord(submitted);
+      logCardanoWalletDebug('transfer:submit:success', {
+        walletName: connectedCardanoWalletName,
+        elapsedMs: Date.now() - startedAt,
+        txHash: shortValue(signed.txHash),
+      });
     } catch (e: unknown) {
       logCardanoWalletError('transfer:submit:error', e, {
         walletName: connectedCardanoWalletName,
         elapsedMs: Date.now() - startedAt,
       });
       const message = getCardanoWalletErrorMessage(e);
+      if (submittedTxHashRef.current) {
+        toast.warn(
+          'Submission could not be confirmed. Keep tracking this transfer or retry its saved transaction.',
+          {
+            theme: 'colored',
+            autoClose: false,
+          },
+        );
+        return;
+      }
       if (isCardanoWalletLockedError(e)) {
         forgetStoredCardanoWallet();
         disconnectCardanoWallet();
@@ -1023,7 +1070,7 @@ const Transfer = () => {
         console.log(tx);
         if (tx.code === 0) {
           submittedTxHashRef.current = tx.transactionHash;
-          recordSubmittedTransfer(tx.transactionHash, estData);
+          await recordSubmittedTransfer(tx.transactionHash, estData);
         } else {
           const rawLog = tx.rawLog ? `: ${tx.rawLog}` : '';
           toast.error(
@@ -1176,27 +1223,29 @@ const Transfer = () => {
 
   useEffect(() => {
     if (resumeChecked || isSubmitted) {
-      return;
+      return undefined;
     }
 
-    const record = readResumableTransfer();
-    if (!record) {
+    let active = true;
+    const restore = async () => {
+      const record = await readResumableTransfer();
+      if (!active) return;
+      if (record) {
+        const address = getSourceWalletAddress(record.sourceChainId);
+        if (
+          !record.sourceWalletAddress ||
+          !address ||
+          record.sourceWalletAddress === address
+        ) {
+          restoreResumableTransfer(record);
+        }
+      }
       setResumeChecked(true);
-      return;
-    }
-
-    const currentWalletAddress = getSourceWalletAddress(record.sourceChainId);
-    if (
-      record.sourceWalletAddress &&
-      currentWalletAddress &&
-      record.sourceWalletAddress !== currentWalletAddress
-    ) {
-      setResumeChecked(true);
-      return;
-    }
-
-    restoreResumableTransfer(record);
-    setResumeChecked(true);
+    };
+    restore();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardanoAddress, cosmosChain.address, isSubmitted, resumeChecked]);
 
@@ -1422,6 +1471,7 @@ const Transfer = () => {
     !isProcessingTransfer &&
     !isPreparingTransfer;
   const transferButtonDisabled =
+    !resumeChecked ||
     (!estimateMatchesCurrentTransfer(estData) && !canRetryCardanoPrepare) ||
     routeAvailability !== 'available' ||
     isProcessingTransfer ||
@@ -1440,6 +1490,10 @@ const Transfer = () => {
       lastTxHash={lastTxHash}
       submittedAt={lastTransferSubmittedAt}
       resetLastTxData={resetLastTxData}
+      submissionPending={
+        cardanoTransferRecord?.cardanoSubmission?.status === 'pending'
+      }
+      onRetrySubmission={retryCardanoSubmission}
     />
   ) : (
     <>

@@ -21,3 +21,20 @@ func TestEarlyBreakTaylor(t *testing.T) {
 		}
 	}
 }
+
+// mithril-stm accepts every ticket at phi=1 when the total stake is positive.
+func TestZeroStakeSignerAtPhiOne(t *testing.T) {
+	meter := NewMeter(nil)
+	params := &StmParameters{K: 1, M: 1, PhiF: 1}
+	signatures := []StmSigRegParty{{Sig: &StmSig{Indexes: []Index{0}}, RegParty: &RegParty{Stake: 0}}}
+	if err := new(CoreVerifier).PreliminaryVerifyWithMeter(100, signatures, params, nil, meter); err != nil {
+		t.Fatal(err)
+	}
+	draw := make([]byte, 64)
+	if !EvLtPhiWithMeter(1, draw, 0, 100, meter) {
+		t.Fatal("zero-stake ticket should win at phi=1")
+	}
+	if EvLtPhiWithMeter(1, draw, 0, 0, meter) {
+		t.Fatal("zero total stake should be rejected")
+	}
+}

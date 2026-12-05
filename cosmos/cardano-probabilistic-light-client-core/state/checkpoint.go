@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	errorsmod "cosmossdk.io/errors"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 // trustedBlockState is the authenticated Cardano block cursor used to verify
@@ -53,11 +54,7 @@ func normalizeOperationalCertificateCounters(counters []*OperationalCertificateC
 		byPool[poolID] = counter.SequenceNumber
 	}
 
-	poolIDs := make([]string, 0, len(byPool))
-	for poolID := range byPool {
-		poolIDs = append(poolIDs, poolID)
-	}
-	slices.Sort(poolIDs)
+	poolIDs := deterministic.SortedKeys(byPool)
 
 	normalized := make([]*OperationalCertificateCounter, 0, len(poolIDs))
 	for _, poolID := range poolIDs {
@@ -87,7 +84,8 @@ func operationalCertificateCounterMap(counters []*OperationalCertificateCounter)
 
 func operationalCertificateCountersFromMap(counters map[string]uint64) []*OperationalCertificateCounter {
 	poolIDs := make([]string, 0, len(counters))
-	for poolID, sequenceNumber := range counters {
+	for _, poolID := range deterministic.SortedKeys(counters) {
+		sequenceNumber := counters[poolID]
 		if sequenceNumber > 0 {
 			poolIDs = append(poolIDs, strings.ToLower(poolID))
 		}

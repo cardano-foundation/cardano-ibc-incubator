@@ -1,6 +1,7 @@
 package state
 
 import (
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"strings"
 	"sync"
 	"testing"
@@ -195,7 +196,7 @@ func TestBootstrapCertificationOf4000PoolsFitsOneOperation(t *testing.T) {
 	runObservationStep(t, ctx, cdc, private, fresh, steps[len(steps)-1])
 	used := meter.GasConsumed() - start
 	require.False(t, fresh.BootstrapPending)
-	require.Greater(t, used, MithrilCertificateVerificationGas)
+	require.Greater(t, used, crypto.CertificateBaseGas)
 	require.Less(t, used, MaxOperationGas)
 	t.Logf("bootstrap completion with 4000 pools used %d gas", used)
 }

@@ -50,6 +50,11 @@ const machineEpsilon = 2.220446049250313e-16
 // by an exact Taylor expansion with an early stop. The logarithm is correctly
 // rounded with exact arithmetic, so every processor reaches the same result.
 func EvLtPhi(phiF float64, ev []byte, stake Stake, totalStake Stake) bool {
+	return EvLtPhiWithMeter(phiF, ev, stake, totalStake, nil)
+}
+
+func EvLtPhiWithMeter(phiF float64, ev []byte, stake Stake, totalStake Stake, meter *Meter) bool {
+	meter.Charge(LotteryGas)
 	if totalStake == 0 || len(ev) != 64 {
 		return false
 	}
@@ -71,7 +76,7 @@ func EvLtPhi(phiF float64, ev []byte, stake Stake, totalStake Stake) bool {
 	}
 	w := new(big.Rat).SetFrac(new(big.Int).SetUint64(uint64(stake)), new(big.Int).SetUint64(uint64(totalStake)))
 	x := new(big.Rat).Neg(new(big.Rat).Mul(w, c))
-	return taylorComparison(1000, q, x)
+	return taylorComparisonWithMeter(1000, q, x, meter)
 }
 
 // lotteryLogs caches c = ln(1 - phiF) per phiF. Only authenticated
@@ -132,11 +137,16 @@ func atanhSeriesLog(m *big.Float, precision uint) *big.Float {
 }
 
 func taylorComparison(bound int, cmp, x *big.Rat) bool {
+	return taylorComparisonWithMeter(bound, cmp, x, nil)
+}
+
+func taylorComparisonWithMeter(bound int, cmp, x *big.Rat, meter *Meter) bool {
 	newX := new(big.Rat).Set(x)
 	phi := new(big.Rat).SetInt64(1)
 	divisor := new(big.Rat).SetInt64(1)
 
 	for i := 0; i < bound; i++ {
+		meter.TaylorStep(cmp, x, newX, phi, divisor)
 		phi.Add(phi, newX)
 
 		divisor.Add(divisor, big.NewRat(1, 1))

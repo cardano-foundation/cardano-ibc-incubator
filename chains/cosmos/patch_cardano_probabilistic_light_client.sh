@@ -249,25 +249,10 @@ if command -v gofmt >/dev/null 2>&1; then
   gofmt -w "${CLIENT_DIR}" "${APP_FILE}"
 fi
 
-if command -v go >/dev/null 2>&1; then
-  (
-    cd "${CHAIN_DIR}"
-    GOWORK=off go mod edit \
-      -require=github.com/blinklabs-io/gouroboros@v0.220.1 \
-      -require=github.com/fxamacker/cbor/v2@v2.7.0 \
-      -require=github.com/utxorpc/go-codegen@v0.5.1
-  )
-else
-  if ! grep -q '^[[:space:]]*github.com/blinklabs-io/gouroboros[[:space:]]' "${CHAIN_DIR}/go.mod"; then
-    printf '\nrequire github.com/blinklabs-io/gouroboros v0.220.1\n' >> "${CHAIN_DIR}/go.mod"
-  fi
-  if ! grep -q '^[[:space:]]*github.com/fxamacker/cbor/v2[[:space:]]' "${CHAIN_DIR}/go.mod"; then
-    printf 'require github.com/fxamacker/cbor/v2 v2.7.0\n' >> "${CHAIN_DIR}/go.mod"
-  fi
-  if ! grep -q '^[[:space:]]*github.com/utxorpc/go-codegen[[:space:]]' "${CHAIN_DIR}/go.mod"; then
-    printf 'require github.com/utxorpc/go-codegen v0.5.1\n' >> "${CHAIN_DIR}/go.mod"
-  fi
-fi
+set -- \
+  -require=github.com/blinklabs-io/gouroboros@v0.224.3 \
+  -require=github.com/fxamacker/cbor/v2@v2.7.0 \
+  -require=github.com/utxorpc/go-codegen@v0.5.1
 
 # Match the execution and transport dependencies measured by the adapter's
 # destination tests. Upstream simapp otherwise keeps older SDK/CometBFT
@@ -276,43 +261,89 @@ fi
 if [ "${APP_KIND}" = "ibc-go-simapp" ]; then
   PROFILE_GO_VERSION="$(awk '$1 == "go" { print $2; exit }' "${SOURCE_CLIENT_DIR}/go.mod")"
   test -n "${PROFILE_GO_VERSION}"
-  (
-    cd "${CHAIN_DIR}"
-    set -- "-go=${PROFILE_GO_VERSION}"
-    for profile_dependency in \
-      cosmossdk.io/core \
-      cosmossdk.io/api \
-      cosmossdk.io/math \
-      cosmossdk.io/store \
-      cosmossdk.io/x/tx \
-      github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream \
-      github.com/aws/aws-sdk-go-v2/service/s3 \
-      github.com/cosmos/cosmos-sdk \
-      github.com/cometbft/cometbft \
-      github.com/cosmos/cosmos-db \
-      github.com/cosmos/gogoproto \
-      github.com/ethereum/go-ethereum \
-      github.com/fxamacker/cbor/v2 \
-      github.com/hashicorp/go-getter \
-      github.com/klauspost/compress \
-      github.com/ulikunitz/xz \
-      go.opentelemetry.io/otel \
-      go.opentelemetry.io/otel/metric \
-      go.opentelemetry.io/otel/sdk \
-      go.opentelemetry.io/otel/sdk/metric \
-      go.opentelemetry.io/otel/trace \
-      golang.org/x/net \
-      google.golang.org/grpc \
-      google.golang.org/protobuf \
-      github.com/bytedance/sonic \
-      github.com/bytedance/sonic/loader; do
-      profile_version="$(awk -v dependency="${profile_dependency}" '$1 == dependency { print $2; exit }' "${SOURCE_CLIENT_DIR}/go.mod")"
-      if [ -n "${profile_version}" ]; then
-        set -- "$@" "-require=${profile_dependency}@${profile_version}"
-      fi
-    done
-    GOWORK=off go mod edit "$@"
-  )
+  set -- "$@" "-go=${PROFILE_GO_VERSION}"
+  for profile_dependency in \
+    cosmossdk.io/core \
+    cosmossdk.io/api \
+    cosmossdk.io/math \
+    cosmossdk.io/store \
+    cosmossdk.io/x/tx \
+    github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream \
+    github.com/aws/aws-sdk-go-v2/service/s3 \
+    github.com/cosmos/cosmos-sdk \
+    github.com/cometbft/cometbft \
+    github.com/cosmos/cosmos-db \
+    github.com/cosmos/gogoproto \
+    github.com/ethereum/go-ethereum \
+    github.com/fxamacker/cbor/v2 \
+    github.com/hashicorp/go-getter \
+    github.com/klauspost/compress \
+    github.com/ulikunitz/xz \
+    go.opentelemetry.io/otel \
+    go.opentelemetry.io/otel/metric \
+    go.opentelemetry.io/otel/sdk \
+    go.opentelemetry.io/otel/sdk/metric \
+    go.opentelemetry.io/otel/trace \
+    golang.org/x/net \
+    google.golang.org/grpc \
+    google.golang.org/protobuf \
+    github.com/bytedance/sonic \
+    github.com/bytedance/sonic/loader; do
+    profile_version="$(awk -v dependency="${profile_dependency}" '$1 == dependency { print $2; exit }' "${SOURCE_CLIENT_DIR}/go.mod")"
+    if [ -n "${profile_version}" ]; then
+      set -- "$@" "-require=${profile_dependency}@${profile_version}"
+    fi
+  done
+fi
+
+if command -v go >/dev/null 2>&1; then
+  (cd "${CHAIN_DIR}" && GOWORK=off go mod edit "$@")
+else
+  python3 - "${CHAIN_DIR}/go.mod" "$@" <<'PY_GO_MOD'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+pins = {}
+go_version = None
+for arg in sys.argv[2:]:
+    flag, value = arg.split("=", 1)
+    if flag == "-go":
+        go_version = value
+    else:
+        module, version = value.rsplit("@", 1)
+        pins[module] = version
+
+lines = []
+seen = set()
+in_require = False
+for line in path.read_text().splitlines():
+    code = line.partition("//")[0]
+    if re.fullmatch(r"\s*require\s*\(\s*", code):
+        in_require = True
+    elif code.strip() == ")":
+        in_require = False
+    elif go_version and re.fullmatch(r"\s*go\s+\S+\s*", code):
+        line = re.sub(r"(go\s+)\S+", lambda m: m[1] + go_version, line, count=1)
+        go_version = None
+    else:
+        prefix = r"\s*" if in_require else r"\s*require\s+"
+        pin = re.fullmatch(prefix + r'(\S+)\s+(\S+)\s*', code)
+        if pin and (module := pin[1].strip('"')) in pins:
+            if module in seen:
+                continue
+            seen.add(module)
+            line = line[:pin.start(2)] + pins[module] + line[pin.end(2):]
+    lines.append(line)
+
+if go_version:
+    lines.append(f"go {go_version}")
+for module, version in pins.items():
+    if module not in seen:
+        lines.append(f"require {module} {version}")
+path.write_text("\n".join(lines) + "\n")
+PY_GO_MOD
 fi
 
 echo "[cardano-light-client-patch] patched ${APP_KIND} local app with ${CLIENT_IMPORT}"

@@ -83,6 +83,19 @@ func (h ProbabilisticHeader) validateObservationChunk() error {
 	if len(chunk.Blocks) > maxObservationBlocksPerStep || len(chunk.StakeRows) > maxObservationRowsPerStep*36 || len(chunk.Objects) > MaxOperationSignedBytes-BoundedMessageEnvelopeBytes {
 		return fmt.Errorf("observation chunk exceeds its operation bound")
 	}
+	var decodeWork uint64
+	for _, block := range chunk.Blocks {
+		if block == nil {
+			return fmt.Errorf("nil observation block")
+		}
+		if err := validateProbabilisticBlockWitness(block, "observation", false); err != nil {
+			return err
+		}
+		decodeWork += blockWitnessWorkGas(block)
+	}
+	if decodeWork > MaxBlockDecodingWorkGas {
+		return blockDecodePackingError()
+	}
 	if len(chunk.OtherReceipt) != 0 || (chunk.Operation != ObservationBegin &&
 		(len(chunk.BaseCheckpointReference) != 0 || len(chunk.OriginalReceipt) != 0 || chunk.AnchorHeight != 0 || chunk.BlockCount != 0 || chunk.TableContext != nil || chunk.IsCheckpoint || chunk.Isolated || chunk.HostStateTxHash != "" || chunk.TableRows != 0 || chunk.TableTotal != 0 || len(chunk.TableDigest) != 0)) {
 		return fmt.Errorf("observation operation contains fields for a different phase")

@@ -8,6 +8,7 @@ import (
 
 	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 func cloneEpochContext(ctx *EpochContext) *EpochContext {
@@ -166,7 +167,7 @@ func normalizeEpochContexts(contexts []*EpochContext) ([]*EpochContext, error) {
 	}
 
 	epochs := make([]uint64, 0, len(contextByEpoch))
-	for epoch := range contextByEpoch {
+	for _, epoch := range deterministic.SortedKeys(contextByEpoch) {
 		epochs = append(epochs, epoch)
 	}
 	slices.Sort(epochs)

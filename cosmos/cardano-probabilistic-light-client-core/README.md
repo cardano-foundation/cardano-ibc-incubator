@@ -43,7 +43,7 @@ Updates, proofs and recovery require Mithril-certified stake. An epoch stays pen
 
 Native cryptography, qualification and nonce regressions also use an independent batch oracle in test code. It has no client update, initialization, storage or recovery implementation. Production authentication runs only through bounded observations.
 
-Mithril certificate acceptance starts at `mithril.VerifyCertificate` through `VerifyCertificates`. The caller authenticates the epoch, aggregate key and protocol parameters against the saved anchor. It checks the protocol message hash and canonical lottery parameter before calling `crypto.StmAggrSig.Verify`. `crypto/wire.go` decodes the aggregate key and signature with strict JSON and validates compressed BLS points. `crypto/stm.go` checks index bounds, uniqueness, quorum and lottery wins. `crypto/merkle_tree.go` checks signer membership against the anchored root. `crypto/multi_sig.go` performs the BLS signature check. Its `Signature.Aggregate` remains in the verifier because verification itself combines signatures and keys. `crypto/helpers.go` supplies the lottery arithmetic and shared BLS point conversions. The shared `mithril/internal/merkleindex` package supplies tree index arithmetic.
+Mithril certificate acceptance starts at `mithril.VerifyCertificate` through `VerifyCertificates`. The caller authenticates the epoch, aggregate key and protocol parameters against the saved anchor. It checks the protocol message hash and canonical lottery parameter before calling `crypto.StmAggrSig.Verify`. `crypto/wire.go` decodes the aggregate key and signature with strict JSON and validates compressed BLS points. `crypto/stm.go` checks index bounds, uniqueness, quorum and lottery wins. `crypto/merkle_tree.go` checks signer membership against the anchored root. `crypto/multi_sig.go` performs the BLS signature check. Lottery checks run after membership and signature verification. Its `Signature.Aggregate` remains in the verifier because verification itself combines signatures and keys. `crypto/helpers.go` supplies the lottery arithmetic and shared BLS point conversions. The shared `mithril/internal/merkleindex` package supplies tree index arithmetic.
 
 The only non-test caller of certificate generation is `mithril/mithriltest.Network`, used by its local aggregator command. It imports `mithril/mithriltest/signing` for `StmInitializer`, `StmSigner`, `StmClerk`, local registration, secret-key operations and Merkle proof construction. The registration trusts locally generated keys and does not implement production signer admission. The core and both adapters' production packages cannot import this support. CI checks that boundary and `go list -deps` can inspect the resulting package graph. This source separation does not measure binary size.
 
@@ -57,3 +57,16 @@ format. The v8 and v10 adapters supply their protobuf fields and use the
 same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
+
+Block updates authenticate the header and body commitment before decoding transactions.
+Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
+
+On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
+
+Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
+
+Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
+
+Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. The [gas formula](mithril/crypto/gas.go) prices one verification pass. The [mainnet worst-case bound](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) and partner hardware validation remain open.
+
+Run `go test ./mithril/... -run '^$' -bench 'Mithril|LotteryCost' -benchmem` from this module to measure verification time and gas. One pass over each of the three mainnet fixtures cost 11.19 to 11.73 million gas. For comparison with the SDK's default signature prices, run `go test . -run '^$' -bench MithrilGasReference -benchmem` from the v8 adapter.

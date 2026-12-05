@@ -1588,6 +1588,15 @@ jobs:
           GOWORK: off
         run: go test ./...
 
+      - name: Enforce deterministic light-client map traversal
+        if: contains(fromJSON('["core", "ibc-go-v8", "ibc-go-v10"]'), matrix.module.name)
+        env:
+          GOWORK: off
+        run: |
+          go -C ../../scripts/go-map-determinism test ./...
+          go -C ../../scripts/go-map-determinism build -o "${RUNNER_TEMP}/light-client-maprange" .
+          go vet -vettool="${RUNNER_TEMP}/light-client-maprange" ./...
+
       # gouroboros decoders panicked on malformed relayer block bytes before
       # v0.205.4 (#687). Fuzzing catches a regression after an upgrade.
       - name: Fuzz Cardano block decoding
@@ -1658,7 +1667,8 @@ jobs:
           - runner: ubuntu-latest
             blst: default
             cflags: ""
-          - runner: ubuntu-latest
+          # The static C runtime must also support the emulated Nehalem CPU.
+          - runner: ubuntu-24.04
             blst: portable
             cflags: "-O2 -D__BLST_PORTABLE__"
           - runner: ubuntu-24.04-arm
@@ -1690,6 +1700,18 @@ jobs:
         run: |
           if [ -n "$BLST_CGO_CFLAGS" ]; then export CGO_CFLAGS="$BLST_CGO_CFLAGS"; fi
           go test -count=1 ./mithril/...
+
+      - name: Install CPU emulator
+        if: matrix.blst == 'portable'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+
+      - name: Test portability gate controls
+        if: matrix.blst == 'portable'
+        run: python3 ../../scripts/ci/test_blst_portability.py
+
+      - name: Verify BLST without ADX and with ADX
+        if: matrix.blst == 'portable'
+        run: bash ../../scripts/ci/check-blst-portability.sh
 
   light-client-parity:
     name: Light Client Parity
