@@ -1,10 +1,10 @@
 package state
 
 import (
-	"slices"
 	"strings"
 
 	errorsmod "cosmossdk.io/errors"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 const completedProductionEpochs = 5
@@ -62,7 +62,8 @@ func poolProductionsEqual(a, b *PoolProductionHistory) bool {
 	if err != nil || len(left) != len(right) {
 		return false
 	}
-	for pool, record := range left {
+	for _, pool := range deterministic.SortedKeys(left) {
+		record := left[pool]
 		other := right[pool]
 		if other == nil || *record != *other {
 			return false
@@ -72,11 +73,7 @@ func poolProductionsEqual(a, b *PoolProductionHistory) bool {
 }
 
 func productionHistoryFromMap(epoch uint64, records map[string]*PoolProductionRecord) *PoolProductionHistory {
-	pools := make([]string, 0, len(records))
-	for pool := range records {
-		pools = append(pools, pool)
-	}
-	slices.Sort(pools)
+	pools := deterministic.SortedKeys(records)
 	history := &PoolProductionHistory{Epoch: epoch}
 	for _, pool := range pools {
 		record := *records[pool]
@@ -93,7 +90,8 @@ func advanceProductionEpoch(records map[string]*PoolProductionRecord, from, to u
 	if distance == 0 {
 		return nil
 	}
-	for pool, record := range records {
+	for _, pool := range deterministic.SortedKeys(records) {
+		record := records[pool]
 		// Avoid shifts at or above the integer width. A current observation
 		// survives exactly five rollovers, then expires at the sixth.
 		bitmap := uint32(0)
