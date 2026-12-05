@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"sort"
 
+	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
@@ -207,7 +208,7 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	}
 	if envelope != nil {
 		if err := envelope.VerifyBodyCommitment(); err != nil {
-			return err
+			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
 		}
 		decoded, err = decodeLedgerBlock(block.BlockCbor)
 		if err != nil {

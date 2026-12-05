@@ -70,6 +70,7 @@ func TestObservationAuthenticatesBeforeTypedBodyDecode(t *testing.T) {
 				require.ErrorContains(t, err, "header failed native Cardano verification")
 				require.Equal(t, before, snapshotDecodeOrderStore(f.shared))
 			case "changed body":
+				require.ErrorIs(t, err, ErrInvalidAcceptedBlock)
 				require.ErrorContains(t, err, "body does not match the authenticated header commitment")
 				require.Equal(t, before, snapshotDecodeOrderStore(f.shared))
 			default:
