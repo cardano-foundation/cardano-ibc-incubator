@@ -30,7 +30,7 @@ func TestSnapshotMapChunkingAndSelectiveUpdates(t *testing.T) {
 	store := TraceStore(gaskv.NewStore(raw, meter, storetypes.KVGasConfig()), meter.GasConsumed, func(record StoreIO) { io = append(io, record) })
 	scope := sha256.Sum256([]byte("client configuration"))
 	tree := NewSnapshotMap(store, scope, 1)
-	changes := snapshotTestChanges(4000)
+	changes := snapshotTestChanges(4608)
 	root, err := tree.PutBatch(SnapshotRoot{}, changes)
 	require.NoError(t, err)
 	require.NoError(t, tree.Pin([]byte("historical checkpoint"), root))
@@ -56,7 +56,7 @@ func TestSnapshotMapChunkingAndSelectiveUpdates(t *testing.T) {
 	for _, record := range io {
 		written += record.WriteBytes
 	}
-	require.Less(t, written, uint64(64*1024), "one producer change must not rewrite a 4000-pool map")
+	require.Less(t, written, uint64(64*1024), "one producer change must not rewrite a 4608-pool map")
 	value, found, err := fresh.Lookup(root, changes[index].Key)
 	require.NoError(t, err)
 	require.True(t, found)

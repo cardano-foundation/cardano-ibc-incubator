@@ -177,8 +177,8 @@ func TestRuntimeBootstrapCompletesWithItsCertificate(t *testing.T) {
 
 // The bootstrap certificate's root is computed from the imported table at a
 // bounded cost, even with the largest table.
-func TestBootstrapCertificationOf4000PoolsFitsOneOperation(t *testing.T) {
-	client, consensus := compactTrustedFixture(t, 4000)
+func TestBootstrapCertificationOf4608PoolsFitsOneOperation(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 4608)
 	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
 	require.NoError(t, err)
 	meter := storetypes.NewInfiniteGasMeter()
@@ -198,7 +198,7 @@ func TestBootstrapCertificationOf4000PoolsFitsOneOperation(t *testing.T) {
 	require.False(t, fresh.BootstrapPending)
 	require.Greater(t, used, crypto.CertificateBaseGas)
 	require.Less(t, used, MaxOperationGas)
-	t.Logf("bootstrap completion with 4000 pools used %d gas", used)
+	t.Logf("bootstrap completion with 4608 pools used %d gas", used)
 }
 
 func mustAnchor(t *testing.T, client *ClientState) mithril.Anchor {

@@ -130,6 +130,7 @@ func testSignedStagedUpload(t *testing.T, initial *ClientState, consensus *Conse
 		require.Len(t, response.TxResults, 1)
 		if wantError == "" {
 			require.Zero(t, response.TxResults[0].Code, response.TxResults[0].Log)
+			require.LessOrEqual(t, len(wire), state.MaxOperationSignedBytes)
 		} else {
 			require.NotZero(t, response.TxResults[0].Code)
 			require.Contains(t, response.TxResults[0].Log, wantError)

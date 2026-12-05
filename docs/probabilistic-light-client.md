@@ -364,9 +364,9 @@ against the anchor, computes Mithril's Merkle root over the imported stake
 table and requires the two roots to be equal. It then records the root for
 epoch `C`, moves the anchor to epoch `C`, and makes the table usable after the
 next committed host block. Until the bootstrap completes the client accepts no
-`MithrilStakeCertificates`. With the largest supported table, 4,000 pools, the
-final step uses about 5.9 million gas, within the 36 million gas bound of an
-operation. A genesis builder using `InitializeFromTrustedCheckpoint` must supply
+`MithrilStakeCertificates`. With the largest supported table, 4,608 pools, the
+core bootstrap test measured about 5.4 million gas for the final step. The
+operation has a 36 million gas budget. A genesis builder using `InitializeFromTrustedCheckpoint` must supply
 the same certificate.
 
 The bootstrap tool therefore requires an aggregator, for example

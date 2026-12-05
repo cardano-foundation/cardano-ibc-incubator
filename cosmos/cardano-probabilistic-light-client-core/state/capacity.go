@@ -7,7 +7,7 @@ import core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-
 const (
 	MaxHeaderBlocks            = 128
 	MaxBridgeBlocks            = 96
-	MaxStakeEntries            = 4000
+	MaxStakeEntries            = 4608
 	MaxBlockCBORBytes          = core.MaxBlockCBORBytes
 	MaxHeaderCBORBytes         = core.MaxHeaderCBORBytes
 	NativeBlockVerificationGas = uint64(200_000)
