@@ -530,6 +530,9 @@ func TestAuthenticatedHostStateFixtureRejectsPhase2InvalidTarget(t *testing.T) {
 	if want := bytes.Repeat([]byte{0x99}, 32); !bytes.Equal(collateralRoot, want) {
 		t.Fatalf("collateral-return root: got %x want %x", collateralRoot, want)
 	}
+	if _, err := ExtractHostStateTxBodyCborFromBlock(block, transactions[0].Hash().String()); err == nil || !strings.Contains(err.Error(), "phase-2 invalid") {
+		t.Fatalf("decoded block accepted invalid HostState transaction: %v", err)
+	}
 	if _, err := ExtractHostStateTxBodyCborFromAnchorBlock(blockCbor, transactions[0].Hash().String()); err == nil || !strings.Contains(err.Error(), "phase-2 invalid") {
 		t.Fatalf("expected invalid transaction body rejection, got %v", err)
 	}

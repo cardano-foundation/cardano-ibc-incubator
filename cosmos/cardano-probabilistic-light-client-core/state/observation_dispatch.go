@@ -52,8 +52,8 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 	}
 	// Prepay the existing native-verification allowance before transcript CBOR
 	// extraction. Rejected inputs and exact retries also consume parsing work.
-	if ctx.ConsumeGas != nil && header.ObservationChunk.Operation == ObservationAppendBlocks {
-		ctx.ConsumeGas(uint64(len(header.ObservationChunk.Blocks))*NativeBlockVerificationGas, "Cardano block parsing and native header verification")
+	if header.ObservationChunk.Operation == ObservationAppendBlocks {
+		prepayBlockWitnesses(ctx, header.ObservationChunk.Blocks)
 	}
 	digest, err := operationDigest(header)
 	if err != nil {

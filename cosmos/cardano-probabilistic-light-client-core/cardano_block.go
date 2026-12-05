@@ -147,6 +147,9 @@ func attachLegacyDatums(transactions []ledger.Transaction, datums [][]*common.Da
 
 func DecodeLedgerBlock(blockCbor []byte) (block ledger.Block, err error) {
 	defer recoverDecodePanic(&block, &err)
+	if err := validateBlockDecodeShape(blockCbor); err != nil {
+		return nil, err
+	}
 	decodedBlock, err := decodePrimaryBlock(blockCbor)
 	if err == nil {
 		bodyFields, rawErr := extractRawBlockBodyFields(blockCbor)
@@ -208,6 +211,9 @@ func decodePrimaryBlock(blockCbor []byte) (ledger.Block, error) {
 // the header itself, and both eras share this header layout.
 func DecodeLedgerHeader(headerCbor []byte) (decoded *ledger.BabbageBlockHeader, err error) {
 	defer recoverDecodePanic(&decoded, &err)
+	if len(headerCbor) > MaxHeaderCBORBytes {
+		return nil, fmt.Errorf("header witness exceeds %d bytes", MaxHeaderCBORBytes)
+	}
 	var header ledger.BabbageBlockHeader
 	decodedBytes, err := cbor.Decode(headerCbor, &header)
 	if err != nil {
@@ -1119,6 +1125,24 @@ func findValidHostStateTransaction(
 	decodedBlock, err := DecodeLedgerBlock(anchorBlockCbor)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to decode anchor block: %w", err)
+	}
+
+	return findValidHostStateTransactionInBlock(decodedBlock, hostStateTxHash)
+}
+
+// ExtractHostStateTxBodyCborFromBlock avoids decoding the authenticated body again.
+func ExtractHostStateTxBodyCborFromBlock(block ledger.Block, hash string) (body []byte, err error) {
+	defer recoverDecodePanic(&body, &err)
+	tx, _, err := findValidHostStateTransactionInBlock(block, hash)
+	if err != nil {
+		return nil, err
+	}
+	return ExtractTransactionBodyCbor(tx)
+}
+
+func findValidHostStateTransactionInBlock(decodedBlock ledger.Block, hostStateTxHash string) (ledger.Transaction, int, error) {
+	if decodedBlock == nil || hostStateTxHash == "" {
+		return nil, 0, fmt.Errorf("missing HostState block or transaction hash")
 	}
 
 	for txIndex, tx := range decodedBlock.Transactions() {
