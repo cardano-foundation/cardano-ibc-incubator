@@ -15,6 +15,9 @@ import (
 	dbm "github.com/cosmos/cosmos-db"
 )
 
+// This bounds the serialized checkpoint Gateway sends over stdin.
+const maxPreparationInputBytes = 64 << 20
+
 type preparation struct {
 	Client            []byte   `json:"client_state"`
 	Consensus         []byte   `json:"consensus_state"`
@@ -22,9 +25,22 @@ type preparation struct {
 	Imports           [][]byte `json:"imports,omitempty"`
 }
 
+func readPreparation(input io.Reader, request *preparation) error {
+	limited := &io.LimitedReader{R: input, N: maxPreparationInputBytes + 1}
+	err := json.NewDecoder(limited).Decode(request)
+	if err == nil {
+		// Count bytes after the JSON value, including trailing whitespace.
+		_, err = io.Copy(io.Discard, limited)
+	}
+	if limited.N == 0 {
+		return fmt.Errorf("checkpoint preparation input exceeds %d bytes", maxPreparationInputBytes)
+	}
+	return err
+}
+
 func prepare(input io.Reader, output io.Writer) error {
 	var request preparation
-	if err := json.NewDecoder(io.LimitReader(input, 32<<20)).Decode(&request); err != nil {
+	if err := readPreparation(input, &request); err != nil {
 		return err
 	}
 	var client lc.ClientState
