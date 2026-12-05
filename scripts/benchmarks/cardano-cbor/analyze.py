@@ -9,7 +9,7 @@ root = Path(sys.argv[1])
 fixtures = {r['name']: r for r in json.loads((root/'fixtures.json').read_text())}
 samples = {}
 for line in (root/'decoder.txt').read_text().splitlines():
-    match = re.match(r'BenchmarkCardanoCBOR/(.+)/(full|primary|fallback|raw_fields|header)-\d+\s+(\d+)\s+(.+)', line)
+    match = re.match(r'BenchmarkCardanoCBOR/(.+)/(full|primary|fallback|raw_fields|header)(?:-\d+)?\s+(\d+)\s+(.+)', line)
     if not match:
         continue
     name, path, iterations, metrics = match.groups()
