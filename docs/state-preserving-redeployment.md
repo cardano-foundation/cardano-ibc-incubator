@@ -28,6 +28,9 @@ Containment takes effect on canonical inclusion and is enforced against direct t
 
 Every deployment uses the governed upgradeable model. Supply `MIGRATION_GOVERNANCE_FILE` with explicit signer hashes, quorum, delay and a disjoint emergency signer set. There is no deployment mode switch. The deployer and Gateway reject `IBC_DEPLOYMENT_MODE`. Gateway and SDK manifests require the current `cardano-ibc-compatible-v6` profile. Older deployments need redeployment. Readiness checks still authenticate the canonical registry and implementation addresses.
 
+Initial deployments save their plan and signed transactions in `cardano/offchain/deployments/recovery/journal.json` before broadcasting. Keep that directory and rerun the same deployment command after an interruption. Recovery requires the same wallet, network, governance, protocol parameters and deployment code, checks recorded confirmations against chain history, and resends saved transaction bytes when needed. It does not rebuild an expired or conflicting transaction. Set `DEPLOYMENT_JOURNAL_DIR` to a new directory only when deliberately creating a separate bridge, including a forced Caribic redeployment. Never delete an interrupted deployment's journal to retry it. `DEPLOYMENT_PLAN_OUTPUT` remains an optional inventory export and is not the recovery journal.
+
+
 ## Governed shutdown
 
 Entering shutdown requires the current deployer and the governance quorum. The registry must be `Ready` with no pending proposal or active migration. Shutdown immediately stops new work. Reclamation waits until a grace period of at least 24 hours and at least the configured governance delay has passed. Existing packet obligations and voucher returns still need to drain before their dependencies can be reclaimed. Shutdown cannot be cancelled.

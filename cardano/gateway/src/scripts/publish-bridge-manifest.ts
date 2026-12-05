@@ -4,7 +4,7 @@ import * as dotenv from 'dotenv';
 dotenv.config();
 import { HistoryConfigurationError, verifyHistoryCoverage } from '../config/history-coverage';
 import * as fs from 'fs';
-import * as path from 'path';
+import { atomicWriteFileSync } from '../shared/helpers/atomic-file';
 import { normalizeBridgeManifestConfig } from '../config/bridge-manifest';
 
 function usage(): never {
@@ -41,8 +41,7 @@ async function publishManifest() {
       await new Promise((resolve) => setTimeout(resolve, Math.min(10000, deadline - Date.now())));
     }
   }
-  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  fs.writeFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  atomicWriteFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   console.log(`Wrote bridge manifest to ${outputPath}`);
 }
