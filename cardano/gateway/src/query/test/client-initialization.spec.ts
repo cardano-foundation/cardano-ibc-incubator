@@ -248,9 +248,11 @@ it('resumes a 4608-row initialization and exposes each bounded import through co
       initialization_sequence: sequence,
     });
     const response = await restarted.queryNewClient(request);
-    expect(response.client_state).toEqual(initial.client_state);
+    expect(response.client_state!.type_url).toBe(initial.client_state!.type_url);
+    expect(Buffer.from(response.client_state!.value).equals(initial.client_state!.value)).toBe(true);
     const retry = await restarted.queryNewClient(request);
-    expect(retry.initialization_message).toEqual(response.initialization_message);
+    expect(retry.initialization_message!.type_url).toBe(response.initialization_message!.type_url);
+    expect(Buffer.from(retry.initialization_message!.value).equals(response.initialization_message!.value)).toBe(true);
     const chunk = ProbabilisticHeader.decode(response.initialization_message!.value).observation_chunk!;
     expect(chunk.sequence).toBe(sequence);
     expect(response.initialization_message!.value.length).toBeLessThan(900000);
