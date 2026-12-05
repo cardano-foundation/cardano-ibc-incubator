@@ -1,6 +1,7 @@
 package probabilisticcore
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
@@ -49,7 +50,7 @@ func validateBlockDecodeShape(raw []byte) error {
 	if len(fields.Header) > MaxHeaderCBORBytes {
 		return fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
 	}
-	var transactions, witnesses []cbor.RawMessage
+	var transactions []cbor.RawMessage
 	if _, err := cbor.Decode(fields.Transactions, &transactions); err != nil {
 		return err
 	}
@@ -58,11 +59,49 @@ func validateBlockDecodeShape(raw []byte) error {
 			return fmt.Errorf("transaction body is shorter than its required fields")
 		}
 	}
-	if _, err := cbor.Decode(fields.Witnesses, &witnesses); err != nil {
-		return err
+	return validateWitnessSetCount(fields.Witnesses, len(transactions))
+}
+
+// The raw era decoders also accept a sparse map keyed by transaction index.
+// The enclosing block has already been checked for well-formed CBOR.
+func validateWitnessSetCount(raw []byte, txCount int) error {
+	count, headerSize, indefinite := cbor.MapInfo(raw)
+	if count < 0 {
+		var witnesses []cbor.RawMessage
+		if _, err := cbor.Decode(raw, &witnesses); err != nil {
+			return err
+		}
+		if len(witnesses) > txCount {
+			return fmt.Errorf("witness sets outnumber transaction bodies")
+		}
+		return nil
 	}
-	if len(witnesses) > len(transactions) {
+	if count > txCount {
 		return fmt.Errorf("witness sets outnumber transaction bodies")
+	}
+
+	pairs := raw[headerSize:]
+	if indefinite {
+		pairs = pairs[:len(pairs)-1] // Exclude the terminating break.
+	}
+	decoder := blockCBORLimits.NewDecoder(bytes.NewReader(pairs))
+	for i := 0; decoder.NumBytesRead() < len(pairs); i++ {
+		if i >= txCount {
+			return fmt.Errorf("witness sets outnumber transaction bodies")
+		}
+		if pairs[decoder.NumBytesRead()]&cbor.CborTypeMask != 0 {
+			return fmt.Errorf("witness map index must be an unsigned integer")
+		}
+		var index uint64
+		if err := decoder.Decode(&index); err != nil {
+			return err
+		}
+		if index >= uint64(txCount) {
+			return fmt.Errorf("witness map index %d out of range for tx count %d", index, txCount)
+		}
+		if err := decoder.Skip(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
