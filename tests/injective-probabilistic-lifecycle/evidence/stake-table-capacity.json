@@ -73,5 +73,52 @@
     "registered_pools": 10000,
     "preparer_input_bytes": 13507665,
     "imports": 3239
+  },
+  "host_only_survey": {
+    "scope": "Local tests with a higher experimental stake cap. These paths do not create a client through Gateway.",
+    "signed_epoch_transition": {
+      "active_rows": 16384,
+      "headers": 128,
+      "full_bodies": 97,
+      "v8_peak_gas": 15346625,
+      "v10_peak_gas": 15356694
+    },
+    "distinct_root_recovery": [
+      {
+        "active_rows": 32768,
+        "completed": true,
+        "activation_gas": 22587958
+      },
+      {
+        "active_rows": 40960,
+        "completed": false,
+        "reason": "exceeded the 26 million verification work gas allowance"
+      }
+    ]
+  },
+  "two_epoch_native_comparison": {
+    "active_rows": 12416,
+    "registered_pools": 24832,
+    "preparer_input_bytes": 33540753,
+    "imports": 3819,
+    "committed_transactions": 3820,
+    "application_restarted_after_import": 16,
+    "peak_execution_gas": 24055129,
+    "peak_requested_gas": 43290197,
+    "checkpoint_matches_gateway": true
+  },
+  "native_injective_at_selected_rows": {
+    "injective_commit": "6632cef271f7482f39f9c5d4b085adc1370e8b7e",
+    "active_rows": 4608,
+    "registered_pools": 27648,
+    "imports": 3471,
+    "committed_transactions": 3472,
+    "restart_after_import": 16,
+    "status_after_completion": "Active",
+    "checkpoint_matches_gateway": true,
+    "all_check_recheck_execution_passed": true,
+    "peak_signed_bytes": 10293,
+    "peak_execution_gas": 23131885,
+    "peak_requested_gas": 41628357
   }
 }
