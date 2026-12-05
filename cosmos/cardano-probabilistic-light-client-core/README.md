@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only snapshot storage version `2` is supported. Inline records and single-transaction observations are rejected. The [storage and verification design](../../docs/probabilistic-bounded-verification.md) describes the bounded operations and six-hour response window.
+Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
 This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
 
@@ -57,3 +57,5 @@ format. The v8 and v10 adapters supply their protobuf fields and use the
 same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
+
+On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
