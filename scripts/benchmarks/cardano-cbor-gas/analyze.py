@@ -22,7 +22,7 @@ def benchmarks(path):
 warm = benchmarks(out / 'decoder.txt')
 fresh = [json.loads(line) for line in (out / 'first-use.jsonl').read_text().splitlines()]
 reference = max(r['gas/op'] / r['ns/op'] for r in benchmarks(out / 'sdk-reference.txt'))
-full = [{'case': r['name'], 'nanoseconds': r['ns/op'], 'bytes': r['input-B'], 'allocated_bytes': r['B/op'], 'run': 'warm'} for r in warm if '/full-' in r['name']]
+full = [{'case': r['name'], 'nanoseconds': r['ns/op'], 'bytes': r['input-B'], 'allocated_bytes': r['B/op'], 'run': 'warm'} for r in warm if re.search(r'/full(?:-[0-9]+)?$', r['name'])]
 full += [dict(r, run='fresh') for r in fresh if r['path'] == 'full']
 for row in full:
     row['gas'] = rates['CBORDecodeBaseGas'] + rates['CBORDecodeByteGas'] * row['bytes']
