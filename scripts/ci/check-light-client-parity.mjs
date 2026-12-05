@@ -46,6 +46,8 @@ const sharedSourceFiles = [
   "misbehavour.go",
   "mithril_bootstrap_test.go",
   "mithril_stake.go",
+  "mithril_message.go",
+  "mithril_message_test.go",
   "mithril_stake_test.go",
   "packet_state.go",
   "packet_state_test.go",
@@ -275,6 +277,7 @@ function assertFileInventory() {
     ...sharedSourceFiles,
     // Persistent live acceptance currently targets only the local v8 profile.
     "acceptance_host_test.go",
+    "mithril_gas_app_test.go",
     "acceptance_source_test.go",
     // The heartbeat-free route regression uses v8 transfer and channel keepers.
     "heartbeat_free_route_test.go",
@@ -528,6 +531,7 @@ const adapterLineBudgets = {
   "codec.go": 20,
   "consensus_state.go": 30,
   "core_bridge.go": 130,
+  "mithril_message.go": 85,
   "epoch_challenge.go": 30,
   "packet_state.go": 115,
   "errors.go": 30,
@@ -547,7 +551,7 @@ const adapterLineBudgets = {
   "misbehavour.go": 50,
   "mithril_stake.go": 20,
   "module.go": 125,
-  "state_machine.go": 75,
+  "state_machine.go": 85,
   "store.go": 100,
   "upgrade.go": 30
 };

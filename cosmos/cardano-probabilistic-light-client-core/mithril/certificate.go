@@ -84,12 +84,16 @@ type certificateJSON struct {
 // at the anchor's epoch. It returns the anchor for the epoch after the last
 // certificate and every stake distribution they certify.
 func VerifyCertificates(anchor Anchor, certificates []string) (Anchor, []StakeDistribution, error) {
+	return VerifyCertificatesWithMeter(anchor, certificates, nil)
+}
+
+func VerifyCertificatesWithMeter(anchor Anchor, certificates []string, meter *crypto.Meter) (Anchor, []StakeDistribution, error) {
 	if len(certificates) == 0 {
 		return Anchor{}, nil, fmt.Errorf("%w: no certificates", ErrInvalidCertificate)
 	}
 	var distributions []StakeDistribution
 	for index, certificate := range certificates {
-		next, distribution, err := VerifyCertificate(anchor, []byte(certificate))
+		next, distribution, err := VerifyCertificateWithMeter(anchor, []byte(certificate), meter)
 		if err != nil {
 			return Anchor{}, nil, fmt.Errorf("certificate %d: %w", index, err)
 		}
@@ -105,13 +109,25 @@ func VerifyCertificates(anchor Anchor, certificates []string) (Anchor, []StakeDi
 // its epoch. It returns the next epoch's anchor and the stake distribution the
 // certificate certifies, if any.
 func VerifyCertificate(anchor Anchor, raw []byte) (next Anchor, distribution *StakeDistribution, err error) {
+	return VerifyCertificateWithMeter(anchor, raw, nil)
+}
+
+func VerifyCertificateWithMeter(anchor Anchor, raw []byte, meter *crypto.Meter) (next Anchor, distribution *StakeDistribution, err error) {
 	// The STM decoder and verifier index relayer-supplied structures.
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			if host, ok := recovered.(crypto.HostGasPanic); ok {
+				panic(host.Cause)
+			}
+			if recovered == crypto.ErrVerificationBudget {
+				next, distribution, err = Anchor{}, nil, crypto.ErrVerificationBudget
+				return
+			}
 			next, distribution = Anchor{}, nil
 			err = fmt.Errorf("%w: verifier panicked: %v", ErrInvalidCertificate, recovered)
 		}
 	}()
+	meter.Charge(crypto.CertificateBaseGas + uint64(len(raw))*crypto.CertificateByteGas)
 	var certificate certificateJSON
 	if err := json.Unmarshal(raw, &certificate); err != nil {
 		return Anchor{}, nil, fmt.Errorf("%w: %v", ErrInvalidCertificate, err)
@@ -151,11 +167,11 @@ func VerifyCertificate(anchor Anchor, raw []byte) (next Anchor, distribution *St
 	if err != nil {
 		return Anchor{}, nil, err
 	}
-	signature, err := decodeMultiSignature(certificate.MultiSignature)
+	signature, err := decodeMultiSignatureWithMeter(certificate.MultiSignature, meter)
 	if err != nil {
 		return Anchor{}, nil, err
 	}
-	if err := signature.Verify([]byte(certificate.SignedMessage), avk, &crypto.StmParameters{K: params.K, M: params.M, PhiF: params.PhiF}); err != nil {
+	if err := signature.VerifyWithMeter([]byte(certificate.SignedMessage), avk, &crypto.StmParameters{K: params.K, M: params.M, PhiF: params.PhiF}, meter); err != nil {
 		return Anchor{}, nil, fmt.Errorf("%w: multi-signature: %v", ErrInvalidCertificate, err)
 	}
 
@@ -315,12 +331,16 @@ func decodeAggregateVerificationKey(encoded string) (*crypto.StmAggrVerification
 }
 
 func decodeMultiSignature(encoded string) (*crypto.StmAggrSig, error) {
+	return decodeMultiSignatureWithMeter(encoded, nil)
+}
+
+func decodeMultiSignatureWithMeter(encoded string, meter *crypto.Meter) (*crypto.StmAggrSig, error) {
 	raw, err := hex.DecodeString(encoded)
 	if err != nil || len(raw) == 0 {
 		return nil, fmt.Errorf("%w: multi-signature encoding", ErrInvalidCertificate)
 	}
 	signature := &crypto.StmAggrSig{}
-	if err := json.Unmarshal(raw, signature); err != nil {
+	if err := signature.UnmarshalJSONWithMeter(raw, meter); err != nil {
 		return nil, fmt.Errorf("%w: multi-signature: %v", ErrInvalidCertificate, err)
 	}
 	if signature.BatchProof == nil || len(signature.Signatures) == 0 {

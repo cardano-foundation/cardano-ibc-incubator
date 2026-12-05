@@ -8,17 +8,20 @@ import (
 	"time"
 
 	storetypes "cosmossdk.io/store/types"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
 )
 
 // Context contains only the host values used by the state machine. SelfHeight
 // retains the host chain revision for processed metadata.
 type Context struct {
-	Time        time.Time
-	Height      int64
-	SelfHeight  HostHeight
-	EmitEvent   func(string, ...EventAttribute)
-	ConsumeGas  func(uint64, string)
-	GasConsumed func() uint64
+	// MithrilVerification is an optional message-local cache supplied by the adapter.
+	MithrilVerification *mithril.VerificationCache
+	Time                time.Time
+	Height              int64
+	SelfHeight          HostHeight
+	EmitEvent           func(string, ...EventAttribute)
+	ConsumeGas          func(uint64, string)
+	GasConsumed         func() uint64
 	// The host resolves destination snapshot storage lazily for versioned clients.
 	Snapshots func() (storetypes.KVStore, error)
 }

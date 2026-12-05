@@ -9,13 +9,13 @@ import (
 	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 )
 
 // Every stake table must match a Mithril-certified distribution before use.
 const (
-	MaxMithrilCertificates            = 8
-	MaxMithrilCertificateBytes        = 512 * 1024
-	MithrilCertificateVerificationGas = uint64(2_000_000)
+	MaxMithrilCertificates     = 8
+	MaxMithrilCertificateBytes = 512 * 1024
 )
 
 var (
@@ -104,23 +104,29 @@ func (cs *ClientState) verifyMithrilStakeCertificates(ctx Context, msg *MithrilS
 	if cs.BootstrapPending {
 		return errorsmod.Wrap(ErrInvalidHeader, "trusted bootstrap import has not completed")
 	}
-	if ctx.ConsumeGas != nil {
-		// Covers the verification here and its repetition in UpdateState.
-		ctx.ConsumeGas(uint64(len(msg.Certificates))*MithrilCertificateVerificationGas, "Mithril certificate verification")
-	}
-	_, _, err := cs.extendMithrilAnchor(msg)
+	_, _, err := cs.extendMithrilAnchor(ctx, msg)
 	return err
 }
 
 // extendMithrilAnchor verifies certificates that extend the client's anchor.
 // Each must certify a stake distribution, so the anchor cannot pass an epoch
 // without recording the stake that elects the next epoch's leaders.
-func (cs *ClientState) extendMithrilAnchor(msg *MithrilStakeCertificates) (mithril.Anchor, []mithril.StakeDistribution, error) {
+func (cs *ClientState) extendMithrilAnchor(ctx Context, msg *MithrilStakeCertificates) (mithril.Anchor, []mithril.StakeDistribution, error) {
 	anchor, ok := cs.mithrilAnchor()
 	if !ok {
 		return mithril.Anchor{}, nil, errorsmod.Wrap(ErrIBCInvalidClient, "client has no Mithril anchor")
 	}
-	next, distributions, err := mithril.VerifyCertificates(anchor, msg.Certificates)
+	if err := msg.ValidateBasic(); err != nil {
+		return mithril.Anchor{}, nil, err
+	}
+	var next mithril.Anchor
+	var distributions []mithril.StakeDistribution
+	var err error
+	if ctx.MithrilVerification != nil {
+		next, distributions, err = ctx.MithrilVerification.Verify(anchor, msg.Certificates)
+	} else {
+		next, distributions, err = mithril.VerifyCertificatesWithMeter(anchor, msg.Certificates, crypto.NewMeter(ctx.ConsumeGas))
+	}
 	if err != nil {
 		return mithril.Anchor{}, nil, errorsmod.Wrap(ErrInvalidHeader, err.Error())
 	}
@@ -132,7 +138,7 @@ func (cs *ClientState) extendMithrilAnchor(msg *MithrilStakeCertificates) (mithr
 
 func (cs *ClientState) applyMithrilStakeCertificates(ctx Context, cdc StateCodec, clientStore storetypes.KVStore, msg *MithrilStakeCertificates) []HeightValue {
 	// ReCheckTx omits VerifyClientMessage, so verification repeats here.
-	next, distributions, err := cs.extendMithrilAnchor(msg)
+	next, distributions, err := cs.extendMithrilAnchor(ctx, msg)
 	if err != nil {
 		panic(err)
 	}
@@ -207,8 +213,8 @@ func recoveredMithrilRoots(subject *ClientState, subjectStore storetypes.KVStore
 // distribution that differs from a table the client accepted under the
 // response window. That table is then proven wrong, so the certificates are
 // misbehaviour. The accepted root outlives the activated table's retention.
-func (cs ClientState) mithrilStakeConflict(clientStore storetypes.KVStore, msg *MithrilStakeCertificates) bool {
-	_, distributions, err := cs.extendMithrilAnchor(msg)
+func (cs ClientState) mithrilStakeConflict(ctx Context, clientStore storetypes.KVStore, msg *MithrilStakeCertificates) bool {
+	_, distributions, err := cs.extendMithrilAnchor(ctx, msg)
 	if err != nil {
 		return false
 	}

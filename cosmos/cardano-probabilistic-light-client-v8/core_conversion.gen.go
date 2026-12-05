@@ -243,15 +243,6 @@ func toCoreMisbehaviour(value *Misbehaviour) *state.Misbehaviour {
 	}
 }
 
-func toCoreMithrilStakeCertificates(value *MithrilStakeCertificates) *state.MithrilStakeCertificates {
-	if value == nil {
-		return nil
-	}
-	return &state.MithrilStakeCertificates{
-		Certificates: mapCoreSlice(value.Certificates, func(s string) string { return s }),
-	}
-}
-
 func toCoreProbabilisticBlock(value *ProbabilisticBlock) *state.ProbabilisticBlock {
 	if value == nil {
 		return nil
@@ -354,6 +345,15 @@ func toCoreMsgContinueClientResponse(value *MsgContinueClientResponse) *state.Ms
 		return nil
 	}
 	return &state.MsgContinueClientResponse{}
+}
+
+func toCoreMithrilStakeCertificates(value *MithrilStakeCertificates) *state.MithrilStakeCertificates {
+	if value == nil {
+		return nil
+	}
+	return &state.MithrilStakeCertificates{
+		Certificates: mapCoreSlice(value.Certificates, func(s string) string { return s }),
+	}
 }
 
 func fromCoreHeight(value *state.Height) *Height {
@@ -592,15 +592,6 @@ func fromCoreMisbehaviour(value *state.Misbehaviour) *Misbehaviour {
 	}
 }
 
-func fromCoreMithrilStakeCertificates(value *state.MithrilStakeCertificates) *MithrilStakeCertificates {
-	if value == nil {
-		return nil
-	}
-	return &MithrilStakeCertificates{
-		Certificates: mapCoreSlice(value.Certificates, func(s string) string { return s }),
-	}
-}
-
 func fromCoreProbabilisticBlock(value *state.ProbabilisticBlock) *ProbabilisticBlock {
 	if value == nil {
 		return nil
@@ -703,6 +694,15 @@ func fromCoreMsgContinueClientResponse(value *state.MsgContinueClientResponse) *
 		return nil
 	}
 	return &MsgContinueClientResponse{}
+}
+
+func fromCoreMithrilStakeCertificates(value *state.MithrilStakeCertificates) *MithrilStakeCertificates {
+	if value == nil {
+		return nil
+	}
+	return &MithrilStakeCertificates{
+		Certificates: mapCoreSlice(value.Certificates, func(s string) string { return s }),
+	}
 }
 
 func mapCoreSlice[A, B any](values []A, convert func(A) B) []B {

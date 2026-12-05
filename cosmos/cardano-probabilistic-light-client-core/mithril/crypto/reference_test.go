@@ -156,13 +156,16 @@ func TestLotteryIndexUpperBound(t *testing.T) {
 	index := party.Sig.Indexes[0] // A known winning index from the upstream fixture.
 	party.Sig.Indexes = []Index{index}
 	params := &StmParameters{K: 1, M: uint64(index) + 1, PhiF: reference.Params.PhiF}
-	require.NoError(t, party.Sig.CheckIndices(params, party.RegParty.Stake, msgp, avk.TotalStake))
+	meter := NewMeter(nil)
+	require.NoError(t, party.Sig.CheckIndicesWithMeter(params, party.RegParty.Stake, msgp, avk.TotalStake, meter))
 
 	params.M = uint64(index)
-	require.ErrorContains(t, party.Sig.CheckIndices(params, party.RegParty.Stake, msgp, avk.TotalStake), "index out of bound")
+	before := meter.Consumed()
+	require.ErrorContains(t, party.Sig.CheckIndicesWithMeter(params, party.RegParty.Stake, msgp, avk.TotalStake, meter), "index out of bound")
+	require.Equal(t, IndexVisitGas, meter.Consumed()-before)
 	// The preliminary bounds check must reject the index before it counts toward quorum.
 	params.K = 2
-	require.ErrorContains(t, new(CoreVerifier).PreliminaryVerify(avk.TotalStake, []StmSigRegParty{party}, params, msgp), "index out of bound")
+	require.ErrorContains(t, new(CoreVerifier).PreliminaryVerifyWithMeter(avk.TotalStake, []StmSigRegParty{party}, params, msgp, meter), "index out of bound")
 }
 
 func TestCommitmentMessageEncodingMatchesUpstream(t *testing.T) {
