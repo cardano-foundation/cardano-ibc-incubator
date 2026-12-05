@@ -13,6 +13,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/vrf"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 	fxcbor "github.com/fxamacker/cbor/v2"
 	"golang.org/x/crypto/blake2b"
 )
@@ -946,7 +947,8 @@ func decodeConwayWitnessSets(rawWitnessSets []byte, txCount int) ([]ledger.Conwa
 	for idx := range witnessSets {
 		witnessSets[idx].SetCbor([]byte{0xa0})
 	}
-	for txIndex, witnessMessage := range witnessMap {
+	for _, txIndex := range deterministic.SortedKeys(witnessMap) {
+		witnessMessage := witnessMap[txIndex]
 		if txIndex >= uint(txCount) {
 			return nil, fmt.Errorf("witness map index %d out of range for tx count %d", txIndex, txCount)
 		}
@@ -985,7 +987,8 @@ func decodeBabbageWitnessSetMap(rawWitnessSets []byte, txCount int) ([]ledger.Ba
 	for idx := range witnessSets {
 		witnessSets[idx].SetCbor([]byte{0xa0})
 	}
-	for txIndex, witnessMessage := range witnessMessages {
+	for _, txIndex := range deterministic.SortedKeys(witnessMessages) {
+		witnessMessage := witnessMessages[txIndex]
 		if txIndex >= uint(txCount) {
 			return nil, fmt.Errorf("witness map index %d out of range for tx count %d", txIndex, txCount)
 		}
@@ -1031,7 +1034,8 @@ func decodeLegacyTransactionMetadataSet(rawMetadataSet []byte) (map[uint]*cbor.L
 	var metadataMessages map[uint]fxcbor.RawMessage
 	if err := rawBlockDecMode.Unmarshal(rawMetadataSet, &metadataMessages); err == nil {
 		metadataSet := make(map[uint]*cbor.LazyValue, len(metadataMessages))
-		for txIndex, metadataMessage := range metadataMessages {
+		for _, txIndex := range deterministic.SortedKeys(metadataMessages) {
+			metadataMessage := metadataMessages[txIndex]
 			metadata, err := decodeMetadataValue(txIndex, metadataMessage)
 			if err != nil {
 				return nil, err

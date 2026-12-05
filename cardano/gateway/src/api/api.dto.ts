@@ -54,34 +54,8 @@ export class MsgtransferDto {
   memo: string;
   @ApiProperty()
   @IsNotEmpty()
+  @IsString()
   signer: string;
-}
-
-export class EstimateLocalOsmosisSwapDto {
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  from_chain_id: string;
-
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  token_in_denom: string;
-
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  token_in_amount: string;
-
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  to_chain_id: string;
-
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  token_out_denom: string;
 }
 
 export class PlanTransferRouteDto {

@@ -7,12 +7,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"sort"
 
 	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 const snapshotQualified byte = 10
@@ -328,14 +328,14 @@ func applyObservationCertificates(store storetypes.KVStore, session *observation
 		records[string(key)] = record
 	}
 	var changes []SnapshotChange
-	for key, record := range records {
+	for _, key := range deterministic.SortedKeys(records) {
+		record := records[key]
 		raw, err := encodeRegistration(record)
 		if err != nil {
 			return err
 		}
 		changes = append(changes, SnapshotChange{[]byte(key), raw})
 	}
-	sort.Slice(changes, func(i, j int) bool { return bytes.Compare(changes[i].Key, changes[j].Key) < 0 })
 	var err error
 	session.Working.Registry.Records, err = registryMap.PutBatch(session.Working.Registry.Records, changes)
 	if err != nil {

@@ -9,7 +9,6 @@ import { PacketService } from '../tx/packet.service';
 import { DenomTraceService } from '../query/services/denom-trace.service';
 import { CheqdIcqService } from './cheqd-icq.service';
 import { VesseloracleIcqService } from './vesseloracle-icq.service';
-import { LocalOsmosisSwapPlannerService } from './swap-planner.service';
 import { TransferPlannerService } from './transfer-planner.service';
 import { BridgeManifestService } from '../query/services/bridge-manifest.service';
 import { QueryService } from '../query/services/query.service';
@@ -48,7 +47,6 @@ describe('historical read-only HTTP boundary', () => {
         ...[
           ChannelService,
           DenomTraceService,
-          LocalOsmosisSwapPlannerService,
           TransferPlannerService,
           BridgeManifestService,
           QueryService,
@@ -112,4 +110,14 @@ describe('historical read-only HTTP boundary', () => {
       await app.close();
     }
   });
+  it('does not expose the retired Osmosis swap endpoints', async () => {
+    const { app } = await start(false);
+    try {
+      await request(app.getHttpServer()).get('/api/local-osmosis/swap/options').expect(404);
+      await request(app.getHttpServer()).post('/api/local-osmosis/swap/estimate').send({}).expect(404);
+    } finally {
+      await app.close();
+    }
+  });
+
 });

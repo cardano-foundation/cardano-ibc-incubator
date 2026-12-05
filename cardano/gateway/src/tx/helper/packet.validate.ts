@@ -1,3 +1,4 @@
+import { normalizeWalletLookup } from '@cardano-ibc/tx-builder-runtime';
 import { MsgPrunePacketHistory } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/tx';
 import {
   MsgAcknowledgement,
@@ -165,8 +166,16 @@ export function validateAndFormatSendPacketParams(data: MsgTransfer): SendPacket
     throw new GrpcInvalidArgumentException(
       `Invalid argument: "source_channel". Please use the prefix "${CHANNEL_ID_PREFIX}-"`,
     );
-  if (!data.signer) {
-    throw new GrpcInvalidArgumentException('Invalid constructed address: signer is not valid');
+  let signer: string;
+  try {
+    signer = normalizeWalletLookup(data.signer);
+    if (!/^[0-9a-f]{56}$/.test(signer) && getAddressDetails(signer).paymentCredential?.type !== 'Key') {
+      throw new Error('Signer must identify a payment key');
+    }
+  } catch {
+    throw new GrpcInvalidArgumentException(
+      'Invalid argument: "signer" must be a Cardano payment key hash or key address',
+    );
   }
   const tokenDenom = data.token?.denom?.trim();
   if (!tokenDenom) {
@@ -193,7 +202,7 @@ export function validateAndFormatSendPacketParams(data: MsgTransfer): SendPacket
     },
     sender: senderPaymentKeyHash(data.sender),
     receiver: data.receiver,
-    signer: data.signer,
+    signer,
     timeoutHeight: {
       revisionHeight: BigInt(data.timeout_height?.revision_height || 0),
       revisionNumber: BigInt(data.timeout_height?.revision_number || 0),

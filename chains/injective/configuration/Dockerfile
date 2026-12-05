@@ -4,6 +4,8 @@ ARG GO_VERSION="1.23"
 ARG RUNNER_IMAGE="ubuntu:24.04"
 
 FROM golang:${GO_VERSION}-bookworm AS builder
+# Distributed Go binaries must also start on amd64 CPUs without ADX.
+ENV CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOAMD64=v1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \

@@ -11,7 +11,6 @@ import { PacketService } from '~@/tx/packet.service';
 import { MsgTransfer } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
 import { DenomTraceService } from '~@/query/services/denom-trace.service';
 import { CheqdIcqService } from './cheqd-icq.service';
-import { LocalOsmosisSwapPlannerService } from './swap-planner.service';
 import { TransferPlannerService } from './transfer-planner.service';
 import { BridgeManifestService } from '~@/query/services/bridge-manifest.service';
 import { QueryService } from '~@/query/services/query.service';
@@ -30,10 +29,6 @@ describe('ApiController (modern)', () => {
   let denomTraceServiceMock: {
     findByHash: jest.Mock;
     findAll: jest.Mock;
-  };
-  let swapPlannerServiceMock: {
-    getSwapOptions: jest.Mock;
-    estimateSwap: jest.Mock;
   };
   let cheqdIcqServiceMock: {
     buildDidDocQuery: jest.Mock;
@@ -67,10 +62,6 @@ describe('ApiController (modern)', () => {
       findByHash: jest.fn(),
       findAll: jest.fn(),
     };
-    swapPlannerServiceMock = {
-      getSwapOptions: jest.fn(),
-      estimateSwap: jest.fn(),
-    };
     cheqdIcqServiceMock = {
       buildDidDocQuery: jest.fn(),
       decodeDidDocAcknowledgement: jest.fn(),
@@ -94,7 +85,6 @@ describe('ApiController (modern)', () => {
         { provide: PacketService, useValue: packetServiceMock },
         { provide: PacketLaneService, useValue: { admit: packetServiceMock.sendPacket } },
         { provide: DenomTraceService, useValue: denomTraceServiceMock },
-        { provide: LocalOsmosisSwapPlannerService, useValue: swapPlannerServiceMock },
         { provide: CheqdIcqService, useValue: cheqdIcqServiceMock },
         { provide: TransferPlannerService, useValue: transferPlannerServiceMock },
         { provide: BridgeManifestService, useValue: bridgeManifestServiceMock },
@@ -336,7 +326,7 @@ describe('ApiController (modern)', () => {
     transferPlannerServiceMock.planTransferRoute.mockResolvedValue({
       foundRoute: false,
       mode: null,
-      chains: ['localosmosis', 'cardano-devnet'],
+      chains: ['v8-classic-1', 'cardano-devnet'],
       routes: [],
       tokenTrace: null,
       failureCode: 'no-route-found',
@@ -344,21 +334,21 @@ describe('ApiController (modern)', () => {
 
     await expect(
       controller.planTransferRoute({
-        from_chain_id: 'localosmosis',
+        from_chain_id: 'v8-classic-1',
         to_chain_id: 'cardano-devnet',
         token_denom: 'ibc/ABC',
       }),
     ).resolves.toEqual({
       foundRoute: false,
       mode: null,
-      chains: ['localosmosis', 'cardano-devnet'],
+      chains: ['v8-classic-1', 'cardano-devnet'],
       routes: [],
       tokenTrace: null,
       failureCode: 'no-route-found',
     });
 
     expect(transferPlannerServiceMock.planTransferRoute).toHaveBeenCalledWith({
-      fromChainId: 'localosmosis',
+      fromChainId: 'v8-classic-1',
       toChainId: 'cardano-devnet',
       tokenDenom: 'ibc/ABC',
     });
@@ -586,25 +576,6 @@ describe('ApiController (modern)', () => {
     expect(channelServiceMock.queryChannels).not.toHaveBeenCalled();
   });
 
-  it('delegates local Osmosis swap options to LocalOsmosisSwapPlannerService', async () => {
-    swapPlannerServiceMock.getSwapOptions.mockResolvedValue({
-      from_chain_id: 'cardano-devnet',
-      from_chain_name: 'Cardano',
-      to_chain_id: 'localosmosis',
-      to_chain_name: 'Local Osmosis',
-      to_tokens: [{ token_id: 'uosmo', token_name: 'uosmo', token_logo: null }],
-    });
-
-    await expect(controller.getLocalOsmosisSwapOptions()).resolves.toEqual({
-      from_chain_id: 'cardano-devnet',
-      from_chain_name: 'Cardano',
-      to_chain_id: 'localosmosis',
-      to_chain_name: 'Local Osmosis',
-      to_tokens: [{ token_id: 'uosmo', token_name: 'uosmo', token_logo: null }],
-    });
-    expect(swapPlannerServiceMock.getSwapOptions).toHaveBeenCalled();
-  });
-
   it('delegates Cardano tx packet-event lookups to QueryService', async () => {
     queryServiceMock.queryPacketEventsByTxHash.mockResolvedValue({
       tx_hash: 'abc',
@@ -633,45 +604,6 @@ describe('ApiController (modern)', () => {
       destinationChannel: 'channel-2',
       sequence: '7',
       eventType: 'acknowledge_packet',
-    });
-  });
-
-  it('delegates local Osmosis swap estimates to LocalOsmosisSwapPlannerService', async () => {
-    swapPlannerServiceMock.estimateSwap.mockResolvedValue({
-      message: 'Direct Cardano-to-target IBC routes are not implemented yet.',
-      tokenOutAmount: '0',
-      tokenOutTransferBackAmount: '0',
-      tokenSwapAmount: '0',
-      outToken: null,
-      transferRoutes: [],
-      transferBackRoutes: [],
-      transferChains: [],
-    });
-
-    const response = await controller.estimateLocalOsmosisSwap({
-      from_chain_id: 'cardano-devnet',
-      token_in_denom: 'lovelace',
-      token_in_amount: '100',
-      to_chain_id: 'localosmosis',
-      token_out_denom: 'uosmo',
-    });
-
-    expect(swapPlannerServiceMock.estimateSwap).toHaveBeenCalledWith({
-      fromChainId: 'cardano-devnet',
-      tokenInDenom: 'lovelace',
-      tokenInAmount: '100',
-      toChainId: 'localosmosis',
-      tokenOutDenom: 'uosmo',
-    });
-    expect(response).toEqual({
-      message: 'Direct Cardano-to-target IBC routes are not implemented yet.',
-      tokenOutAmount: '0',
-      tokenOutTransferBackAmount: '0',
-      tokenSwapAmount: '0',
-      outToken: null,
-      transferRoutes: [],
-      transferBackRoutes: [],
-      transferChains: [],
     });
   });
 });

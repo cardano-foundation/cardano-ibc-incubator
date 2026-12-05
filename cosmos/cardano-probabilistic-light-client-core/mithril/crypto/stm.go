@@ -54,7 +54,7 @@ type StmAggrSig struct {
 // Verify that all indices of a signature are valid.
 func (sig *StmSig) CheckIndices(params *StmParameters, stake Stake, msg []byte, totalStake Stake) error {
 	for _, index := range sig.Indexes {
-		if uint64(index) > params.M {
+		if uint64(index) >= params.M {
 			return fmt.Errorf("index out of bound")
 		}
 		ev, err := sig.Sigma.Eval(msg, index)
@@ -68,13 +68,7 @@ func (sig *StmSig) CheckIndices(params *StmParameters, stake Stake, msg []byte, 
 	return nil
 }
 
-// ====================== StmAggrSig implementation ======================
-// Verify all checks from signatures, except for the signature verification itself.
-//
-// Indices and quorum are checked by `CoreVerifier::preliminary_verify` with `msgp`.
-// It collects leaves from signatures and checks the batch proof.
-// After batch proof is checked, it collects and returns the signatures and
-// verification keys to be used by aggregate verification.
+// PreliminaryVerify checks indices, quorum and Merkle membership before BLS verification.
 func (sa *StmAggrSig) PreliminaryVerify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) ([]*Signature, []*VerificationKey, error) {
 	msgp := avk.MTCommitment.ConcatWithMsg(msg)
 	if err := new(CoreVerifier).PreliminaryVerify(avk.TotalStake, sa.Signatures, parameters, msgp); err != nil {
@@ -95,9 +89,9 @@ func (sa *StmAggrSig) PreliminaryVerify(msg []byte, avk *StmAggrVerificationKey,
 
 // Verify aggregate signature, by checking that
 // * each signature contains only valid indices,
-// * the lottery is indeed won by each one of them,
 // * the merkle tree path is valid,
-// * the aggregate signature validates with respect to the aggregate verification key
+// * the aggregate signature validates with respect to the aggregate verification key,
+// * each authenticated signer wins its claimed indices.
 // (aggregation is computed using functions `MSP.BKey` and `MSP.BSig` as described in Section 2.4 of the paper).
 func (sa *StmAggrSig) Verify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) error {
 	msgp := avk.MTCommitment.ConcatWithMsg(msg)
@@ -109,6 +103,11 @@ func (sa *StmAggrSig) Verify(msg []byte, avk *StmAggrVerificationKey, parameters
 	if err := new(Signature).VerifyAggregate(msgp, vks, sigs); err != nil {
 		return err
 	}
+	for _, sigReg := range sa.Signatures {
+		if err := sigReg.Sig.CheckIndices(parameters, sigReg.RegParty.Stake, msgp, avk.TotalStake); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -117,12 +116,11 @@ func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigR
 	// Bounds and uniqueness are checked before any lottery evaluation, which
 	// is costly. Otherwise each copy of a repeated winning index would cost an
 	// evaluation, and a certificate could repeat one index hundreds of
-	// thousands of times. This way at most M+1 indices reach the lottery. The
-	// accepted signatures are the same as mithril-stm's.
+	// thousands of times. At most M distinct indices can reach the lottery.
 	uniqueIndices := make(map[Index]struct{})
 	for _, sigReg := range signatures {
 		for _, index := range sigReg.Sig.Indexes {
-			if uint64(index) > parameters.M {
+			if uint64(index) >= parameters.M {
 				return fmt.Errorf("index out of bound")
 			}
 			if _, repeated := uniqueIndices[index]; repeated {
@@ -135,11 +133,6 @@ func (cv *CoreVerifier) PreliminaryVerify(totalStake Stake, signatures []StmSigR
 		return fmt.Errorf("no quorum: %d < %d", len(uniqueIndices), parameters.K)
 	}
 
-	for _, sigReg := range signatures {
-		if err := sigReg.Sig.CheckIndices(parameters, sigReg.RegParty.Stake, msg, totalStake); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

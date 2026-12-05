@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	errorsmod "cosmossdk.io/errors"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 // An experimental allowance, not an authenticated bound on changes in stake.
@@ -86,7 +87,8 @@ func settlementCreditsEqual(a, b *SettlementCreditState) bool {
 	if err != nil || len(left) != len(right) {
 		return false
 	}
-	for pool, credit := range left {
+	for _, pool := range deterministic.SortedKeys(left) {
+		credit := left[pool]
 		other := right[pool]
 		if other == nil || credit.Cmp(other) != 0 {
 			return false
@@ -97,7 +99,8 @@ func settlementCreditsEqual(a, b *SettlementCreditState) bool {
 
 func creditsFromMap(values map[string]*big.Rat) []*PoolSettlementCredit {
 	pools := make([]string, 0, len(values))
-	for pool, credit := range values {
+	for _, pool := range deterministic.SortedKeys(values) {
+		credit := values[pool]
 		if credit.Sign() > 0 {
 			pools = append(pools, pool)
 		}
