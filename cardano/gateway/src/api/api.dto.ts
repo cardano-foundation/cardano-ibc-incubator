@@ -54,6 +54,7 @@ export class MsgtransferDto {
   memo: string;
   @ApiProperty()
   @IsNotEmpty()
+  @IsString()
   signer: string;
 }
 
