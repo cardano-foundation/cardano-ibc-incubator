@@ -196,10 +196,14 @@ func (cs *ClientState) activateRecovery(ctx Context, cdc StateCodec, private, sh
 	if len(recovery.AcceptedRoots) != 0 {
 		return fmt.Errorf("recovery containing uncertified stake must be authorized again after certification")
 	}
+	var expected string
 	for _, checkpoint := range []*verificationCheckpoint{recovery.Checkpoint, recovery.ProofCheckpoint} {
-		expected, err := stakeTableMithrilRoot(shared, checkpoint.Scope, checkpoint.Stake.Root)
-		if err != nil {
-			return err
+		if expected == "" || checkpoint.Scope != recovery.Checkpoint.Scope || checkpoint.Stake.Root != recovery.Checkpoint.Stake.Root {
+			root, err := stakeTableMithrilRoot(shared, checkpoint.Scope, checkpoint.Stake.Root)
+			if err != nil {
+				return err
+			}
+			expected = root
 		}
 		certified := false
 		for _, root := range recovery.MithrilRoots {

@@ -1,11 +1,13 @@
 package state
 
 import (
+	"encoding/binary"
 	"strings"
 	"testing"
 	"time"
 
 	"cosmossdk.io/store/dbadapter"
+	"cosmossdk.io/store/gaskv"
 	storetypes "cosmossdk.io/store/types"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/mithriltest"
 	dbm "github.com/cosmos/cosmos-db"
@@ -239,4 +241,94 @@ func TestRecoveryRejectsUncertifiedHistory(t *testing.T) {
 	substituteStore.Set(acceptedStakeRootKey(substitute.VerificationGeneration, substitute.CurrentEpoch+1), []byte(root("ab")))
 	_, err := m.recover(t, subject, private, substitute, substituteStore)
 	require.ErrorIs(t, err, ErrEpochContextPending)
+}
+
+func TestRecoveryActivationWith4000PoolsFitsOneOperation(t *testing.T) {
+	var gas [2]uint64
+	for i, name := range []string{"identical roots", "distinct roots"} {
+		t.Run(name, func(t *testing.T) {
+			client, consensus := compactTrustedFixture(t, 4000)
+			shared := dbadapter.Store{DB: dbm.NewMemDB()}
+			private := dbadapter.Store{DB: dbm.NewMemDB()}
+			subStore := dbadapter.Store{DB: dbm.NewMemDB()}
+			ctx := bootstrapContext(consensus, shared)
+			cdc := jsonTestCodec{}
+			// Leave a full counter batch for the final recovery transaction.
+			for _, row := range client.EpochStakeDistribution[:recoveryCounterRowsPerStep] {
+				key, err := poolKey(row.PoolId)
+				require.NoError(t, err)
+				client.LatestCheckpointOperationalCertificateCounters = append(client.LatestCheckpointOperationalCertificateCounters,
+					&OperationalCertificateCounter{PoolId: key, SequenceNumber: 1})
+			}
+			subject, _, err := initializeTrusted(t, ctx, cdc, private, client, consensus)
+			require.NoError(t, err)
+			client.LatestCheckpointOperationalCertificateCounters[0].SequenceNumber++
+			sub, _, err := initializeTrusted(t, ctx, cdc, subStore, client, consensus)
+			require.NoError(t, err)
+
+			sub = advanceRecoveryCheckpoint(t, ctx, cdc, shared, subStore, sub, client.EpochStakeDistribution[0], i == 1)
+			ctx.Time = time.Unix(0, int64(sub.LatestCheckpointTimestamp)).Add(time.Hour)
+
+			subject.UpdateStateOnMisbehaviour(ctx, cdc, private, nil)
+			subject, _ = GetClientState(private, cdc)
+			require.NoError(t, subject.CheckSubstituteAndUpdateState(ctx, cdc, private, subStore, sub))
+			pending := pendingRecovery(t, shared, subject)
+			require.EqualValues(t, 4000, pending.ProofCheckpoint.Stake.Root.Rows)
+			require.Equal(t, i == 0, pending.Checkpoint.Stake.Root == pending.ProofCheckpoint.Stake.Root)
+
+			meter := storetypes.NewGasMeter(MaxOperationGas)
+			meteredShared := gaskv.NewStore(shared, meter, storetypes.KVGasConfig())
+			meteredPrivate := gaskv.NewStore(private, meter, storetypes.KVGasConfig())
+			ctx.Snapshots = func() (storetypes.KVStore, error) { return meteredShared, nil }
+			ctx.ConsumeGas, ctx.GasConsumed = meter.ConsumeGas, meter.GasConsumed
+			require.NoError(t, subject.ContinueMaintenance(ctx, cdc, meteredPrivate, ObservationContinueRecovery))
+			gas[i] = meter.GasConsumed()
+			require.Less(t, gas[i], MaxVerificationWorkGas)
+			require.Equal(t, Active, subject.Status(ctx, private, cdc))
+			require.Equal(t, sub.CheckpointReference, subject.CheckpointReference)
+			require.False(t, shared.Has(recoveryPreparationKey(subject)))
+			t.Logf("activation used %d gas", gas[i])
+		})
+	}
+	// A second full table walk would bring both cases to nearly the same gas.
+	require.Less(t, gas[0], gas[1]*3/4)
+}
+
+func advanceRecoveryCheckpoint(t *testing.T, ctx Context, cdc StateCodec, shared, subStore storetypes.KVStore, sub *ClientState, row *StakeDistributionEntry, changeStake bool) *ClientState {
+	t.Helper()
+	// Keep the bootstrap checkpoint as the substitute's last proof, then
+	// install a checkpoint-only observation in the following epoch.
+	checkpoint, _, err := currentVerificationCheckpoint(ctx, sub)
+	require.NoError(t, err)
+	checkpoint.Parent = [32]byte(sub.CheckpointReference)
+	checkpoint.BlockHash = mustBlockHash(testBlockHash("recovery next epoch"))
+	checkpoint.Height++
+	checkpoint.Epoch++
+	checkpoint.Slot = sub.CurrentEpochEndSlotExclusive
+	checkpoint.Timestamp, err = sub.DeriveTimestampFromSlot(checkpoint.Slot)
+	require.NoError(t, err)
+	checkpoint.Stake.Epoch = checkpoint.Epoch
+	if changeStake {
+		key, err := poolKey(row.PoolId)
+		require.NoError(t, err)
+		checkpoint.Stake.Root, err = NewSnapshotMap(shared, checkpoint.Scope, snapshotStake).Put(checkpoint.Stake.Root, key, binary.BigEndian.AppendUint64(nil, row.Stake+1))
+		require.NoError(t, err)
+		checkpoint.Stake.Total++
+	}
+	require.EqualValues(t, 4000, checkpoint.Stake.Root.Rows)
+	root, err := stakeTableMithrilRoot(shared, checkpoint.Scope, checkpoint.Stake.Root)
+	require.NoError(t, err)
+	m := mithrilRecovery{ctx: ctx, cdc: cdc, network: testMithril(t)}
+	sub = m.certify(t, sub, subStore, root)
+	ref, err := saveVerificationCheckpoint(shared, checkpoint)
+	require.NoError(t, err)
+	id, err := saveVerifiedObservation(shared, &verifiedObservation{
+		Version: VerificationPolicyVersion, Namespace: sub.StorageNamespace, Generation: sub.VerificationGeneration,
+		Scope: checkpoint.Scope, BaseReference: sub.CheckpointReference, AnchorReference: ref,
+		AnchorHeight: checkpoint.Height, AnchorHash: checkpoint.BlockHash, IsCheckpoint: true, VerifiedAt: checkpoint.Timestamp,
+	})
+	require.NoError(t, err)
+	_, err = activateVerifiedObservation(ctx, shared, subStore, cdc, sub, &observationSession{BaseReference: sub.CheckpointReference, Complete: true, Receipt: id[:]})
+	require.NoError(t, err)
+	return sub
 }
