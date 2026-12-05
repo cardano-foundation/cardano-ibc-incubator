@@ -21,6 +21,7 @@ const sharedSourceFiles = [
   "client_state_path_test.go",
   "cmd/bootstrap/main.go",
   "cmd/prepare-client/main.go",
+  "cmd/prepare-client/main_test.go",
   "codec.go",
   "collision_buckets_test.go",
   "consensus_state.go",

@@ -258,6 +258,42 @@ it('does not reuse a prepared plan when the canonical block changes', async () =
   expect(history.findHostStateUtxoAtOrBeforeBlockNo).toHaveBeenCalledTimes(2);
 });
 
+it('prepares a checkpoint larger than 32 MiB with retained pools outside the election table', async () => {
+  const { service, history, block } = await setup();
+  const registry = await history.findInitialPoolRegistryAtBlock();
+  for (let index = registry.pools.length; index < 48_000; index++) {
+    const key = createHash('sha256').update(`retained-pool-${index}`).digest();
+    const binding = {
+      pool_id: bech32.encode('pool', bech32.toWords(key.subarray(0, 28))),
+      vrf_key_hash: key,
+      first_registration_slot: 1n,
+    };
+    registry.pools.push({
+      registration: binding, registered: true, pending_vrf_key_hash: new Uint8Array(),
+      pending_effective_epoch: 0n, retirement_epoch: 0n,
+    });
+    registry.mark.push(binding);
+    registry.effective.push(binding);
+  }
+  const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
+  expect(ClientState.decode(initial.client_state!.value).bootstrap_pending).toBe(true);
+  const cache = join(directory, 'client-initialization');
+  const plan = JSON.parse(readFileSync(join(cache, readdirSync(cache)[0]), 'utf8'));
+  const final = await service.queryNewClient(QueryNewClientRequest.fromPartial({
+    height: BigInt(block.height), initialization_sequence: plan.imports.length,
+  }));
+  expect(ProbabilisticHeader.decode(final.initialization_message!.value).observation_chunk!.operation).toBe(11);
+}, 120_000);
+
+it('reports the preparer input limit when the child closes stdin mid-write', async () => {
+  const { encodeInitialClient } = await import('../services/client-initialization');
+  // Base64 encoding this snapshot alone exceeds the 64 MiB preparer input.
+  const consensus = ConsensusState.fromPartial({ packet_state_snapshot: new Uint8Array(50 * 1024 * 1024) });
+  await expect(encodeInitialClient(ClientState.fromPartial({}), consensus, '')).rejects.toThrow(
+    'checkpoint preparation input exceeds 67108864 bytes',
+  );
+});
+
 it('refuses to prepare a client without a Mithril aggregator', async () => {
   const { service, history } = await setup('Preview', 13, false);
   await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }))).rejects.toThrow(
