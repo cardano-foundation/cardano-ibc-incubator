@@ -221,6 +221,7 @@ type PacketEventQuery = {
 };
 
 const MAX_PROTO_UINT64 = (1n << 64n) - 1n;
+export const MAX_STAKE_ENTRIES = 4_608;
 export const TX_REDEEMER_CACHE_MAX_ENTRIES = 1024;
 export const TX_REDEEMER_CACHE_TTL_MS = 60 * 60 * 1000;
 
@@ -2469,7 +2470,7 @@ export class QueryService {
     if (header.bridge_blocks.length > 96 || 1 + header.bridge_blocks.length + header.descendant_blocks.length > 128) {
       return 'block count exceeds the challenge capacity bound';
     }
-    if ((header.new_epoch_context?.stake_distribution.length ?? 0) > 5000) {
+    if ((header.new_epoch_context?.stake_distribution.length ?? 0) > MAX_STAKE_ENTRIES) {
       return 'stake table exceeds the challenge capacity bound';
     }
     const blocks = [...header.bridge_blocks, header.anchor_block!, ...header.descendant_blocks];

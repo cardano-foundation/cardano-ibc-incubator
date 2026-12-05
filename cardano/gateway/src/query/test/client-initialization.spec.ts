@@ -12,7 +12,8 @@ import {
   ProbabilisticHeader,
 } from '@cardano-ibc/proto-types/ibc/lightclients/probabilistic/v1/probabilistic';
 import { QueryNewClientRequest, QueryNewClientResponse } from '@cardano-ibc/proto-types/ibc/core/client/v1/query';
-import { QueryService } from '../services/query.service';
+import * as initialization from '../services/client-initialization';
+import { MAX_STAKE_ENTRIES, QueryService } from '../services/query.service';
 import { queryPraosNoncesAtPoint } from '../../shared/helpers/ogmios';
 
 // These integration cases start a real Mithril aggregator and Go preparer.
@@ -60,7 +61,7 @@ function localAggregator(epoch: bigint, table: { pool_id: string; stake: bigint 
   });
 }
 
-async function setup(network = 'Preview', stakeRows = 13, mithril = true) {
+async function setup(network = 'Preview', stakeRows = 13, { mithril = true, fullTurnover = false } = {}) {
   const raw = JSON.parse(
     gunzipSync(
       readFileSync(
@@ -75,13 +76,36 @@ async function setup(network = 'Preview', stakeRows = 13, mithril = true) {
     raw.client[field] = { seconds: String(BigInt(raw.client[field]) / 1_000_000_000n), nanos: 0 };
   const client = ClientState.fromJSON(raw.client);
   const consensus = ConsensusState.fromJSON(raw.consensus);
-  for (let index = client.epoch_stake_distribution.length; index < stakeRows; index++) {
+  // Current producers and the previous five epochs use disjoint pool IDs.
+  const registeredPools = fullTurnover ? 6 * stakeRows : stakeRows;
+  const registry = client.latest_checkpoint_pool_registry!;
+  for (let index = client.epoch_stake_distribution.length; index < registeredPools; index++) {
     const key = createHash('sha256').update(`initial-pool-${index}`).digest();
     const binding = { pool_id: bech32.encode('pool', bech32.toWords(key.subarray(0, 28))), vrf_key_hash: key, first_registration_slot: 1n };
-    client.latest_checkpoint_pool_registry!.pools.push({ registration: binding, registered: true, pending_vrf_key_hash: new Uint8Array(), pending_effective_epoch: 0n, retirement_epoch: 0n });
-    client.latest_checkpoint_pool_registry!.mark.push(binding);
-    client.latest_checkpoint_pool_registry!.effective.push(binding);
-    client.epoch_stake_distribution.push({ ...binding, stake: 1n, relative_stake_numerator: 1n, relative_stake_denominator: 1n });
+    registry.pools.push({ registration: binding, registered: true, pending_vrf_key_hash: new Uint8Array(), pending_effective_epoch: 0n, retirement_epoch: 0n });
+    registry.mark.push(binding);
+    registry.effective.push(binding);
+    if (index < stakeRows) {
+      const stake = fullTurnover ? 1_234_567_890_123n : 1n;
+      client.epoch_stake_distribution.push({ ...binding, stake, relative_stake_numerator: 1n, relative_stake_denominator: 1n });
+    }
+  }
+  const counters = new Map<string, bigint>();
+  if (fullTurnover) {
+    for (const pool of registry.pools) {
+      pool.pending_vrf_key_hash = createHash('sha256').update(pool.registration!.vrf_key_hash).digest();
+      pool.pending_effective_epoch = client.current_epoch + 1n;
+      counters.set(pool.registration!.pool_id, 1n);
+    }
+    registry.mark = registry.mark.map((binding) => ({
+      ...binding,
+      vrf_key_hash: createHash('sha256').update(binding.pool_id).digest(),
+    }));
+    client.latest_checkpoint_pool_production!.pools = registry.effective.map((binding, index) => ({
+      pool_id: binding.pool_id,
+      produced_current_epoch: index < stakeRows,
+      completed_epochs_bitmap: index < stakeRows ? 0 : 1 << (Math.floor(index / stakeRows) - 1),
+    }));
   }
   const total = client.epoch_stake_distribution.reduce((sum, row) => sum + row.stake, 0n);
   client.epoch_stake_distribution.forEach((row) => { row.relative_stake_numerator = row.stake; row.relative_stake_denominator = total; });
@@ -137,7 +161,7 @@ async function setup(network = 'Preview', stakeRows = 13, mithril = true) {
     }),
     findInitialPoolRegistryAtBlock: jest.fn().mockResolvedValue(client.latest_checkpoint_pool_registry),
     findObservedPoolProductionAtBlock: jest.fn().mockResolvedValue(client.latest_checkpoint_pool_production),
-    findOperationalCertificateCountersAtBlock: jest.fn().mockResolvedValue(new Map()),
+    findOperationalCertificateCountersAtBlock: jest.fn().mockResolvedValue(counters),
     findDescendantBlocks: jest.fn().mockRejectedValue(new Error('Creation must not require settlement descendants')),
   };
   const nonce = client.latest_checkpoint_nonce_state!;
@@ -211,8 +235,8 @@ it.each(['Custom', 'Preview'])(
   },
 );
 
-it('resumes a 5000-row initialization and exposes each bounded import through completion', async () => {
-  const { service, create, history, block } = await setup('Preview', 5000);
+it('resumes a 4608-row initialization and exposes each bounded import through completion', async () => {
+  const { service, create, history, block } = await setup('Preview', MAX_STAKE_ENTRIES, { fullTurnover: true });
   const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
   const records = [Buffer.from(QueryNewClientResponse.encode(initial).finish()).toString('base64')];
   const restarted = create();
@@ -259,7 +283,7 @@ it('does not reuse a prepared plan when the canonical block changes', async () =
 });
 
 it('refuses to prepare a client without a Mithril aggregator', async () => {
-  const { service, history } = await setup('Preview', 13, false);
+  const { service, history } = await setup('Preview', 13, { mithril: false });
   await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }))).rejects.toThrow(
     'requires MITHRIL_ENDPOINT',
   );
@@ -323,8 +347,23 @@ it('bootstraps with every certified pool instead of a partial table and syntheti
   expect(requiredPools).not.toContain(`__historical_unproduced_stake__:${block.epochNo}`);
 });
 
-it('refuses to prepare a 5001-row certified election table', async () => {
-  const { service } = await setup('Preview', 5001);
+it('leaves one full batch of headroom in the preparer input after six epochs of producer turnover', async () => {
+  // Measure the input above the supported row cap without installing an oversized client.
+  const { service } = await setup('Preview', MAX_STAKE_ENTRIES + 128, { fullTurnover: true });
+  const measured = new Error('checkpoint measured');
+  const prepare = jest.spyOn(initialization, 'encodeInitialClient').mockRejectedValue(measured);
+  try {
+    await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }))).rejects.toThrow(measured);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const bytes = Buffer.byteLength(initialization.encodePreparationRequest(...prepare.mock.calls[0]));
+    expect(bytes).toBeLessThanOrEqual(32 * 1024 * 1024);
+  } finally {
+    prepare.mockRestore();
+  }
+}, 60_000);
+
+it('refuses to prepare a 4609-row certified election table', async () => {
+  const { service } = await setup('Preview', 4609);
   await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n })))
-    .rejects.toThrow(/stake table exceeds the challenge capacity bound|stake table must have 1 to 5000 pools/);
+    .rejects.toThrow(/stake table exceeds the challenge capacity bound|stake table must have 1 to 4608 pools/);
 }, 60_000);

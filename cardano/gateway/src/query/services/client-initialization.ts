@@ -59,6 +59,18 @@ function validate(plan: PreparedClient): PreparedClient {
   return plan;
 }
 
+export function encodePreparationRequest(
+  client: ClientState,
+  consensus: ConsensusState,
+  mithrilAggregator: string,
+): string {
+  return JSON.stringify({
+    client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64'),
+    consensus_state: Buffer.from(ConsensusState.encode(consensus).finish()).toString('base64'),
+    mithril_aggregator: mithrilAggregator,
+  });
+}
+
 export async function encodeInitialClient(
   client: ClientState,
   consensus: ConsensusState,
@@ -75,13 +87,7 @@ export async function encodeInitialClient(
       }
     });
     child.stdin!.on('error', reject);
-    child.stdin!.end(
-      JSON.stringify({
-        client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64'),
-        consensus_state: Buffer.from(ConsensusState.encode(consensus).finish()).toString('base64'),
-        mithril_aggregator: mithrilAggregator,
-      }),
-    );
+    child.stdin!.end(encodePreparationRequest(client, consensus, mithrilAggregator));
   });
 }
 

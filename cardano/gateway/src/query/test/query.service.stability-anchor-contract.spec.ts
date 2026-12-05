@@ -1079,10 +1079,10 @@ describe('heartbeat-free packet-proof height', () => {
 describe('native epoch-boundary catch-up', () => {
   it('enforces the maximum complete table even for a staged observation', () => {
     const header = ProbabilisticHeader.fromPartial({ anchor_block: {}, new_epoch_context: {} });
-    for (const count of [5000, 5001]) {
+    for (const count of [4608, 4609]) {
       header.new_epoch_context!.stake_distribution = Array(count).fill({});
       expect(service['stabilityHeaderCapacityError'](header)).toBe(
-        count === 5000 ? undefined : 'stake table exceeds the challenge capacity bound',
+        count === 4608 ? undefined : 'stake table exceeds the challenge capacity bound',
       );
     }
   });

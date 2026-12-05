@@ -32,9 +32,9 @@ The lifecycle opens a channel and receives a packet. It then commits the proposa
 
 The [single-format regression](evidence/single-format-results.json) reran the two-account scenario after removing inline storage. The honest challenge completed and froze the client 40,530 seconds before its deadline. All 131 active-session discard attempts were rejected. Expired discard and cleanup remained permissionless.
 
-Client creation has a separate native replay that consumes the actual protobuf responses from Gateway's 5,000-row initialization test. It starts with no IBC client in genesis. Every signed `MsgCreateClient` and bounded `MsgUpdateClient` passes simulation, CheckTx, ReCheckTx and committed execution. The application restarts after sixteen imports and resumes the same client from its saved cursor. The replay uses the captured destination gas limits and a controlled ABCI clock. It does not exercise a live Hermes connection or CometBFT inclusion.
+Client creation has a separate native replay that consumes the actual protobuf responses from Gateway's 4,608-row initialization test. It starts with no IBC client in genesis. Every signed `MsgCreateClient` and bounded `MsgUpdateClient` passes simulation, CheckTx, ReCheckTx and committed execution. The application restarts after sixteen imports and resumes the same client from its saved cursor. The replay uses the captured destination gas limits and a controlled ABCI clock. It does not exercise a live Hermes connection or CometBFT inclusion.
 
-The [5,000-row replay](evidence/stake-table-5000-results.json) committed creation and all 1,442 imports. Its largest signed transaction was 8,427 bytes and peak execution was 16,565,232 gas. The client reached the checkpoint supplied by Gateway.
+The earlier [5,000-row replay with a smaller registry](evidence/stake-table-5000-results.json) committed creation and all 1,442 imports. Its largest signed transaction was 8,427 bytes and peak execution was 16,565,232 gas. The client reached the checkpoint supplied by Gateway.
 
 The earlier [4,000-row creation replay](evidence/client-initialization-results.json) committed creation and all 992 imports. The signed creation transaction was 2,562 bytes. The largest transaction was 8,012 bytes and peak execution was 1,129,587 gas. The client finished with `bootstrap_pending = false` and status `Active`.
 
