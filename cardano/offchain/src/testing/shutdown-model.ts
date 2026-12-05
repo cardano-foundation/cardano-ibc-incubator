@@ -110,6 +110,7 @@ export type ClientBootstrap = {
   timestamp: bigint;
   nextValidatorsHash: string;
   cacheLeaves: CacheLeaf[];
+  cacheAddress?: string;
 };
 
 /** A real deployment funded only at genesis; every subsequent output is submitted. */
@@ -309,10 +310,14 @@ export async function deploymentScenario(options: { now?: number } = {}) {
           }
           creation = creation.readFrom([cached.cacheMint.refUtxo])
             .mintAssets({ [cache.tokenUnit]: 1n }, cache.mintRedeemer)
-            .pay.ToContract(cached.cacheSpend.address, {
-              kind: "inline",
-              value: cache.datum,
-            }, { [cache.tokenUnit]: 1n });
+            .pay.ToContract(
+              bootstrap?.cacheAddress ?? cached.cacheSpend.address,
+              {
+                kind: "inline",
+                value: cache.datum,
+              },
+              { [cache.tokenUnit]: 1n },
+            );
         }
         await api.submit(
           creation
