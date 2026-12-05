@@ -219,7 +219,6 @@
       "([]byte)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.ClientState)",
       "([]byte)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.ConsensusState,error)",
       "([]byte,[]byte)(error)",
-      "(github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.Context)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.HostProgress)",
       "(github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.HeightValue)(bool)",
       "(github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state.StoreIO)()",
       "(string)(error)",
@@ -234,7 +233,6 @@
       "cosmossdk.io/core/appmodule",
       "cosmossdk.io/errors",
       "cosmossdk.io/store/types",
-      "encoding/binary",
       "encoding/json",
       "errors",
       "fmt",
@@ -278,11 +276,29 @@
       "time"
     ],
     "interfaces": [
+      "CacheWrap()(cosmossdk.io/store/types.CacheWrap); CacheWrapWithTrace(io.Writer,cosmossdk.io/store/types.TraceContext)(cosmossdk.io/store/types.CacheWrap); Delete([]byte)(); Get([]byte)([]byte); GetStoreType()(cosmossdk.io/store/types.StoreType); Has([]byte)(bool); Iterator([]byte,[]byte)(cosmossdk.io/store/types.Iterator); ReverseIterator([]byte,[]byte)(cosmossdk.io/store/types.Iterator); Set([]byte,[]byte)()",
       "ClientStore(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
+      "ClientType()(string); GetTimestamp()(uint64); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
+      "ClientType()(string); ProtoMessage()(); Reset()(); String()(string); Validate()(error)",
+      "ClientType()(string); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClient)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClientResponse,error)",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClient,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClientResponse,error) variadic",
+      "Deadline()(time.Time,bool); Done()(<-chan struct{}); Err()(error); Value(any)(any)",
+      "Decrement()(github.com/cosmos/ibc-go/v10/modules/core/exported.Height,bool); EQ(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool); GT(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool); GTE(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool); GetRevisionHeight()(uint64); GetRevisionNumber()(uint64); Increment()(github.com/cosmos/ibc-go/v10/modules/core/exported.Height); IsZero()(bool); LT(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool); LTE(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool); String()(string)",
+      "Empty()(bool)",
+      "EnsureRegistered(any)(error); FindDescriptorByName(google.golang.org/protobuf/reflect/protoreflect.FullName)(google.golang.org/protobuf/reflect/protoreflect.Descriptor,error); FindFileByPath(string)(google.golang.org/protobuf/reflect/protoreflect.FileDescriptor,error); ListAllInterfaces()([]string); ListImplementations(string)([]string); RangeFiles(func(google.golang.org/protobuf/reflect/protoreflect.FileDescriptor) bool)(); RegisterImplementations(any,[]github.com/cosmos/gogoproto/proto.Message)() variadic; RegisterInterface(string,any,[]github.com/cosmos/gogoproto/proto.Message)() variadic; Resolve(string)(github.com/cosmos/gogoproto/proto.Message,error); SigningContext()(*cosmossdk.io/x/tx/signing.Context); UnpackAny(*github.com/cosmos/gogoproto/types/any.Any,interface{})(error); mustEmbedInterfaceRegistry()()",
+      "Error()(error); MsgServer()(github.com/cosmos/gogoproto/grpc.Server); QueryServer()(github.com/cosmos/gogoproto/grpc.Server); RegisterMigration(string,uint64,github.com/cosmos/cosmos-sdk/types/module.MigrationHandler)(error); RegisterService(*google.golang.org/grpc.ServiceDesc,interface{})()",
+      "GetKey()([]byte); GetValue()([]byte)",
+      "GetRevisionHeight()(uint64); GetRevisionNumber()(uint64); String()(string)",
+      "Invoke(context.Context,string,interface{},interface{},[]google.golang.org/grpc.CallOption)(error) variadic; NewStream(context.Context,*google.golang.org/grpc.StreamDesc,string,[]google.golang.org/grpc.CallOption)(google.golang.org/grpc.ClientStream,error) variadic",
+      "Marshal(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MarshalInterface(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MarshalLengthPrefixed(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MustMarshal(github.com/cosmos/gogoproto/proto.Message)([]byte); MustMarshalLengthPrefixed(github.com/cosmos/gogoproto/proto.Message)([]byte); MustUnmarshal([]byte,github.com/cosmos/gogoproto/proto.Message)(); MustUnmarshalLengthPrefixed([]byte,github.com/cosmos/gogoproto/proto.Message)(); Unmarshal([]byte,github.com/cosmos/gogoproto/proto.Message)(error); UnmarshalInterface([]byte,any)(error); UnmarshalLengthPrefixed([]byte,github.com/cosmos/gogoproto/proto.Message)(error); UnpackAny(*github.com/cosmos/gogoproto/types/any.Any,interface{})(error)",
+      "MarshalInterfaceJSON(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MarshalJSON(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MustMarshalJSON(github.com/cosmos/gogoproto/proto.Message)([]byte); MustUnmarshalJSON([]byte,github.com/cosmos/gogoproto/proto.Message)(); UnmarshalInterfaceJSON([]byte,any)(error); UnmarshalJSON([]byte,github.com/cosmos/gogoproto/proto.Message)(error)",
+      "MarshalSignatureJSON([]github.com/cosmos/cosmos-sdk/types/tx/signing.SignatureV2)([]byte,error); TxDecoder()(github.com/cosmos/cosmos-sdk/types.TxDecoder); TxEncoder()(github.com/cosmos/cosmos-sdk/types.TxEncoder); TxJSONDecoder()(github.com/cosmos/cosmos-sdk/types.TxDecoder); TxJSONEncoder()(github.com/cosmos/cosmos-sdk/types.TxEncoder); UnmarshalSignatureJSON([]byte)([]github.com/cosmos/cosmos-sdk/types/tx/signing.SignatureV2,error)",
+      "ProtoMessage()(); Reset()(); String()(string)",
+      "RegisterService(*google.golang.org/grpc.ServiceDesc,interface{})()",
       "Verification(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationRequest)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationResponse,error)",
-      "Verification(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationResponse,error) variadic"
+      "Verification(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationResponse,error) variadic",
+      "after(*google.golang.org/grpc.callInfo,*google.golang.org/grpc.csAttempt)(); before(*google.golang.org/grpc.callInfo)(error)"
     ],
     "callbacks": [
       "(A)(B)",
@@ -290,6 +306,7 @@
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClient,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClientResponse,error) variadic",
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationRequest)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationResponse,error)",
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationResponse,error) variadic",
+      "(context.Context,any)(any,error)",
       "(context.Context,any,*google.golang.org/grpc.UnaryServerInfo,google.golang.org/grpc.UnaryHandler)(any,error)",
       "(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
       "(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool)",
@@ -319,7 +336,10 @@
       "io",
       "os"
     ],
-    "interfaces": [],
+    "interfaces": [
+      "Read([]byte)(int,error)",
+      "Write([]byte)(int,error)"
+    ],
     "callbacks": []
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10/internal/cardanodatum": {
@@ -343,7 +363,6 @@
       "cosmossdk.io/core/appmodule",
       "cosmossdk.io/errors",
       "cosmossdk.io/store/types",
-      "encoding/binary",
       "encoding/json",
       "errors",
       "fmt",
@@ -386,11 +405,29 @@
       "time"
     ],
     "interfaces": [
+      "CacheWrap()(cosmossdk.io/store/types.CacheWrap); CacheWrapWithTrace(io.Writer,cosmossdk.io/store/types.TraceContext)(cosmossdk.io/store/types.CacheWrap); Delete([]byte)(); Get([]byte)([]byte); GetStoreType()(cosmossdk.io/store/types.StoreType); Has([]byte)(bool); Iterator([]byte,[]byte)(cosmossdk.io/store/types.Iterator); ReverseIterator([]byte,[]byte)(cosmossdk.io/store/types.Iterator); Set([]byte,[]byte)()",
+      "CheckForMisbehaviour(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ClientMessage)(bool); CheckSubstituteAndUpdateState(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ClientState)(error); ClientType()(string); ExportMetadata(cosmossdk.io/store/types.KVStore)([]github.com/cosmos/ibc-go/v8/modules/core/exported.GenesisMetadata); GetLatestHeight()(github.com/cosmos/ibc-go/v8/modules/core/exported.Height); GetTimestampAtHeight(github.com/cosmos/cosmos-sdk/types.Context,cosmossdk.io/store/types.KVStore,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(uint64,error); Initialize(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ConsensusState)(error); ProtoMessage()(); Reset()(); Status(github.com/cosmos/cosmos-sdk/types.Context,cosmossdk.io/store/types.KVStore,github.com/cosmos/cosmos-sdk/codec.BinaryCodec)(github.com/cosmos/ibc-go/v8/modules/core/exported.Status); String()(string); UpdateState(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ClientMessage)([]github.com/cosmos/ibc-go/v8/modules/core/exported.Height); UpdateStateOnMisbehaviour(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ClientMessage)(); Validate()(error); VerifyClientMessage(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ClientMessage)(error); VerifyMembership(github.com/cosmos/cosmos-sdk/types.Context,cosmossdk.io/store/types.KVStore,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,github.com/cosmos/ibc-go/v8/modules/core/exported.Height,uint64,uint64,[]byte,github.com/cosmos/ibc-go/v8/modules/core/exported.Path,[]byte)(error); VerifyNonMembership(github.com/cosmos/cosmos-sdk/types.Context,cosmossdk.io/store/types.KVStore,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,github.com/cosmos/ibc-go/v8/modules/core/exported.Height,uint64,uint64,[]byte,github.com/cosmos/ibc-go/v8/modules/core/exported.Path)(error); VerifyUpgradeAndUpdateState(github.com/cosmos/cosmos-sdk/types.Context,github.com/cosmos/cosmos-sdk/codec.BinaryCodec,cosmossdk.io/store/types.KVStore,github.com/cosmos/ibc-go/v8/modules/core/exported.ClientState,github.com/cosmos/ibc-go/v8/modules/core/exported.ConsensusState,[]byte,[]byte)(error); ZeroCustomFields()(github.com/cosmos/ibc-go/v8/modules/core/exported.ClientState)",
       "ClientStore(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
+      "ClientType()(string); GetTimestamp()(uint64); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
+      "ClientType()(string); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClient)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClientResponse,error)",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClient,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClientResponse,error) variadic",
+      "Deadline()(time.Time,bool); Done()(<-chan struct{}); Err()(error); Value(any)(any)",
+      "Decrement()(github.com/cosmos/ibc-go/v8/modules/core/exported.Height,bool); EQ(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool); GT(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool); GTE(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool); GetRevisionHeight()(uint64); GetRevisionNumber()(uint64); Increment()(github.com/cosmos/ibc-go/v8/modules/core/exported.Height); IsZero()(bool); LT(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool); LTE(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool); String()(string)",
+      "Empty()(bool)",
+      "EnsureRegistered(interface{})(error); FindDescriptorByName(google.golang.org/protobuf/reflect/protoreflect.FullName)(google.golang.org/protobuf/reflect/protoreflect.Descriptor,error); FindFileByPath(string)(google.golang.org/protobuf/reflect/protoreflect.FileDescriptor,error); ListAllInterfaces()([]string); ListImplementations(string)([]string); RangeFiles(func(google.golang.org/protobuf/reflect/protoreflect.FileDescriptor) bool)(); RegisterImplementations(interface{},[]github.com/cosmos/gogoproto/proto.Message)() variadic; RegisterInterface(string,interface{},[]github.com/cosmos/gogoproto/proto.Message)() variadic; Resolve(string)(github.com/cosmos/gogoproto/proto.Message,error); SigningContext()(*cosmossdk.io/x/tx/signing.Context); UnpackAny(*github.com/cosmos/cosmos-sdk/codec/types.Any,interface{})(error); mustEmbedInterfaceRegistry()()",
+      "Error()(error); MsgServer()(github.com/cosmos/gogoproto/grpc.Server); QueryServer()(github.com/cosmos/gogoproto/grpc.Server); RegisterMigration(string,uint64,github.com/cosmos/cosmos-sdk/types/module.MigrationHandler)(error); RegisterService(*google.golang.org/grpc.ServiceDesc,interface{})()",
+      "GetKey()([]byte); GetValue()([]byte)",
+      "GetRevisionHeight()(uint64); GetRevisionNumber()(uint64); String()(string)",
+      "Invoke(context.Context,string,interface{},interface{},[]google.golang.org/grpc.CallOption)(error) variadic; NewStream(context.Context,*google.golang.org/grpc.StreamDesc,string,[]google.golang.org/grpc.CallOption)(google.golang.org/grpc.ClientStream,error) variadic",
+      "Marshal(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MarshalInterface(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MarshalLengthPrefixed(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MustMarshal(github.com/cosmos/gogoproto/proto.Message)([]byte); MustMarshalLengthPrefixed(github.com/cosmos/gogoproto/proto.Message)([]byte); MustUnmarshal([]byte,github.com/cosmos/gogoproto/proto.Message)(); MustUnmarshalLengthPrefixed([]byte,github.com/cosmos/gogoproto/proto.Message)(); Unmarshal([]byte,github.com/cosmos/gogoproto/proto.Message)(error); UnmarshalInterface([]byte,interface{})(error); UnmarshalLengthPrefixed([]byte,github.com/cosmos/gogoproto/proto.Message)(error); UnpackAny(*github.com/cosmos/cosmos-sdk/codec/types.Any,interface{})(error)",
+      "MarshalInterfaceJSON(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MarshalJSON(github.com/cosmos/gogoproto/proto.Message)([]byte,error); MustMarshalJSON(github.com/cosmos/gogoproto/proto.Message)([]byte); MustUnmarshalJSON([]byte,github.com/cosmos/gogoproto/proto.Message)(); UnmarshalInterfaceJSON([]byte,interface{})(error); UnmarshalJSON([]byte,github.com/cosmos/gogoproto/proto.Message)(error)",
+      "MarshalSignatureJSON([]github.com/cosmos/cosmos-sdk/types/tx/signing.SignatureV2)([]byte,error); TxDecoder()(github.com/cosmos/cosmos-sdk/types.TxDecoder); TxEncoder()(github.com/cosmos/cosmos-sdk/types.TxEncoder); TxJSONDecoder()(github.com/cosmos/cosmos-sdk/types.TxDecoder); TxJSONEncoder()(github.com/cosmos/cosmos-sdk/types.TxEncoder); UnmarshalSignatureJSON([]byte)([]github.com/cosmos/cosmos-sdk/types/tx/signing.SignatureV2,error)",
+      "ProtoMessage()(); Reset()(); String()(string)",
+      "RegisterService(*google.golang.org/grpc.ServiceDesc,interface{})()",
       "Verification(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationRequest)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationResponse,error)",
-      "Verification(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationResponse,error) variadic"
+      "Verification(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationResponse,error) variadic",
+      "after(*google.golang.org/grpc.callInfo,*google.golang.org/grpc.csAttempt)(); before(*google.golang.org/grpc.callInfo)(error)"
     ],
     "callbacks": [
       "(A)(B)",
@@ -398,6 +435,7 @@
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClient,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClientResponse,error) variadic",
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationRequest)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationResponse,error)",
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationResponse,error) variadic",
+      "(context.Context,any)(any,error)",
       "(context.Context,any,*google.golang.org/grpc.UnaryServerInfo,google.golang.org/grpc.UnaryHandler)(any,error)",
       "(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
       "(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool)",
@@ -427,7 +465,10 @@
       "io",
       "os"
     ],
-    "interfaces": [],
+    "interfaces": [
+      "Read([]byte)(int,error)",
+      "Write([]byte)(int,error)"
+    ],
     "callbacks": []
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8/internal/cardanodatum": {
