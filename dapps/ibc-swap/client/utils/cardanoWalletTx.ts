@@ -14,7 +14,8 @@ type CardanoWalletApi = {
   submitTx: Function;
 };
 
-type CmlModule = typeof import('@anastasia-labs/cardano-multiplatform-lib-browser');
+type CmlModule =
+  typeof import('@anastasia-labs/cardano-multiplatform-lib-browser');
 
 type CmlList<T> = {
   len: () => number;
@@ -71,7 +72,7 @@ function resolveCardanoProvider(
 const transactionInputRef = (input: CmlTransactionInput): string =>
   `${input.transaction_id().to_hex()}#${input.index().toString()}`;
 
-const readCmlList = <T,>(
+const readCmlList = <T>(
   list: CmlList<T> | null | undefined,
   mapItem: (item: T) => string,
 ): string[] => {
@@ -114,7 +115,7 @@ const readWalletUtxoRefs = (
   return { decodeErrorCount, refs };
 };
 
-const tryWalletRead = async <T,>(
+const tryWalletRead = async <T>(
   label: string,
   read: (() => Promise<T | undefined> | undefined) | undefined,
   walletName?: string,
@@ -148,9 +149,8 @@ const logPreSignDiagnostics = async (
       body.reference_inputs(),
       transactionInputRef,
     );
-    const requiredSigners = readCmlList(
-      body.required_signers(),
-      (signer) => signer.to_hex(),
+    const requiredSigners = readCmlList(body.required_signers(), (signer) =>
+      signer.to_hex(),
     );
 
     const [rawWalletUtxos, usedAddresses, changeAddress] = await Promise.all([
@@ -201,10 +201,15 @@ const logPreSignDiagnostics = async (
   }
 };
 
-export async function signAndSubmitCardanoTxWithCip30(
+export type SignedCardanoTransaction = {
+  txHash: string;
+  signedTxCbor: string;
+};
+
+export async function signCardanoTxWithCip30(
   unsignedTx: string,
   walletName?: string,
-): Promise<string> {
+): Promise<SignedCardanoTransaction> {
   const provider = resolveCardanoProvider(walletName);
   logCardanoWalletDebug('enable:start', { walletName: provider.name });
   const enableStartedAt = Date.now();
@@ -274,18 +279,35 @@ export async function signAndSubmitCardanoTxWithCip30(
     signedTxLength: signedTx.length,
   });
 
+  return {
+    txHash: CML.hash_transaction(tx.body()).to_hex(),
+    signedTxCbor: signedTx,
+  };
+}
+
+export async function submitSignedCardanoTransaction({
+  txHash: expectedHash,
+  signedTxCbor,
+}: SignedCardanoTransaction): Promise<string> {
+  const CML = await import('@anastasia-labs/cardano-multiplatform-lib-browser');
+  const transaction = CML.Transaction.from_cbor_hex(signedTxCbor);
+  if (CML.hash_transaction(transaction.body()).to_hex() !== expectedHash) {
+    throw new Error('Saved transaction does not match its transfer hash.');
+  }
+
   logCardanoWalletDebug('submitTx:start', {
-    walletName: provider.name,
     submitter: 'dapp-backend',
-    signedTx: shortValue(signedTx),
-    signedTxLength: signedTx.length,
+    txHash: expectedHash,
+    signedTxLength: signedTxCbor.length,
   });
   const submitStartedAt = Date.now();
   try {
     // Wallets provide witnesses; the dapp backend owns network submission.
-    const txHash = await submitSignedCardanoTx(signedTx);
+    const txHash = await submitSignedCardanoTx(signedTxCbor);
+    if (txHash !== expectedHash) {
+      throw new Error('Submission returned a different transaction hash.');
+    }
     logCardanoWalletDebug('submitTx:success', {
-      walletName: provider.name,
       submitter: 'dapp-backend',
       elapsedMs: Date.now() - submitStartedAt,
       txHash: shortValue(txHash),
@@ -293,9 +315,17 @@ export async function signAndSubmitCardanoTxWithCip30(
     return txHash;
   } catch (error) {
     logCardanoWalletError('submitTx:error', error, {
-      walletName: provider.name,
       elapsedMs: Date.now() - submitStartedAt,
     });
     throw new Error(getCardanoWalletErrorMessage(error));
   }
+}
+
+export async function signAndSubmitCardanoTxWithCip30(
+  unsignedTx: string,
+  walletName?: string,
+): Promise<string> {
+  return submitSignedCardanoTransaction(
+    await signCardanoTxWithCip30(unsignedTx, walletName),
+  );
 }

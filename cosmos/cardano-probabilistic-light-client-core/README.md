@@ -58,6 +58,11 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
+Block updates authenticate the header and body commitment before decoding transactions.
+Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
+
+On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
+
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
 Mithril prepays verification work up to 36 million gas per operation and reuses results only within one message execution. The [gas formula](mithril/crypto/gas.go) prices one verification pass. The [mainnet worst-case bound](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) and partner hardware validation remain open.

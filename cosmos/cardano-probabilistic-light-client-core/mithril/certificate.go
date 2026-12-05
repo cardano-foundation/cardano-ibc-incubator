@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"strconv"
 
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"golang.org/x/crypto/blake2b"
 )
@@ -211,7 +212,7 @@ func messageDigest(parts map[string]string) (string, error) {
 	for _, key := range messagePartOrder {
 		known[key] = true
 	}
-	for key := range parts {
+	for _, key := range deterministic.SortedKeys(parts) {
 		if !known[key] {
 			return "", fmt.Errorf("%w: unknown message part %q", ErrInvalidCertificate, key)
 		}

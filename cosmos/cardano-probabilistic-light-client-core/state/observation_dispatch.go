@@ -46,6 +46,15 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 	if cs.FrozenHeight != nil && !cs.FrozenHeight.IsZero() {
 		return ErrIBCClientFrozen
 	}
+	before := uint64(0)
+	if ctx.GasConsumed != nil {
+		before = ctx.GasConsumed()
+	}
+	// Prepay the existing native-verification allowance before transcript CBOR
+	// extraction. Rejected inputs and exact retries also consume parsing work.
+	if ctx.ConsumeGas != nil && header.ObservationChunk.Operation == ObservationAppendBlocks {
+		ctx.ConsumeGas(uint64(len(header.ObservationChunk.Blocks))*NativeBlockVerificationGas, "Cardano block parsing and native header verification")
+	}
 	digest, err := operationDigest(header)
 	if err != nil {
 		return err
@@ -53,10 +62,6 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 	shared, err := ctx.snapshotStore()
 	if err != nil {
 		return err
-	}
-	before := uint64(0)
-	if ctx.GasConsumed != nil {
-		before = ctx.GasConsumed()
 	}
 	chunk := header.ObservationChunk
 	var heights []HeightValue

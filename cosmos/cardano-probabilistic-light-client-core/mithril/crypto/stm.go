@@ -73,9 +73,7 @@ func (sig *StmSig) CheckIndicesWithMeter(params *StmParameters, stake Stake, msg
 	return nil
 }
 
-// PreliminaryVerify checks total stake, index bounds, uniqueness, quorum and Merkle
-// membership without evaluating lottery wins. The returned keys and signatures
-// still require aggregate BLS verification before any lottery work.
+// PreliminaryVerify checks indices, quorum and Merkle membership before BLS verification.
 func (sa *StmAggrSig) PreliminaryVerify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) ([]*Signature, []*VerificationKey, error) {
 	return sa.PreliminaryVerifyWithMeter(msg, avk, parameters, nil)
 }
@@ -102,7 +100,7 @@ func (sa *StmAggrSig) PreliminaryVerifyWithMeter(msg []byte, avk *StmAggrVerific
 // * each signature contains only valid indices,
 // * the merkle tree path is valid,
 // * the aggregate signature validates with respect to the aggregate verification key,
-// * each claimed index wins its lottery, after authentication
+// * each authenticated signer wins its claimed indices.
 // (aggregation is computed using functions `MSP.BKey` and `MSP.BSig` as described in Section 2.4 of the paper).
 func (sa *StmAggrSig) Verify(msg []byte, avk *StmAggrVerificationKey, parameters *StmParameters) error {
 	return sa.VerifyWithMeter(msg, avk, parameters, nil)
