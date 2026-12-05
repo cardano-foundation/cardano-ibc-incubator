@@ -14,12 +14,12 @@
       "github.com/blinklabs-io/gouroboros/ledger/common",
       "github.com/blinklabs-io/gouroboros/vrf",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/commitmentcodec",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic",
       "github.com/cosmos/ics23/go",
       "github.com/fxamacker/cbor/v2",
       "golang.org/x/crypto/blake2b",
       "math/big",
       "regexp",
-      "sort",
       "strconv",
       "strings"
     ],
@@ -36,7 +36,8 @@
       "()([]byte)",
       "()(github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core.rawBlockBodyFields)",
       "([]byte,[]byte,[]byte)(error)",
-      "(int)([]byte)"
+      "(int)([]byte)",
+      "(int)(github.com/blinklabs-io/gouroboros/ledger.Block,error)"
     ]
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/cardanodatum": {
@@ -68,6 +69,13 @@
     "interfaces": [],
     "callbacks": []
   },
+  "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic": {
+    "imports": [
+      "sort"
+    ],
+    "interfaces": [],
+    "callbacks": []
+  },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril": {
     "imports": [
       "crypto/sha256",
@@ -76,9 +84,11 @@
       "encoding/json",
       "errors",
       "fmt",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto",
       "golang.org/x/crypto/blake2b",
       "golang.org/x/crypto/blake2s",
+      "hash",
       "io",
       "math",
       "math/big",
@@ -86,16 +96,22 @@
       "sort",
       "strconv",
       "strings",
+      "sync",
       "time"
     ],
-    "interfaces": [],
-    "callbacks": []
+    "interfaces": [
+      "BlockSize()(int); Reset()(); Size()(int); Sum([]byte)([]byte); Write([]byte)(int,error)"
+    ],
+    "callbacks": [
+      "(uint64,string)()"
+    ]
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto": {
     "imports": [
       "bytes",
       "encoding/binary",
       "encoding/json",
+      "errors",
       "fmt",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/internal/merkleindex",
       "github.com/supranational/blst/bindings/go",
@@ -111,7 +127,9 @@
     "interfaces": [
       "BlockSize()(int); Reset()(); Size()(int); Sum([]byte)([]byte); Write([]byte)(int,error)"
     ],
-    "callbacks": []
+    "callbacks": [
+      "(uint64,string)()"
+    ]
   },
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/internal/merkleindex": {
     "imports": [
@@ -186,7 +204,9 @@
       "github.com/blinklabs-io/gouroboros/ledger",
       "github.com/blinklabs-io/gouroboros/ledger/common",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto",
       "github.com/cometbft/cometbft/types",
       "github.com/cosmos/gogoproto/proto",
       "golang.org/x/crypto/blake2b",
@@ -238,6 +258,7 @@
       "fmt",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/commitmentcodec",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10/internal/cardanodatum",
       "github.com/cometbft/cometbft/abci/types",
@@ -271,8 +292,10 @@
       "io",
       "math",
       "math/bits",
+      "reflect",
       "strconv",
       "strings",
+      "sync",
       "time"
     ],
     "interfaces": [
@@ -281,6 +304,7 @@
       "ClientType()(string); GetTimestamp()(uint64); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
       "ClientType()(string); ProtoMessage()(); Reset()(); String()(string); Validate()(error)",
       "ClientType()(string); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
+      "ConsumeGas(cosmossdk.io/store/types.Gas,string)()",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClient)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClientResponse,error)",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClient,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.MsgContinueClientResponse,error) variadic",
       "Deadline()(time.Time,bool); Done()(<-chan struct{}); Err()(error); Value(any)(any)",
@@ -308,6 +332,7 @@
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10.QueryVerificationResponse,error) variadic",
       "(context.Context,any)(any,error)",
       "(context.Context,any,*google.golang.org/grpc.UnaryServerInfo,google.golang.org/grpc.UnaryHandler)(any,error)",
+      "(cosmossdk.io/store/types.Gas,string)()",
       "(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
       "(github.com/cosmos/ibc-go/v10/modules/core/exported.Height)(bool)",
       "(interface{})(error)"
@@ -368,6 +393,7 @@
       "fmt",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/commitmentcodec",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8/internal/cardanodatum",
       "github.com/cometbft/cometbft/abci/types",
@@ -400,8 +426,10 @@
       "io",
       "math",
       "math/bits",
+      "reflect",
       "strconv",
       "strings",
+      "sync",
       "time"
     ],
     "interfaces": [
@@ -410,6 +438,7 @@
       "ClientStore(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
       "ClientType()(string); GetTimestamp()(uint64); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
       "ClientType()(string); ProtoMessage()(); Reset()(); String()(string); ValidateBasic()(error)",
+      "ConsumeGas(cosmossdk.io/store/types.Gas,string)()",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClient)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClientResponse,error)",
       "ContinueClient(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClient,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.MsgContinueClientResponse,error) variadic",
       "Deadline()(time.Time,bool); Done()(<-chan struct{}); Err()(error); Value(any)(any)",
@@ -437,6 +466,7 @@
       "(context.Context,*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationRequest,[]google.golang.org/grpc.CallOption)(*github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8.QueryVerificationResponse,error) variadic",
       "(context.Context,any)(any,error)",
       "(context.Context,any,*google.golang.org/grpc.UnaryServerInfo,google.golang.org/grpc.UnaryHandler)(any,error)",
+      "(cosmossdk.io/store/types.Gas,string)()",
       "(github.com/cosmos/cosmos-sdk/types.Context,string)(cosmossdk.io/store/types.KVStore)",
       "(github.com/cosmos/ibc-go/v8/modules/core/exported.Height)(bool)",
       "(interface{})(error)"
