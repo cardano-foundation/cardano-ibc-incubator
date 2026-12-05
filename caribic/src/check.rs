@@ -250,7 +250,7 @@ fn emit_path_hints() {
     let go_bin_path = home_path.join("go/bin");
     if go_bin_path.is_dir() && !path_contains_directory(go_bin_path.as_path()) {
         logger::warn(
-            "WARN: ~/go/bin is not in PATH. osmosisd may fail to start from shell commands",
+            "WARN: ~/go/bin is not in PATH. Go binaries may fail to start from shell commands",
         );
     }
 

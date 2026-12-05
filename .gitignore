@@ -26,18 +26,6 @@ Cargo.lock
 *.pdb
 
 cardano/gateway/deployment
-chains/osmosis/osmosis/
-chains/osmosis/osmosis.zip
-chains/osmosis/configuration/cosmwasm/artifacts
-chains/osmosis/configuration/cosmwasm/target
-chains/osmosis/configuration/.osmosis-local/data
-chains/osmosis/configuration/.osmosis-local/keyring-test
-chains/osmosis/configuration/.osmosis-local/config/gentx
-chains/osmosis/configuration/.osmosis-local/config/client.toml
-chains/osmosis/configuration/.osmosis-local/config/node_key.json
-chains/osmosis/configuration/.osmosis-local/config/priv_validator_key.json
-chains/osmosis/configuration/.osmosis-local/wasm/wasm/cache
-chains/osmosis/configuration/.osmosis-local/wasm/wasm/state/wasm
 
 chains/cardano/devnet/
 chains/cardano/preprod/
@@ -61,7 +49,6 @@ relayer/config.toml
 relayer/config.example.toml
 relayer/*.toml
 
-run_token_swap.sh
 
 # Private operator material (testnet/mainnet mnemonics, never commit)
 .caribic/secrets/

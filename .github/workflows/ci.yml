@@ -1590,6 +1590,10 @@ jobs:
           go test -run '^$' -fuzz '^FuzzDecodeLedgerHeader$' -fuzztime 30s .
 
       # Mithril certificates and aggregate signatures come from relayers.
+      - name: Ensure worker exit tracing is available
+        if: matrix.module.name == 'core'
+        run: command -v strace || sudo apt-get install -y strace
+
       - name: Fuzz Mithril certificate verification
         if: matrix.module.name == 'core'
         env:
@@ -1599,7 +1603,24 @@ jobs:
           go test -run '^$' -fuzz '^FuzzCanonicalPhiF$' -fuzztime 15s ./mithril
           go test -run '^$' -fuzz '^FuzzDecodeAggregateSignature$' -fuzztime 30s ./mithril/crypto
           go test -run '^$' -fuzz '^FuzzDecodeAggregateVerificationKey$' -fuzztime 15s ./mithril/crypto
-          go test -run '^$' -fuzz '^FuzzVerifyAggregateSignature$' -fuzztime 30s ./mithril/crypto
+          "$GITHUB_WORKSPACE/scripts/ci/record-fuzz-worker.sh" fuzz-diagnostics go test -run '^$' -fuzz '^FuzzVerifyAggregateSignature$' -fuzztime 30s ./mithril/crypto
+
+      - name: Replay failing Mithril corpus
+        if: failure() && matrix.module.name == 'core'
+        env:
+          GOWORK: off
+        run: |
+          go test -run '^FuzzVerifyAggregateSignature$' -count=1 -timeout=2m -v ./mithril/crypto
+
+      - name: Preserve Go fuzz corpus
+        if: always() && matrix.module.name == 'core'
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-core-fuzz-corpus
+          path: |
+            cosmos/cardano-probabilistic-light-client-core/**/testdata/fuzz/**
+            cosmos/cardano-probabilistic-light-client-core/fuzz-diagnostics/
+          if-no-files-found: ignore
 
       - name: Vet non-generated packages
         env:
@@ -1628,7 +1649,8 @@ jobs:
           - runner: ubuntu-latest
             blst: default
             cflags: ""
-          - runner: ubuntu-latest
+          # The static C runtime must also support the emulated Nehalem CPU.
+          - runner: ubuntu-24.04
             blst: portable
             cflags: "-O2 -D__BLST_PORTABLE__"
           - runner: ubuntu-24.04-arm
@@ -1660,6 +1682,18 @@ jobs:
         run: |
           if [ -n "$BLST_CGO_CFLAGS" ]; then export CGO_CFLAGS="$BLST_CGO_CFLAGS"; fi
           go test -count=1 ./mithril/...
+
+      - name: Install CPU emulator
+        if: matrix.blst == 'portable'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+
+      - name: Test portability gate controls
+        if: matrix.blst == 'portable'
+        run: python3 ../../scripts/ci/test_blst_portability.py
+
+      - name: Verify BLST without ADX and with ADX
+        if: matrix.blst == 'portable'
+        run: bash ../../scripts/ci/check-blst-portability.sh
 
   light-client-parity:
     name: Light Client Parity

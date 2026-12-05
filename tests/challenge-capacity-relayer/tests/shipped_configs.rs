@@ -26,11 +26,6 @@ fn cheqd_template_loads_with_pinned_hermes() {
 }
 
 #[test]
-fn osmosis_template_loads_with_pinned_hermes() {
-    load_template("chains/osmosis/configuration/hermes/config.toml");
-}
-
-#[test]
 fn caribic_template_loads_with_pinned_hermes() {
     load_template("caribic/config/hermes-config.example.toml");
 }

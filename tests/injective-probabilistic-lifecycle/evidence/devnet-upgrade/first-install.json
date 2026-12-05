@@ -1,0 +1,14 @@
+{
+  "plan": "cardano-rehearsal-install",
+  "height": 40,
+  "scenario": "empty",
+  "old_sha256": "05ed5a218fd16e258aae260cd471f24d9d8402eb06be8d1725f5f7bd43f5ae32",
+  "candidate_sha256": "664ffe7a9ad1299f13b72ef39269508f0b1abf23958b4c1e961489f06f984d62",
+  "old_store_mounted": false,
+  "old_height": 39,
+  "last_observed_old_block": "AB5D1BCC282ED8061DFF902749607D26E6E170714AAD664DACD7029A59B2D140",
+  "candidate_store_mounted": true,
+  "applied_height": 40,
+  "module_version": 2,
+  "candidate_height": 41
+}

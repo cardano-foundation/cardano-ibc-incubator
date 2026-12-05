@@ -29,8 +29,6 @@ mod utils;
 enum DemoType {
     /// Transfers tokens between Cardano and Cosmos or Injective
     TokenTransfer,
-    /// Swaps a Cardano token through an Osmosis pool
-    TokenSwap,
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,8 +111,6 @@ enum TransferRouteChainArg {
     Cosmos,
     /// Injective optional chain
     Injective,
-    /// Osmosis optional chain
-    Osmosis,
 }
 
 #[derive(Subcommand)]
@@ -198,7 +194,7 @@ enum Commands {
     },
     /// Check health of bridge services
     HealthCheck {
-        /// Optional: specific service to check (gateway, dapp, cardano, postgres, yaci, kupo, ogmios, hermes, osmosis, redis, cheqd, injective)
+        /// Optional: specific service to check (gateway, dapp, cardano, postgres, yaci, kupo, ogmios, hermes, cheqd, injective)
         #[arg(long)]
         service: Option<String>,
     },
@@ -265,7 +261,7 @@ enum Commands {
     Demo {
         #[arg(value_enum)]
         use_case: DemoType,
-        /// Target chain (defaults to Cosmos for transfers and Osmosis for swaps)
+        /// Target chain (defaults to Cosmos)
         #[arg(long, value_enum)]
         chain: Option<start::OptionalChainId>,
         /// Optional network profile for the selected demo chain (for example: local, testnet)
@@ -343,7 +339,7 @@ enum KeysCommand {
 enum ChainCommand {
     /// Start an optional chain adapter
     Start {
-        /// Chain identifier (for example: cosmos, osmosis, cheqd, injective)
+        /// Chain identifier (for example: cosmos, cheqd, injective)
         #[arg(long)]
         chain: String,
         /// Optional network profile (for example: local, testnet)
@@ -355,7 +351,7 @@ enum ChainCommand {
     },
     /// Stop an optional chain adapter
     Stop {
-        /// Chain identifier (for example: cosmos, osmosis, cheqd, injective)
+        /// Chain identifier (for example: cosmos, cheqd, injective)
         #[arg(long)]
         chain: String,
         /// Optional network profile (for example: local, testnet)
@@ -367,7 +363,7 @@ enum ChainCommand {
     },
     /// Check health for an optional chain adapter
     Health {
-        /// Chain identifier (for example: cosmos, osmosis, cheqd, injective)
+        /// Chain identifier (for example: cosmos, cheqd, injective)
         #[arg(long)]
         chain: String,
         /// Optional network profile (for example: local, testnet)
@@ -561,17 +557,14 @@ mod cli_tests {
     }
 
     #[test]
-    fn transfer_and_swap_demo_names_select_different_workflows() {
-        for (name, expected) in [
-            ("token-transfer", DemoType::TokenTransfer),
-            ("token-swap", DemoType::TokenSwap),
-        ] {
-            let args = Args::try_parse_from(["caribic", "demo", name]).unwrap();
-            match args.command {
-                Commands::Demo { use_case, .. } => assert_eq!(use_case, expected),
-                _ => panic!("expected demo command"),
-            }
-        }
+    fn only_transfer_demo_is_available() {
+        assert!(Args::try_parse_from(["caribic", "demo", "token-transfer"]).is_ok());
+        assert!(Args::try_parse_from(["caribic", "demo", "token-swap"]).is_err());
+        assert!(crate::chains::get_chain_adapter("osmosis").is_none());
+        assert!(
+            Args::try_parse_from(["caribic", "demo", "token-transfer", "--chain", "osmosis"])
+                .is_err()
+        );
     }
 
     #[test]

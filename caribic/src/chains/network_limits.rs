@@ -19,9 +19,6 @@ pub(crate) const LOCAL_MAX_TX_GAS: u64 = 600_000_000;
 /// Injective rejects transactions requesting more than this amount of gas.
 pub(crate) const INJECTIVE_MAX_TX_GAS: u64 = 75_000_000;
 
-/// Public Osmosis relay follows its block gas limit.
-pub(crate) const OSMOSIS_MAX_TX_GAS: u64 = 300_000_000;
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -115,31 +112,6 @@ mod tests {
             "Preserved genesis does not match the probabilistic-client capacity profile",
         ] {
             assert!(injective.contains(expected), "missing {expected}");
-        }
-
-        let osmosis = read("chains/osmosis/scripts/setup_osmosis_local.sh");
-        for expected in [
-            "BLOCK_MAX_BYTES=16777216",
-            "BLOCK_MAX_GAS=600000000",
-            "EVIDENCE_MAX_AGE_NUM_BLOCKS=100000",
-            "EVIDENCE_MAX_AGE_DURATION=172800000000000",
-            "EVIDENCE_MAX_BYTES=1048576",
-            "STAKING_UNBONDING_TIME=1209600s",
-            "STAKING_MAX_VALIDATORS=70",
-            "STAKING_MAX_ENTRIES=7",
-            "STAKING_HISTORICAL_ENTRIES=10000",
-            "MEMPOOL_MAX_TX_BYTES=12582912",
-            "RPC_MAX_BODY_BYTES=20000000",
-            "max-recv-msg-size = 16777216",
-            "max_tx_bytes = $MEMPOOL_MAX_TX_BYTES",
-            "max_body_bytes = $RPC_MAX_BODY_BYTES",
-            "'.app_state.gov.params.voting_period' -v '60s'",
-            "'.app_state.gov.params.expedited_voting_period' -v '30s'",
-            "'.app_state.epochs.epochs.[1].duration' -v \"60s\"",
-            "'.app_state.poolincentives.lockable_durations.[0]' -v \"120s\"",
-            "'.app_state.incentives.lockable_durations.[0]' -v \"1s\"",
-        ] {
-            assert!(osmosis.contains(expected), "missing {expected}");
         }
 
         let cheqd = read("chains/cheqd/scripts/generate_local_network.sh");

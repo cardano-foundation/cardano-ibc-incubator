@@ -142,6 +142,29 @@ func TestUpstreamAggregatesVerifyAndLostIndicesAreRejected(t *testing.T) {
 	}
 }
 
+func TestLotteryIndexUpperBound(t *testing.T) {
+	reference := loadReferenceCases(t)[0]
+	var aggregate StmAggrSig
+	decodeHexJSON(t, reference.Aggregate.MultiSignature, &aggregate)
+	var avk StmAggrVerificationKey
+	decodeHexJSON(t, reference.AggregateVerificationKey, &avk)
+	message, err := hex.DecodeString(reference.Message)
+	require.NoError(t, err)
+	msgp := avk.MTCommitment.ConcatWithMsg(message)
+
+	party := aggregate.Signatures[0]
+	index := party.Sig.Indexes[0] // A known winning index from the upstream fixture.
+	party.Sig.Indexes = []Index{index}
+	params := &StmParameters{K: 1, M: uint64(index) + 1, PhiF: reference.Params.PhiF}
+	require.NoError(t, party.Sig.CheckIndices(params, party.RegParty.Stake, msgp, avk.TotalStake))
+
+	params.M = uint64(index)
+	require.ErrorContains(t, party.Sig.CheckIndices(params, party.RegParty.Stake, msgp, avk.TotalStake), "index out of bound")
+	// The preliminary bounds check must reject the index before it counts toward quorum.
+	params.K = 2
+	require.ErrorContains(t, new(CoreVerifier).PreliminaryVerify(avk.TotalStake, []StmSigRegParty{party}, params, msgp), "index out of bound")
+}
+
 func TestCommitmentMessageEncodingMatchesUpstream(t *testing.T) {
 	for _, reference := range loadReferenceCases(t) {
 		t.Run(reference.Name, func(t *testing.T) {
@@ -186,14 +209,14 @@ func TestRepeatedIndicesAreRejectedBeforeTheLottery(t *testing.T) {
 		}
 	}
 	lost := Index(0)
-	for ; uint64(lost) <= params.M; lost++ {
+	for ; uint64(lost) < params.M; lost++ {
 		ev, err := party.Sig.Sigma.Eval(msgp, lost)
 		require.NoError(t, err)
 		if !claimed[lost] && !EvLtPhi(params.PhiF, ev, party.RegParty.Stake, avk.TotalStake) {
 			break
 		}
 	}
-	require.LessOrEqual(t, uint64(lost), params.M)
+	require.Less(t, uint64(lost), params.M)
 
 	claim := func(indexes ...Index) StmAggrSig {
 		forged := aggregate
