@@ -5,7 +5,7 @@ import (
 )
 
 // The production envelope is per transaction. The logical observation keeps the
-// existing 128-header and 97-body window. A full honest 4,000-pool table receives
+// existing 128-header and 97-body window. A full honest 5,000-pool table receives
 // the same budget even when the disputed proposal contained fewer rows.
 // Reserve transaction admission and the SDK handler reads around verification.
 // At 900,000 signed bytes the captured SDK admission charge is at most 9M.

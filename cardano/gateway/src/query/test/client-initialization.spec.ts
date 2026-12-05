@@ -211,8 +211,8 @@ it.each(['Custom', 'Preview'])(
   },
 );
 
-it('resumes a 4000-row initialization and exposes each bounded import through completion', async () => {
-  const { service, create, history, block } = await setup('Preview', 4000);
+it('resumes a 5000-row initialization and exposes each bounded import through completion', async () => {
+  const { service, create, history, block } = await setup('Preview', 5000);
   const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
   const records = [Buffer.from(QueryNewClientResponse.encode(initial).finish()).toString('base64')];
   const restarted = create();
@@ -322,3 +322,9 @@ it('bootstraps with every certified pool instead of a partial table and syntheti
   expect(requiredPools).toEqual(expect.arrayContaining(originalPools));
   expect(requiredPools).not.toContain(`__historical_unproduced_stake__:${block.epochNo}`);
 });
+
+it('refuses to prepare a 5001-row certified election table', async () => {
+  const { service } = await setup('Preview', 5001);
+  await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n })))
+    .rejects.toThrow(/stake table exceeds the challenge capacity bound|stake table must have 1 to 5000 pools/);
+}, 60_000);

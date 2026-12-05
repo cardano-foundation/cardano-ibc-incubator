@@ -2469,7 +2469,7 @@ export class QueryService {
     if (header.bridge_blocks.length > 96 || 1 + header.bridge_blocks.length + header.descendant_blocks.length > 128) {
       return 'block count exceeds the challenge capacity bound';
     }
-    if ((header.new_epoch_context?.stake_distribution.length ?? 0) > 4000) {
+    if ((header.new_epoch_context?.stake_distribution.length ?? 0) > 5000) {
       return 'stake table exceeds the challenge capacity bound';
     }
     const blocks = [...header.bridge_blocks, header.anchor_block!, ...header.descendant_blocks];

@@ -243,11 +243,11 @@ func TestRecoveryRejectsUncertifiedHistory(t *testing.T) {
 	require.ErrorIs(t, err, ErrEpochContextPending)
 }
 
-func TestRecoveryActivationWith4000PoolsFitsOneOperation(t *testing.T) {
+func TestRecoveryActivationWith5000PoolsFitsOneOperation(t *testing.T) {
 	var gas [2]uint64
 	for i, name := range []string{"identical roots", "distinct roots"} {
 		t.Run(name, func(t *testing.T) {
-			client, consensus := compactTrustedFixture(t, 4000)
+			client, consensus := compactTrustedFixture(t, 5000)
 			shared := dbadapter.Store{DB: dbm.NewMemDB()}
 			private := dbadapter.Store{DB: dbm.NewMemDB()}
 			subStore := dbadapter.Store{DB: dbm.NewMemDB()}
@@ -273,7 +273,7 @@ func TestRecoveryActivationWith4000PoolsFitsOneOperation(t *testing.T) {
 			subject, _ = GetClientState(private, cdc)
 			require.NoError(t, subject.CheckSubstituteAndUpdateState(ctx, cdc, private, subStore, sub))
 			pending := pendingRecovery(t, shared, subject)
-			require.EqualValues(t, 4000, pending.ProofCheckpoint.Stake.Root.Rows)
+			require.EqualValues(t, 5000, pending.ProofCheckpoint.Stake.Root.Rows)
 			require.Equal(t, i == 0, pending.Checkpoint.Stake.Root == pending.ProofCheckpoint.Stake.Root)
 
 			meter := storetypes.NewGasMeter(MaxOperationGas)
@@ -315,7 +315,7 @@ func advanceRecoveryCheckpoint(t *testing.T, ctx Context, cdc StateCodec, shared
 		require.NoError(t, err)
 		checkpoint.Stake.Total++
 	}
-	require.EqualValues(t, 4000, checkpoint.Stake.Root.Rows)
+	require.EqualValues(t, 5000, checkpoint.Stake.Root.Rows)
 	root, err := stakeTableMithrilRoot(shared, checkpoint.Scope, checkpoint.Stake.Root)
 	require.NoError(t, err)
 	m := mithrilRecovery{ctx: ctx, cdc: cdc, network: testMithril(t)}
