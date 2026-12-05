@@ -16,4 +16,16 @@ The output keeps the exact native export, committed transactions, source fixture
 
 The [retained run from 16 October 2026](evidence/live-readiness-20261016/results.json) completed 504 successful committed transactions and one expected unauthorized recovery rejection. The watcher froze the client with 21,542 seconds left on the proposal deadline. Recovery committed checks for 32 of 51 counters before restart and then finished. The largest signed transaction was 6,423 bytes. Peak execution was 4,253,457 gas and the largest successful gas allowance was 7,647,204. These are measurements of this fixture rather than maximum supported workload certification. Compressed transaction records, source data, events and recovery continuations accompany the report.
 
-Schedule the upgrade on a disposable Injective validator, then stop the node. The [upgrade runner](rehearse_host_upgrade.py) restarts both binaries against that database and checks that a pending packet commitment survives in the populated case. Run `python3 rehearse_host_upgrade.py --help` for arguments.
+Build the Linux rehearsal binaries from the repository root. Set `LD_LIBRARY_PATH` to the exported `lib` directory when running them.
+
+```sh
+docker buildx build -f tests/injective-probabilistic-lifecycle/devnet-upgrade/Dockerfile \
+  --output type=local,dest=upgrade-binaries .
+export LD_LIBRARY_PATH="$PWD/upgrade-binaries/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
+Use a separate disposable validator home for each plan. For `cardano-rehearsal-install`, start with `old-install/injectived`, the unpatched Injective binary. For `cardano-rehearsal-upgrade`, use `old-populated/injectived` with an open transfer channel backed by a Cardano client. Send a transfer and leave its commitment pending. Pass the upgrade proposal on each validator and stop it before the scheduled height.
+
+Run the [upgrade runner](rehearse_host_upgrade.py) with the matching old binary and the common `candidate/injectived`. Use `--scenario empty` for first install or `--scenario populated` with the client, channel and sequence of the pending transfer. The runner starts both binaries on the same home. It checks the store directly and records the last committed block before the upgrade. Run `python3 rehearse_host_upgrade.py --help` for arguments.
+
+In the recorded native runs both validators applied their plan at height 40 and committed height 41. The first added the Cardano store. The populated validator preserved transfer packet 1 on `channel-0` through `08-cardano-probabilistic-0`. [First-install result](evidence/devnet-upgrade/first-install.json) and [populated result](evidence/devnet-upgrade/populated.json).
