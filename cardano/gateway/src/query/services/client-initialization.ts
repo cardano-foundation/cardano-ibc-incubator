@@ -74,7 +74,10 @@ export async function encodeInitialClient(
         reject(error);
       }
     });
-    child.stdin!.on('error', reject);
+    child.stdin!.on('error', (error: NodeJS.ErrnoException) => {
+      // A rejected request can close stdin mid-write. execFile reports the preparer's error.
+      if (error.code !== 'EPIPE') reject(error);
+    });
     child.stdin!.end(
       JSON.stringify({
         client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64'),
