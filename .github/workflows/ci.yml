@@ -1574,6 +1574,15 @@ jobs:
           go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
           cache-dependency-path: ${{ matrix.module.path }}/go.sum
 
+      - name: Enforce light-client host boundary
+        if: contains(fromJSON('["core", "ibc-go-v8", "ibc-go-v10"]'), matrix.module.name)
+        env:
+          GOWORK: off
+        run: |
+          go -C ../../scripts/go-host-boundary test ./...
+          go -C ../../scripts/go-host-boundary build -o "${RUNNER_TEMP}/light-client-host-boundary" .
+          go vet -vettool="${RUNNER_TEMP}/light-client-host-boundary" ./...
+
       - name: Test
         env:
           GOWORK: off
