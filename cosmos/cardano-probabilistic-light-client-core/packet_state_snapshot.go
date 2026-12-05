@@ -75,11 +75,12 @@ func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, l
 		for index, tx := range block.Transactions() {
 			spent := map[string]TrackedPacketLane{}
 			hostSpent := false
+			laneNames := deterministic.SortedKeys(next.Lanes)
 			for _, input := range tx.Consumed() {
 				if strings.EqualFold(input.Id().String(), next.HostTxHash) && input.Index() == next.HostOutputIndex {
 					hostSpent = true
 				}
-				for _, name := range deterministic.SortedKeys(next.Lanes) {
+				for _, name := range laneNames {
 					lane := next.Lanes[name]
 					if strings.EqualFold(input.Id().String(), lane.TxHash) && input.Index() == lane.OutputIndex {
 						spent[name] = lane

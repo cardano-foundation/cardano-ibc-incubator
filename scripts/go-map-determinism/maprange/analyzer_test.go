@@ -6,5 +6,5 @@ import (
 )
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), Analyzer, "unsafe", helperPackage)
+	analysistest.Run(t, analysistest.TestData(), Analyzer, "example.com/maprange/unordered", helperPackage)
 }

@@ -1,4 +1,4 @@
-package unsafe
+package unordered
 
 import mapping "maps"
 
@@ -18,10 +18,10 @@ func check(values namedMap, slice []int) {
 		_ = value
 	}
 	_ = values["lookup"]
-	_ = mapping.Keys(values)          // want "unordered maps iterator"
-	_ = mapping.Values(values)        // want "unordered maps iterator"
-	_ = mapping.All(values)           // want "unordered maps iterator"
-	keys := mapping.Keys[string, int] // want "unordered maps iterator"
+	_ = mapping.Keys(values)       // want "unordered maps iterator"
+	_ = mapping.Values(values)     // want "unordered maps iterator"
+	_ = mapping.All(values)        // want "unordered maps iterator"
+	keys := mapping.Keys[namedMap] // want "unordered maps iterator"
 	_ = keys
 }
 
