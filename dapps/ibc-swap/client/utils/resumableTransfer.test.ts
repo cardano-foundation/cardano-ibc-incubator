@@ -1,4 +1,6 @@
 /* global globalThis */
+// eslint-disable-next-line import/no-extraneous-dependencies -- IndexedDB for Node tests.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -12,7 +14,7 @@ const record: ResumableTransferRecord = {
   version: 1,
   sourceTxHash: 'ab'.repeat(32),
   sourceChainId: 'cardano-devnet',
-  destinationChainId: 'localosmosis',
+  destinationChainId: 'v8-classic-1',
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
@@ -22,7 +24,10 @@ const quotaExceeded = () => {
 
 const browserLocation = { href: '', search: '' };
 
-const withBrowser = (storage: Partial<Storage>, run: () => void) => {
+const withBrowser = async (
+  storage: Partial<Storage>,
+  run: () => void | Promise<void>,
+) => {
   const original = (globalThis as any).window;
   browserLocation.href = 'https://swap.example/transfer';
   browserLocation.search = '';
@@ -37,56 +42,68 @@ const withBrowser = (storage: Partial<Storage>, run: () => void) => {
     },
   };
   try {
-    run();
+    await run();
   } finally {
     (globalThis as any).window = original;
   }
 };
 
-test('persisting a transfer survives full storage and still writes the URL', () => {
-  withBrowser({ setItem: quotaExceeded, getItem: () => null }, () => {
-    assert.deepEqual(persistResumableTransfer(record), {
-      stored: false,
-      urlUpdated: true,
-    });
-    const params = new URL(browserLocation.href).searchParams;
-    assert.equal(params.get('sourceTxHash'), record.sourceTxHash);
-    assert.equal(params.get('sourceChainId'), record.sourceChainId);
-    assert.equal(params.get('destinationChainId'), record.destinationChainId);
-    assert.equal(readResumableTransfer()?.sourceTxHash, record.sourceTxHash);
-  });
-});
-
-test('persisting a transfer reports a stored record', () => {
-  const values = new Map<string, string>();
-  withBrowser(
-    {
-      setItem: (key, value) => values.set(key, value),
-      getItem: (key) => values.get(key) ?? null,
-    },
-    () => {
-      assert.deepEqual(persistResumableTransfer(record), {
-        stored: true,
+test('persisting a transfer survives full storage and still writes the URL', async () => {
+  await withBrowser(
+    { setItem: quotaExceeded, getItem: () => null },
+    async () => {
+      assert.deepEqual(await persistResumableTransfer(record), {
+        stored: false,
         urlUpdated: true,
       });
-      assert.deepEqual(readResumableTransfer(), record);
+      const params = new URL(browserLocation.href).searchParams;
+      assert.equal(params.get('sourceTxHash'), record.sourceTxHash);
+      assert.equal(params.get('sourceChainId'), record.sourceChainId);
+      assert.equal(params.get('destinationChainId'), record.destinationChainId);
+      assert.equal(
+        (await readResumableTransfer())?.sourceTxHash,
+        record.sourceTxHash,
+      );
     },
   );
 });
 
-test('clearing a transfer survives blocked storage and still clears the URL', () => {
-  withBrowser(
+test('persisting a transfer reports a stored record', async () => {
+  const values = new Map<string, string>();
+  await withBrowser(
+    {
+      setItem: (key, value) => values.set(key, value),
+      getItem: (key) => values.get(key) ?? null,
+    },
+    async () => {
+      assert.deepEqual(await persistResumableTransfer(record), {
+        stored: true,
+        urlUpdated: true,
+      });
+      assert.deepEqual(await readResumableTransfer(), record);
+    },
+  );
+});
+
+test('clearing a transfer survives blocked storage and still clears the URL', async () => {
+  await withBrowser(
     {
       setItem: quotaExceeded,
       removeItem: () => {
         throw new DOMException('Storage is blocked', 'SecurityError');
       },
     },
-    () => {
-      persistResumableTransfer(record);
+    async () => {
+      await persistResumableTransfer(record);
       assert.notEqual(browserLocation.search, '');
       assert.doesNotThrow(() => clearResumableTransfer());
       assert.equal(browserLocation.search, '');
     },
   );
+});
+
+test('tracking records saved by earlier releases still restore', async () => {
+  await withBrowser({ getItem: () => JSON.stringify(record) }, async () => {
+    assert.deepEqual(await readResumableTransfer(), record);
+  });
 });

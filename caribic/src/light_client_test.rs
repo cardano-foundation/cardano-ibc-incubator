@@ -484,7 +484,7 @@ mod tests {
     fn recover_client_rejects_non_cosmos_and_v2() {
         assert!(LightClientTestOptions::resolve(
             LightClientTest::RecoverClient,
-            Some(OptionalChainId::Osmosis),
+            Some(OptionalChainId::Cheqd),
             None,
         )
         .is_err());

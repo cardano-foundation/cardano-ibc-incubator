@@ -395,6 +395,68 @@ func TestVerifyNativeBlockAndHeaderAcceptRealMainnetBabbageAndConwayBlocks(t *te
 	}
 }
 
+func TestDecodeAndVerifyPreprodBlock5183974(t *testing.T) {
+	raw, err := os.ReadFile("testdata/preprod-block-5183974.cbor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := DecodeLedgerBlock(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Koios block_tx_info in tx_block_index order.
+	wantHashes := []string{
+		"f8fc2546a6da712a25c3ab5d12c030bc797d9d23eff06898d39813357bc72244",
+		"4982bdbaf8a74f7ff88af29f275a50e9622747308da77e654bb157c3bb6d3070",
+		"2c78213431d91d188d35b059110a04849aca0540427332f118df610b87ffa644",
+		"f90dce5765108da976abdbb9fc618f9a6ffd9fa4d93b2f288eed1808545424c9",
+		"5265897ba0b728b51e24d4083e02845b7eb302e1f57d0639bc3da07428f99848",
+		"e0668752dd3870b6711c56a1488b5e1707887e0606b21a101c721619b5857148",
+		"ab10a91f0dd0eb8ce540b548139dbaf6a9bd9ae72583d631f1bfba5fd42651b1",
+		"3a612c04210774e3136553bf36e507c5826ffcf3d9d19e9f0a684bc63ecc57c2",
+		"5e419cd4f24d2ece978a39bf009cfb0090bdc4ac5a9c13221172e0d5fa817fb3",
+		"138c8d2c17a412552b2db43cb7461c1fec13a338e6eb138c7c5fc05f9e7d3098",
+		"ad976cd4e970edbad99cd76f7cf9097f391b12fdb65e588fdbb1d35fb6a5d648",
+		"92ec351c01643e63ad7da88c84b602914bf884bfd9600fc1bb3ea49613161c4c",
+		"66ecad7fff6ebd07f2ab2718ca69c73bb92c1e93f392ae349e2959bb3bbb4b51",
+		"dba9af517e1aaf95211d1ff6bd3f18105ef30ddb14bb9cfb3b65467d75bbb1a7",
+		"f7d3e4ea452c047fa246b31ce5cfa0650a1f6fcfacc698e106857d605845521f",
+		"074750a5a40bd4195966904a922184ccf34eae13668806230e6306843dd4291e",
+		"7ca4c0e1e22229988a61767a1c1985f18ad432866cb1770700c57c2a36cd8f2f",
+		"64e830287a52a0c34737c0015df718c6a74613e6217ecdbea488d83bc831c182",
+		"4e66cde4e85e7288d1d4f7335fb0ff2e2cbcd6ffd7f909fc90b34e5e5256e51c",
+		"ba89058012d7cd36d5b49c19a49cb8ebc5063d61231816c74b8013148e19e6cc",
+		"6d49edbd5b57b6df01a9add4ae7fff315181b22ae766f25069058710c50e4540",
+		"71a4bad537f5eaf8cb67c26b239e5f8e5ac5d8096fc522d80fbd625eefbd19a6",
+		"d642e453c56d31d7c8c2f73fe160338d2a92a67fb1ed50b886849a34b6260385",
+	}
+	txs := block.Transactions()
+	if len(txs) != len(wantHashes) {
+		t.Fatalf("decoded %d transactions, want %d", len(txs), len(wantHashes))
+	}
+	for i, want := range wantHashes {
+		if got := txs[i].Hash().String(); got != want {
+			t.Fatalf("transaction %d hash: got %s, want %s", i, got, want)
+		}
+	}
+
+	// Preprod epoch 313 nonce and active stake for the issuing pool.
+	nonce, err := hex.DecodeString("e37b08f29f4facb85a31472c8a5b94ad733537dd44b7e48da6e70af18612f707")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid, _, err := VerifyNativeBlock(block, nonce, 129600, 62, PraosLeaderEligibilityParameters{
+		StakeNumerator:        294_092_558_646_913,
+		StakeDenominator:      1_568_977_530_838_797,
+		ActiveSlotNumerator:   1,
+		ActiveSlotDenominator: 20,
+	})
+	if err != nil || !valid {
+		t.Fatalf("native verification rejected preprod block 5183974: valid=%v err=%v", valid, err)
+	}
+}
+
 func TestAuthenticatedHostStateFixtureRejectsPhase2InvalidTarget(t *testing.T) {
 	fixtureHex, err := os.ReadFile("testdata/babbage_host_state_tx_validity_block.hex")
 	if err != nil {

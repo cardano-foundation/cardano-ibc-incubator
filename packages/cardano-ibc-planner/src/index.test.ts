@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createPlannerClient,
   createTransferPlannerClient,
   RouteDiscoveryTimeoutError,
 } from './index';
@@ -198,11 +197,11 @@ describe('route planning', () => {
         },
       });
     };
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl,
     });
 
@@ -248,11 +247,11 @@ describe('route planning', () => {
               },
             },
           });
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl,
     });
 
@@ -274,11 +273,11 @@ describe('route planning', () => {
         statusText: 'Too Many Requests',
         headers: { 'content-type': 'application/json' },
       });
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl,
     });
 
@@ -293,11 +292,11 @@ describe('route planning', () => {
   });
 
   it('reports malformed successful responses as unknown', async () => {
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl: async () => jsonResponse({}),
     });
 
@@ -312,11 +311,11 @@ describe('route planning', () => {
   });
 
   it('reports malformed channel entries as unknown', async () => {
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl: async () => jsonResponse({ channels: [{}] }),
     });
 
@@ -352,11 +351,11 @@ describe('route planning', () => {
               counterparty: {},
             },
           });
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl,
     });
 
@@ -372,10 +371,10 @@ describe('route planning', () => {
 
   it('does not claim a mutually open pair without a Cardano channel endpoint', async () => {
     let fetchCount = 0;
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl: async () => {
         fetchCount += 1;
         return jsonResponse({ channels: [] });
@@ -414,11 +413,11 @@ describe('route planning', () => {
             statusText: 'Not Found',
             headers: { 'content-type': 'application/json' },
           });
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl,
     });
 
@@ -434,11 +433,11 @@ describe('route planning', () => {
   it('cancels an obsolete preflight through its external signal', async () => {
     const controller = new AbortController();
     const captured: { signal?: AbortSignal } = {};
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       routeDiscoveryTimeoutMs: 1_000,
       fetchImpl: async (_input, init) => {
         captured.signal = init?.signal ?? undefined;
@@ -469,11 +468,11 @@ describe('route planning', () => {
         captured.signal = init?.signal ?? undefined;
         return await new Promise<Response>(() => undefined);
       };
-      const planner = createPlannerClient({
+      const planner = createTransferPlannerClient({
         cardanoChainId: 'cardano-preprod',
         cardanoRestEndpoint: 'http://cardano.test',
         counterpartyChainId: 'injective-888',
-        localOsmosisRestEndpoint: 'http://injective.test',
+        counterpartyRestEndpoint: 'http://injective.test',
         routeDiscoveryTimeoutMs: 25,
         fetchImpl,
       });
@@ -499,10 +498,11 @@ describe('route planning', () => {
       fetchCount += 1;
       return jsonResponse({ channels: [], pagination: {} });
     };
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-local',
       cardanoRestEndpoint: 'http://cardano.test',
-      localOsmosisRestEndpoint: 'http://osmosis.test',
+      counterpartyChainId: 'v8-classic-1',
+      counterpartyRestEndpoint: 'http://cosmos.test',
       fetchImpl,
     });
 
@@ -510,7 +510,7 @@ describe('route planning', () => {
       fromChainId: 'cardano-local',
       toChainId: 'noble-local',
       tokenDenom: 'lovelace',
-      expectedChainPath: ['cardano-local', 'localosmosis', 'noble-local'],
+      expectedChainPath: ['cardano-local', 'v8-classic-1', 'noble-local'],
     });
 
     assert.equal(result.foundRoute, false);
@@ -522,7 +522,7 @@ describe('route planning', () => {
       'No direct transfer route exists from cardano-local to noble-local.',
     );
     assert.deepEqual(result.routeDiagnostics, {
-      expectedChainPath: ['cardano-local', 'localosmosis', 'noble-local'],
+      expectedChainPath: ['cardano-local', 'v8-classic-1', 'noble-local'],
       missingHops: [
         {
           fromChainId: 'cardano-local',
@@ -535,11 +535,12 @@ describe('route planning', () => {
     assert.equal(fetchCount, 0);
   });
 
-  it('propagates route planning outages while swap estimates return an unavailable estimate', async () => {
-    const planner = createPlannerClient({
+  it('propagates route planning outages', async () => {
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-local',
       cardanoRestEndpoint: 'http://cardano.test',
-      localOsmosisRestEndpoint: 'http://osmosis.test',
+      counterpartyChainId: 'v8-classic-1',
+      counterpartyRestEndpoint: 'http://cosmos.test',
       fetchImpl: async () =>
         new Response(null, {
           status: 503,
@@ -550,21 +551,11 @@ describe('route planning', () => {
     await assert.rejects(
       planner.planTransferRoute({
         fromChainId: 'cardano-local',
-        toChainId: 'localosmosis',
+        toChainId: 'v8-classic-1',
         tokenDenom: 'lovelace',
       }),
       /503 Service Unavailable/,
     );
-
-    const estimate = await planner.estimateLocalOsmosisSwap({
-      fromChainId: 'cardano-local',
-      tokenInDenom: 'lovelace',
-      tokenInAmount: '1',
-      toChainId: 'localosmosis',
-      tokenOutDenom: 'uosmo',
-    });
-    assert.match(estimate.message, /Unable to verify.*503 Service Unavailable/);
-    assert.deepEqual(estimate.transferRoutes, []);
   });
 
   it('discovers configured Injective routes in both directions from Cardano channels', async () => {
@@ -736,11 +727,11 @@ describe('route planning', () => {
         },
       });
     };
-    const planner = createPlannerClient({
+    const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
-      localOsmosisRestEndpoint: 'http://injective.test',
+      counterpartyRestEndpoint: 'http://injective.test',
       fetchImpl,
     });
 
@@ -776,11 +767,11 @@ describe('route planning', () => {
         );
         return await new Promise<Response>(() => undefined);
       };
-      const planner = createPlannerClient({
+      const planner = createTransferPlannerClient({
         cardanoChainId: 'cardano-preprod',
         cardanoRestEndpoint: 'http://cardano.test',
         counterpartyChainId: 'injective-888',
-        localOsmosisRestEndpoint: 'http://injective.test',
+        counterpartyRestEndpoint: 'http://injective.test',
         routeDiscoveryTimeoutMs: 25,
         fetchImpl,
       });
@@ -817,11 +808,11 @@ describe('route planning', () => {
         captured.signal = init?.signal ?? undefined;
         return jsonResponse({ channels: [], pagination: {} });
       };
-      const planner = createPlannerClient({
+      const planner = createTransferPlannerClient({
         cardanoChainId: 'cardano-preprod',
         cardanoRestEndpoint: 'http://cardano.test',
         counterpartyChainId: 'injective-888',
-        localOsmosisRestEndpoint: 'http://injective.test',
+        counterpartyRestEndpoint: 'http://injective.test',
         routeDiscoveryTimeoutMs: 25,
         fetchImpl,
       });
