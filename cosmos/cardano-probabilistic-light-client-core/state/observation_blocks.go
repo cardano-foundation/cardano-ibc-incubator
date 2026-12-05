@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"math/big"
 
+	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
-	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
@@ -25,11 +25,11 @@ func observationBlockDigest(previous [32]byte, block *ProbabilisticBlock, anchor
 	}
 	copy := *block
 	if block.Height.RevisionHeight > anchor && len(block.BlockCbor) > 0 {
-		var fields []cbor.RawMessage
-		if _, err := cbor.Decode(block.BlockCbor, &fields); err != nil || len(fields) == 0 {
-			return [32]byte{}, fmt.Errorf("cannot extract descendant's signed header")
+		envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
+		if err != nil {
+			return [32]byte{}, fmt.Errorf("cannot extract descendant's signed header: %w", err)
 		}
-		copy.HeaderCbor = bytes.Clone(fields[0])
+		copy.HeaderCbor = bytes.Clone(envelope.Header().Cbor())
 		copy.BlockCbor = nil
 	}
 	if copy.Height == nil || copy.Height.RevisionNumber != 0 {
@@ -112,34 +112,25 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 		return err
 	}
 	var decoded ledger.Block
-	var header ledger.BlockHeader
-	var rawHeader *ledger.BabbageBlockHeader
+	var envelope *core.BlockEnvelope
+	var header *ledger.BabbageBlockHeader
 	var err error
 	if len(block.BlockCbor) > 0 {
-		decoded, err = decodeLedgerBlock(block.BlockCbor)
+		envelope, err = core.DecodeBlockEnvelope(block.BlockCbor)
 		if err != nil {
 			return err
 		}
-		header = decoded
+		header = envelope.Header()
 	} else {
-		rawHeader, err = core.DecodeLedgerHeader(block.HeaderCbor)
+		header, err = core.DecodeLedgerHeader(block.HeaderCbor)
 		if err != nil {
 			return err
 		}
-		header = rawHeader
 	}
 	if header.BlockNumber() != block.Height.RevisionHeight || header.SlotNumber() != block.Slot || !equalBlockHashes(header.Hash().String(), block.Hash) {
 		return fmt.Errorf("staged block metadata disagrees with its signed header")
 	}
-	var previous string
-	if decoded != nil {
-		previous, err = blockPrevHash(decoded)
-		if err != nil {
-			return err
-		}
-	} else {
-		previous = core.HeaderPrevHash(rawHeader)
-	}
+	previous := core.HeaderPrevHash(header)
 	if !equalBlockHashes(previous, hex.EncodeToString(session.Working.BlockHash[:])) || block.Slot <= session.Working.Slot {
 		return fmt.Errorf("staged block ancestry or slot is not contiguous")
 	}
@@ -199,25 +190,14 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if session.Table.Epoch == epoch && !bytes.Equal(session.TableNonce, tracker.state.EpochNonce) {
 		return fmt.Errorf("epoch nonce hint disagrees with native checkpoint evolution")
 	}
-	if ctx.ConsumeGas != nil {
-		ctx.ConsumeGas(NativeBlockVerificationGas, "Cardano native header verification")
-	}
-	var vrf, output []byte
-	var counter uint64
-	if decoded != nil {
-		vrf, counter, output, err = cs.verifyNativeProbabilisticBlock(decoded, "staged", tracker.state.EpochNonce, stake)
-	} else {
-		vrf, counter, output, err = cs.verifyNativeProbabilisticHeader(rawHeader, "staged", tracker.state.EpochNonce, stake)
-	}
+	vrf, counter, output, err := cs.verifyNativeProbabilisticHeader(header, "staged", tracker.state.EpochNonce, stake)
 	if err != nil {
 		return err
 	}
 	if !bytes.Equal(vrf, binding.VrfKeyHash) {
 		return fmt.Errorf("verified VRF key does not match the independent registration")
 	}
-	if decoded != nil {
-		emitBlockDecodeFallback(ctx, decoded)
-	}
+
 	counterMap := NewSnapshotMap(store, session.Working.Scope, snapshotCounters)
 	saved, exists, err := counterMap.Lookup(session.Working.Counters, key)
 	if err != nil {
@@ -225,6 +205,16 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	}
 	if exists && (len(saved) != 8 || counter < binary.BigEndian.Uint64(saved)) {
 		return fmt.Errorf("operational certificate counter moved backwards")
+	}
+	if envelope != nil {
+		if err := envelope.VerifyBodyCommitment(); err != nil {
+			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
+		}
+		decoded, err = decodeLedgerBlock(block.BlockCbor)
+		if err != nil {
+			return err
+		}
+		emitBlockDecodeFallback(ctx, decoded)
 	}
 	session.Working.Counters, err = counterMap.Put(session.Working.Counters, key, binary.BigEndian.AppendUint64(nil, counter))
 	if err != nil {

@@ -353,7 +353,9 @@ func VerifyNativeBlock(
 
 // VerifyNativeHeader authenticates the signed Cardano header without requiring
 // the body preimage. The signed body hash remains available through
-// HeaderBodyHash, while callers that consume body data must use VerifyNativeBlock.
+// HeaderBodyHash. Body consumers must also authenticate its raw commitment,
+// using BlockEnvelope.VerifyBodyCommitment before full decoding or VerifyNativeBlock
+// when the block has already been decoded.
 func VerifyNativeHeader(
 	header *ledger.BabbageBlockHeader,
 	epochNonce []byte,

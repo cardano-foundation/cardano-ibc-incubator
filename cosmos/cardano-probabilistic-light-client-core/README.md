@@ -58,6 +58,7 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
+Block updates authenticate the header and body commitment before decoding transactions.
 Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
 
 On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
