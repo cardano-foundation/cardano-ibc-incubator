@@ -20,7 +20,9 @@ import (
 	dbm "github.com/cosmos/cosmos-db"
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	"github.com/cosmos/cosmos-sdk/client/flags"
+	"github.com/cosmos/cosmos-sdk/crypto/keys/ed25519"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
+	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
@@ -175,6 +177,30 @@ func TestMithrilGasAcrossSDKExecutionPaths(t *testing.T) {
 				require.Equal(t, uint32(11), outcome.Code, outcome.Log)
 				require.Equal(t, before, recoveryStoreSnapshot(t, clientStore()))
 			}
+		})
+	}
+}
+
+// SDK default signature prices provide a reference for local verification timings.
+func BenchmarkMithrilGasReference(b *testing.B) {
+	msg := []byte("Mithril gas calibration")
+	for _, c := range []struct {
+		key cryptotypes.PrivKey
+		gas uint64
+	}{
+		{ed25519.GenPrivKeyFromSecret(msg), authtypes.DefaultSigVerifyCostED25519},
+		{secp256k1.GenPrivKeyFromSecret(msg), authtypes.DefaultSigVerifyCostSecp256k1},
+	} {
+		b.Run(c.key.Type(), func(b *testing.B) {
+			pub := c.key.PubKey()
+			sig, err := c.key.Sign(msg)
+			require.NoError(b, err)
+			for b.Loop() {
+				if !pub.VerifySignature(msg, sig) {
+					b.Fatal("signature rejected")
+				}
+			}
+			b.ReportMetric(float64(c.gas), "gas/op")
 		})
 	}
 }

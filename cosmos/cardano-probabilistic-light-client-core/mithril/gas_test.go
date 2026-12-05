@@ -2,23 +2,24 @@ package mithril
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"github.com/stretchr/testify/require"
 )
 
-func gasFixture(t *testing.T) (Anchor, []string) {
-	raw := readFixture(t, "mainnet-epoch-671-certificate.json.gz")
+func gasFixture(t testing.TB, epoch uint64) (Anchor, []string) {
+	raw := readFixture(t, fmt.Sprintf("mainnet-epoch-%d-certificate.json.gz", epoch))
 	var c certificateJSON
 	require.NoError(t, json.Unmarshal(raw, &c))
 	p := c.Metadata.Parameters
 	ph, err := ProtocolParametersHash(p.K, p.M, p.PhiF)
 	require.NoError(t, err)
-	return Anchor{Epoch: 671, AggregateVerificationKey: c.AggregateVerificationKey, ProtocolParametersHash: ph}, []string{string(raw)}
+	return Anchor{Epoch: epoch, AggregateVerificationKey: c.AggregateVerificationKey, ProtocolParametersHash: ph}, []string{string(raw)}
 }
 func TestMeteredMainnetCertificateAndExecutionReuse(t *testing.T) {
-	anchor, certificates := gasFixture(t)
+	anchor, certificates := gasFixture(t, 671)
 	expected, roots, err := VerifyCertificates(anchor, certificates)
 	require.NoError(t, err)
 	var used uint64
@@ -39,7 +40,7 @@ func TestMeteredMainnetCertificateAndExecutionReuse(t *testing.T) {
 	require.Less(t, used, uint64(13_000_000), "three independent verifications would exceed this budget")
 }
 func TestVerificationCacheBindsAllInputsAndKeepsItsBudget(t *testing.T) {
-	anchor, certificates := gasFixture(t)
+	anchor, certificates := gasFixture(t, 671)
 	var used uint64
 	cache := NewVerificationCache(func(g uint64, _ string) { used += g })
 	_, _, err := cache.Verify(anchor, certificates)
@@ -62,7 +63,7 @@ func TestVerificationCacheBindsAllInputsAndKeepsItsBudget(t *testing.T) {
 	require.ErrorIs(t, err, crypto.ErrVerificationBudget)
 }
 func TestMithrilHostGasPanicsAreNotInvalidCertificateErrors(t *testing.T) {
-	anchor, certificates := gasFixture(t)
+	anchor, certificates := gasFixture(t, 671)
 	sentinel := &struct{ reason string }{"host out of gas"}
 	consume := func(uint64, string) { panic(sentinel) }
 	require.PanicsWithValue(t, sentinel, func() { _, _, _ = VerifyCertificatesWithMeter(anchor, certificates, crypto.NewMeter(consume)) })
@@ -83,4 +84,22 @@ func TestMithrilBudgetStopsBeforeParsing(t *testing.T) {
 	meter.Charge(crypto.VerificationGasLimit - 1)
 	_, _, err := VerifyCertificateWithMeter(Anchor{}, []byte("not JSON"), meter)
 	require.ErrorIs(t, err, crypto.ErrVerificationBudget)
+}
+
+func BenchmarkMithrilCertificate(b *testing.B) {
+	for _, epoch := range []uint64{660, 661, 671} {
+		b.Run(fmt.Sprintf("mainnet_%d", epoch), func(b *testing.B) {
+			anchor, certificates := gasFixture(b, epoch)
+			var gas uint64
+			for b.Loop() {
+				meter := crypto.NewMeter(nil)
+				_, _, err := VerifyCertificatesWithMeter(anchor, certificates, meter)
+				if err != nil {
+					b.Fatal(err)
+				}
+				gas = meter.Consumed()
+			}
+			b.ReportMetric(float64(gas), "gas/op")
+		})
+	}
 }
