@@ -1,0 +1,54 @@
+{
+  "plan": "cardano-rehearsal-upgrade",
+  "height": 40,
+  "scenario": "populated",
+  "old_sha256": "a049f0c3e1bf3375d523ae4d2250ce3f461c9f492fe19bdcce19c8bc9167c590",
+  "candidate_sha256": "664ffe7a9ad1299f13b72ef39269508f0b1abf23958b4c1e961489f06f984d62",
+  "old_store_mounted": true,
+  "pending_packet": {
+    "channel_id": "channel-0",
+    "channel": {
+      "state": "STATE_OPEN",
+      "ordering": "ORDER_UNORDERED",
+      "counterparty": {
+        "port_id": "transfer",
+        "channel_id": "channel-0"
+      },
+      "connection_hops": [
+        "connection-0"
+      ],
+      "version": "ics20-1",
+      "upgrade_sequence": "0"
+    },
+    "connection": {
+      "client_id": "08-cardano-probabilistic-0",
+      "versions": [
+        {
+          "identifier": "1",
+          "features": [
+            "ORDER_ORDERED",
+            "ORDER_UNORDERED"
+          ]
+        }
+      ],
+      "state": "STATE_OPEN",
+      "counterparty": {
+        "client_id": "07-tendermint-0",
+        "connection_id": "connection-0",
+        "prefix": {
+          "key_prefix": "aWJj"
+        }
+      },
+      "delay_period": "0"
+    },
+    "client_type": "/ibc.lightclients.probabilistic.v1.ClientState",
+    "sequence": 1,
+    "commitment": "R19hmvX2s/LQgxJrWGpTkFNzHJFPLenla6yoE26tYLQ="
+  },
+  "old_height": 39,
+  "last_observed_old_block": "012AAC0E18373FBDCBCCC2C09CA64DE1C94FD1AC8EA63734E3FA44C8B0A1142A",
+  "candidate_store_mounted": true,
+  "applied_height": 40,
+  "module_version": 2,
+  "candidate_height": 41
+}
