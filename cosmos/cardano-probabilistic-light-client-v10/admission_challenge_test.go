@@ -56,7 +56,6 @@ func TestAppAdmitsSnapshotChallengeThroughCheckTx(t *testing.T) {
 		app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
 		challenge, staged = stageSnapshotChallenge(t, ctx, app.AppCodec(), app.IBCKeeper.ClientKeeper.ClientStore(ctx, clientID), clientID, history)
 		// The first block follows the staged history without a host gap.
-		seedAcceptanceHostProgress(ctx.WithBlockTime(staged.Add(time.Second)), app.GetKey(exported.StoreKey))
 		return response, nil
 	})
 	require.NoError(t, app.LoadLatestVersion())
@@ -121,10 +120,10 @@ func TestAppAdmitsSnapshotChallengeThroughCheckTx(t *testing.T) {
 // proposal and a conflicting history, with the last staged block time.
 func stageSnapshotChallenge(t *testing.T, ctx sdk.Context, cdc codec.BinaryCodec, private storetypes.KVStore, clientID string, history idleCheckpointHistoryData) (*Misbehaviour, time.Time) {
 	t.Helper()
-	ctx = withTestHostProgress(ctx.WithBlockTime(time.Unix(0, int64(history.Consensus.Timestamp))))
+	ctx = (ctx.WithBlockTime(time.Unix(0, int64(history.Consensus.Timestamp))))
 	client, _, err := initializeTrusted(t, ctx, cdc, private, history.Client, history.Consensus)
 	require.NoError(t, err)
-	ctx = ctx.WithBlockTime(ctx.BlockTime().Add(EpochContextChallengePeriod + time.Second))
+	ctx = ctx.WithBlockTime(ctx.BlockTime().Add(testEpochInterval + time.Second))
 	reload := func() {
 		var found bool
 		client, found = getClientState(private, cdc)
@@ -150,6 +149,8 @@ func stageSnapshotChallenge(t *testing.T, ctx sdk.Context, cdc codec.BinaryCodec
 		reload()
 	}
 	stage := func(h *ProbabilisticHeader, original []byte, planner *ClientState) *ObservationChunk {
+		certifyTestEpoch(t, ctx, cdc, private, client, h.NewEpochContext)
+		reload()
 		steps, id, err := BuildObservationPlan(planner, h, original, 13, 4)
 		require.NoError(t, err)
 		for _, step := range steps {

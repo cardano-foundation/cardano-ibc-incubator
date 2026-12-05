@@ -206,3 +206,16 @@ func mustAnchor(t *testing.T, client *ClientState) mithril.Anchor {
 	require.True(t, ok)
 	return anchor
 }
+
+func certifyTestEpoch(t testing.TB, ctx Context, cdc StateCodec, private storetypes.KVStore, client *ClientState, table *EpochContext) {
+	t.Helper()
+	if table == nil || table.Epoch <= client.MithrilEpoch {
+		return
+	}
+	network := testMithril(t)
+	certificate, err := network.StakeCertificate(client.MithrilEpoch, network, tableRoot(t, table))
+	require.NoError(t, err)
+	message := &MithrilStakeCertificates{Certificates: []string{certificate}}
+	require.NoError(t, client.VerifyClientMessage(ctx, cdc, private, message))
+	client.UpdateState(ctx, cdc, private, message)
+}

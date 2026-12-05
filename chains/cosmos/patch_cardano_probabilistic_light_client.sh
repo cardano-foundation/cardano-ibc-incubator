@@ -143,13 +143,6 @@ if [ "${APP_KIND}" = "injective" ]; then
     perl -0pi -e 's#(\t\tibctm\.NewAppModule\(\),\n)#${1}\t\tcardanoprobabilistic.NewAppModule(),\n#' "${APP_FILE}"
   fi
 elif [ "${APP_KIND}" = "ibc-go-simapp" ]; then
-  if ! grep -q 'cardanoprobabilistic.InstallHostLiveness(app)' "${APP_FILE}"; then
-    perl -0pi -e 's#(app.SetAnteHandler\(anteHandler\))#${1}\n\tcardanoprobabilistic.InstallHostLiveness(app)#' "${APP_FILE}"
-  fi
-  if ! grep -q 'cardanoprobabilistic.InstallHostLiveness(app)' "${APP_FILE}"; then
-    echo "[cardano-light-client-patch] failed to install host continuity hooks" >&2
-    exit 1
-  fi
   if ! grep -q "${CLIENT_IMPORT}" "${APP_FILE}"; then
     perl -0pi -e "s#(ibctm \"github.com/cosmos/ibc-go/v${IBC_GO_MAJOR}/modules/light-clients/07-tendermint\"\n)#\$1\tcardanoprobabilistic \"${CLIENT_IMPORT}\"\n#" "${APP_FILE}"
   fi
@@ -208,11 +201,8 @@ from pathlib import Path
 path = Path(sys.argv[1])
 kind, major = sys.argv[2:]
 source = path.read_text()
-if kind == "injective" and "cardanoprobabilistic.InstallHostLiveness(app)" not in source:
-    ante = "app.SetAnteHandler(anteHandler)"
-    if ante not in source:
-        raise SystemExit("Cannot identify the Injective host continuity hook")
-    source = source.replace(ante, ante + "\n\t\tcardanoprobabilistic.InstallHostLiveness(app)", 1)
+# Earlier patchers installed this call in both host apps.
+source = re.sub(r"(?m)^[ \t]*cardanoprobabilistic\.InstallHostLiveness\(app\)[ \t]*\n", "", source)
 if kind in ("injective", "ibc-go-simapp"):
     mounted = re.search(r"\bapp\.MountKVStores\((app\.keys|keys)\)", source)
     if mounted is None:

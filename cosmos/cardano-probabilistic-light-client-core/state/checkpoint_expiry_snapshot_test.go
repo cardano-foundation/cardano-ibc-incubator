@@ -31,7 +31,8 @@ func newSnapshotExpiryFixture(t *testing.T) *compactExpiryFixture {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, evidence.Client, evidence.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
+
+	certifyTestEpoch(t, ctx, cdc, private, client, evidence.Header.NewEpochContext)
 	return &compactExpiryFixture{ctx, cdc, private, shared, client, evidence, start}
 }
 
@@ -130,12 +131,8 @@ func TestSnapshotStagingCannotReservePermissionPastCheckpointExpiry(t *testing.T
 	header.DescendantBlocks = header.DescendantBlocks[:24]
 	plan := f.stage(t, header, nil)
 	activate := f.activation(t, plan)
-	previous := testHostProgress(f.ctx)
 	f.ctx.Height++
 	f.ctx.Time = f.start.Add(48 * time.Hour)
-	progress, err := AdvanceHostProgress(f.ctx, previous)
-	require.NoError(t, err)
-	f.ctx.HostProgress = func(Context) *HostProgress { return progress }
 	session, err := loadObservationSession(f.shared, f.client, plan.SessionID[:])
 	require.NoError(t, err)
 	expired, err := session.expired(f.ctx)
@@ -148,11 +145,11 @@ func TestSnapshotStagingCannotReservePermissionPastCheckpointExpiry(t *testing.T
 
 func TestSnapshotProposalResponseWindowMustFitRemainingCheckpointLifetime(t *testing.T) {
 	f := newSnapshotExpiryFixture(t)
-	f.ctx.Time = f.start.Add(f.client.TrustingPeriod - SharedSnapshotChallengePeriod + time.Hour)
+	f.ctx.Time = f.start.Add(f.client.TrustingPeriod - VerificationRetentionGracePeriod + time.Hour)
 	plan := f.stage(t, f.evidence.Header, nil)
 	require.Equal(t, Active, f.client.Status(f.ctx, f.private, f.cdc))
 	before := f.client.LatestCheckpointTimestamp
 	err := f.client.VerifyClientMessage(f.ctx, f.cdc, f.private, f.activation(t, plan))
-	require.ErrorContains(t, err, "entire response window")
+	require.NoError(t, err, "certification needs no response window")
 	require.Equal(t, before, f.client.LatestCheckpointTimestamp)
 }

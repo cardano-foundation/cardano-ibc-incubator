@@ -42,20 +42,21 @@ func TestSnapshotCrossEpochZeroStakeProducer(t *testing.T) {
 			cdc := jsonTestCodec{}
 			client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 			require.NoError(t, err)
-			ctx.HostProgress = testHostProgress
-			ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + time.Second)
+
+			ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + time.Second)
 			evidence := cloneNativeHeader(t, header)
 			if missingNativeStake {
 				// This is a false omission in the applicable epoch, unlike the
 				// legitimate zero in the preceding anchor epoch.
 				evidence.NewEpochContext.StakeDistribution = cloneStakeDistributionEntries(previous)
 			}
+			certifyTestEpoch(t, ctx, cdc, private, client, header.NewEpochContext)
 			plan, err := BuildObservationPlan(client, evidence, nil, uint64(len(previous)), 1)
 			require.NoError(t, err)
 			for _, step := range plan.Steps {
 				chunk := step.ObservationChunk
-				if missingNativeStake && len(chunk.Blocks) == 1 && chunk.Blocks[0].Height.RevisionHeight == 1002 {
-					require.ErrorContains(t, client.VerifyClientMessage(ctx, cdc, private, step), "issuer has no sealed stake row: epoch 8")
+				if missingNativeStake && chunk.Operation == ObservationAppendStake && chunk.Sequence == plan.Steps[1].ObservationChunk.Sequence {
+					require.ErrorContains(t, client.VerifyClientMessage(ctx, cdc, private, step), "differs from the Mithril-certified distribution")
 					return
 				}
 				runObservationStep(t, ctx, cdc, private, client, step)

@@ -137,7 +137,7 @@ func newProbabilisticTestModule(t *testing.T, keyName string) (sdk.Context, stor
 
 	storeProvider := clienttypes.NewStoreProvider(runtime.NewKVStoreService(key))
 	clientID := "08-cardano-probabilistic-0"
-	return withTestHostProgress(ctx), storeProvider.ClientStore(ctx, clientID), NewLightClientModule(newProbabilisticTestCodec(), storeProvider), clientID
+	return (ctx), storeProvider.ClientStore(ctx, clientID), NewLightClientModule(newProbabilisticTestCodec(), storeProvider), clientID
 }
 
 func findEventByType(t *testing.T, events sdk.Events, eventType string) sdk.Event {

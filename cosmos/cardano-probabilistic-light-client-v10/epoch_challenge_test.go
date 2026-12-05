@@ -39,8 +39,11 @@ func TestEpochChallengeBlocksValidProofsUntilHostDeadline(t *testing.T) {
 			require.Len(t, cs.EpochContextChallenges, 1)
 			// The bootstrap table is Mithril-certified, so it needs no response window.
 			require.Equal(t, uint64(ctx.BlockTime().UnixNano()), cs.epochChallenge(7).UsableAfterUnixNs)
-			// An uncertified table waits for its response window.
-			cs.EpochContextChallenges = []*EpochContextChallenge{{Epoch: cs.CurrentEpoch, UsableAfterUnixNs: uint64(ctx.BlockTime().Add(state.SharedSnapshotChallengePeriod).UnixNano())}}
+			// Simulate a client stored by an older binary without its certificate.
+			rootKey := binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint64([]byte("mithrilStakeRoot/"), cs.VerificationGeneration), cs.CurrentEpoch)
+			certified := store.Get(rootKey)
+			require.NotEmpty(t, certified)
+			store.Delete(rootKey)
 
 			path := commitmenttypesv2.NewMerklePath([]byte("ibc"), key)
 			verify := func(offset time.Duration, blockHeight int64) error {
@@ -51,30 +54,31 @@ func TestEpochChallengeBlocksValidProofsUntilHostDeadline(t *testing.T) {
 				return cs.VerifyNonMembership(host, store, cdc, cs.LatestHeight, 0, 0, proof, path)
 			}
 			require.ErrorIs(t, verify(0, 100), ErrEpochContextPending)
-			require.ErrorIs(t, verify(state.SharedSnapshotChallengePeriod-time.Nanosecond, 1_000_000), ErrEpochContextPending)
-			require.ErrorIs(t, verify(state.SharedSnapshotChallengePeriod, 101), ErrEpochContextPending)
-			require.ErrorIs(t, verify(state.SharedSnapshotChallengePeriod+time.Nanosecond, 101), ErrEpochContextPending)
-			require.NoError(t, verify(state.SharedSnapshotChallengePeriod+2*time.Nanosecond, 101))
-			// Registering the client without the host hooks must fail closed.
+			require.ErrorIs(t, verify(state.VerificationRetentionGracePeriod-time.Nanosecond, 1_000_000), ErrEpochContextPending)
+			require.ErrorIs(t, verify(state.VerificationRetentionGracePeriod, 101), ErrEpochContextPending)
+			require.ErrorIs(t, verify(state.VerificationRetentionGracePeriod+time.Nanosecond, 101), ErrEpochContextPending)
+			require.ErrorIs(t, verify(24*time.Hour, 102), ErrEpochContextPending)
+			store.Set(rootKey, certified)
+			require.NoError(t, verify(0, 100))
 			unwired := ctx.WithContext(context.Background()).WithBlockTime(ctx.BlockTime().Add(time.Hour))
 			if membership {
-				require.ErrorIs(t, cs.VerifyMembership(unwired, store, cdc, cs.LatestHeight, 0, 0, proof, path, value), ErrEpochContextPending)
+				require.NoError(t, cs.VerifyMembership(unwired, store, cdc, cs.LatestHeight, 0, 0, proof, path, value))
 			} else {
-				require.ErrorIs(t, cs.VerifyNonMembership(unwired, store, cdc, cs.LatestHeight, 0, 0, proof, path), ErrEpochContextPending)
+				require.NoError(t, cs.VerifyNonMembership(unwired, store, cdc, cs.LatestHeight, 0, 0, proof, path))
 			}
 			// The IBC delay is an additional requirement, not a replacement.
-			host := ctx.WithBlockTime(ctx.BlockTime().Add(state.SharedSnapshotChallengePeriod)).WithBlockHeight(101)
+			host := ctx.WithBlockTime(ctx.BlockTime().Add(state.VerificationRetentionGracePeriod)).WithBlockHeight(101)
 			if membership {
-				require.ErrorIs(t, cs.VerifyMembership(host, store, cdc, cs.LatestHeight, uint64(state.SharedSnapshotChallengePeriod+time.Minute), 0, proof, path, value), ErrDelayPeriodNotPassed)
+				require.ErrorIs(t, cs.VerifyMembership(host, store, cdc, cs.LatestHeight, uint64(state.VerificationRetentionGracePeriod+time.Minute), 0, proof, path, value), ErrDelayPeriodNotPassed)
 			} else {
-				require.ErrorIs(t, cs.VerifyNonMembership(host, store, cdc, cs.LatestHeight, uint64(state.SharedSnapshotChallengePeriod+time.Minute), 0, proof, path), ErrDelayPeriodNotPassed)
+				require.ErrorIs(t, cs.VerifyNonMembership(host, store, cdc, cs.LatestHeight, uint64(state.VerificationRetentionGracePeriod+time.Minute), 0, proof, path), ErrDelayPeriodNotPassed)
 			}
 			cs.FrozenHeight = FrozenHeight
-			require.ErrorIs(t, verify(state.SharedSnapshotChallengePeriod+time.Hour, 102), clienttypes.ErrClientFrozen)
+			require.ErrorIs(t, verify(state.VerificationRetentionGracePeriod+time.Hour, 102), clienttypes.ErrClientFrozen)
 			cs.FrozenHeight = ZeroHeight()
 			cs.EpochContextChallenges = nil
-			require.NoError(t, verify(state.SharedSnapshotChallengePeriod+time.Hour, 102))
-			require.ErrorIs(t, cs.verifyEpochUsable(ctx, 999), ErrEpochContextPending)
+			require.NoError(t, verify(state.VerificationRetentionGracePeriod+time.Hour, 102))
+			require.ErrorIs(t, cs.verifyEpochUsable(ctx, store, 999), ErrEpochContextPending)
 		})
 	}
 }

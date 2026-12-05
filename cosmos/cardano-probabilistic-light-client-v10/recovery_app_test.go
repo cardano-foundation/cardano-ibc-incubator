@@ -33,7 +33,7 @@ func newBoundaryTestApp(t *testing.T, now time.Time) (*simapp.SimApp, sdk.Contex
 	t.Cleanup(func() { require.NoError(t, app.Close()) })
 	RegisterInterfaces(app.InterfaceRegistry())
 	ctx := app.NewContextLegacy(false, cmtproto.Header{ChainID: "boundary-test-1", Height: 100, Time: now})
-	ctx = withTestHostProgress(ctx)
+	ctx = (ctx)
 	provider := clienttypes.NewStoreProvider(runtime.NewKVStoreService(app.GetKey(exported.StoreKey)))
 	module := NewLightClientModule(app.AppCodec(), provider)
 	app.IBCKeeper.ClientKeeper.AddRoute(ModuleName, &module)
@@ -94,7 +94,6 @@ func nativeSettlementHeaderAtAnchor(t *testing.T, original *ProbabilisticHeader,
 
 // Register the same client route as the compatibility profile's simd.
 func registerCapacityClient(app *simapp.SimApp) {
-	InstallHostLiveness(app)
 	RegisterInterfaces(app.InterfaceRegistry())
 	provider := clienttypes.NewStoreProvider(runtime.NewKVStoreService(app.GetKey(exported.StoreKey)))
 	module := NewLightClientModule(app.AppCodec(), provider)

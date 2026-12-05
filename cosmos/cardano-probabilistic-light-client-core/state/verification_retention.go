@@ -39,7 +39,7 @@ func retainVerification(store storetypes.KVStore, cs *ClientState, kind Retentio
 	return nil
 }
 func retentionDeadline(cs *ClientState, now uint64) uint64 {
-	duration := uint64(cs.TrustingPeriod) + uint64(SharedSnapshotChallengePeriod)
+	duration := uint64(cs.TrustingPeriod) + uint64(VerificationRetentionGracePeriod)
 	if math.MaxUint64-now < duration {
 		return math.MaxUint64
 	}

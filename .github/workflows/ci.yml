@@ -1841,7 +1841,7 @@ jobs:
       - name: Export authoritative epoch-usability responses
         run: |
           fixture="${RUNNER_TEMP}/probabilistic-epoch-usability.json"
-          HERMES_EPOCH_USABILITY_FIXTURE="${fixture}" go -C cosmos/cardano-probabilistic-light-client-core test ./state -run '^TestEpochUsabilityAcrossHaltAndCertification$' -count=1
+          HERMES_EPOCH_USABILITY_FIXTURE="${fixture}" go -C cosmos/cardano-probabilistic-light-client-core test ./state -run '^TestEpochUsabilityRequiresCertification$' -count=1
           echo "HERMES_EPOCH_USABILITY_FIXTURE=${fixture}" >> "${GITHUB_ENV}"
 
       - name: Setup Rust
