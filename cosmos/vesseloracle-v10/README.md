@@ -35,8 +35,9 @@ The original dependency-injection configuration belonged to the removed chain
 application and is intentionally not retained. Authority selection and module
 wiring are therefore explicit responsibilities of the integrating application.
 
-The preserved Cardano Gateway adapter and inactive endpoints are documented in
-[`docs/vesseloracle.md`](../../docs/vesseloracle.md).
+### Cardano Gateway integration
+
+The [packet adapter](../../cardano/gateway/src/shared/types/apps/async-icq/vesseloracle-icq.ts) encodes VesselOracle queries and decodes acknowledgements. Once a target chain serves the queries above on `icqhost`, register `VesseloracleIcqService` and `VesseloracleIcqController` in the Gateway’s `ApiModule` to expose the endpoints.
 
 ## Maintenance
 

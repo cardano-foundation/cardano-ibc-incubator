@@ -38,9 +38,7 @@ ibcRouter.AddRoute(asyncicq.PortID, icqHost)
 Query policy remains application-specific. An empty allowlist rejects every
 incoming query.
 
-The dormant VesselOracle contract and Cardano Gateway adapter are retained
-separately for possible future activation; see
-[`docs/vesseloracle.md`](../../docs/vesseloracle.md).
+For the query paths used by the dormant Cardano integration, see the [VesselOracle module](../vesseloracle-v10/README.md#integration).
 
 ## Host Guarantees
 
