@@ -152,6 +152,19 @@ func TestMithrilGasAcrossSDKExecutionPaths(t *testing.T) {
 					require.Equal(t, simulationGas, gas.GasUsed)
 				}
 			}
+			if budget == 3_000_000 {
+				// Reuse the same signed update. The last store write must fit too.
+				block := *params.Block
+				block.MaxGas = int64(simulationGas) - 1
+				limited := params
+				limited.Block = &block
+				require.NoError(t, app.StoreConsensusParams(context(), limited))
+				gas, _, err := app.Simulate(wire)
+				require.ErrorContains(t, err, "Mithril certificate update")
+				require.Greater(t, gas.GasUsed, uint64(block.MaxGas))
+				require.Equal(t, before, recoveryStoreSnapshot(t, clientStore()))
+				require.NoError(t, app.StoreConsensusParams(context(), params))
+			}
 			check, err := app.CheckTx(&abci.RequestCheckTx{Tx: wire, Type: abci.CheckTxType_New})
 			require.NoError(t, err)
 			if budget == 36_000_000 {

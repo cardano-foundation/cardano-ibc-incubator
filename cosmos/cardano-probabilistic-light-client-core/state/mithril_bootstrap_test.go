@@ -188,30 +188,35 @@ func TestBootstrapCompletionUsesHostGasLimit(t *testing.T) {
 	ctx := bootstrapContext(consensus, shared)
 	cdc := jsonTestCodec{}
 	require.NoError(t, compact.Initialize(ctx, cdc, private, initial))
-	verify := func(step *ProbabilisticHeader, meter storetypes.GasMeter) error {
+	verify := func(step *ProbabilisticHeader, meter storetypes.GasMeter, simulationLimit uint64) error {
 		prices := storetypes.KVGasConfig()
 		prices.WriteCostFlat = MaxVerificationWorkGas + 1
 		txPrivate := gaskv.NewStore(private.CacheWrap().(storetypes.CacheKVStore), meter, prices)
 		txShared := gaskv.NewStore(shared.CacheWrap().(storetypes.CacheKVStore), meter, storetypes.KVGasConfig())
 		txCtx := bootstrapContext(consensus, txShared)
 		txCtx.ConsumeGas, txCtx.GasConsumed = meter.ConsumeGas, meter.GasConsumed
+		txCtx.MithrilSimulationGasLimit = simulationLimit
 		fresh, _ := GetClientState(private, cdc)
 		return fresh.VerifyClientMessage(txCtx, cdc, txPrivate, step)
 	}
 	require.Greater(t, len(steps), 1)
-	require.ErrorContains(t, verify(steps[0], storetypes.NewInfiniteGasMeter()), "exceeded its metered gas envelope")
+	require.ErrorContains(t, verify(steps[0], storetypes.NewInfiniteGasMeter(), 0), "exceeded its metered gas envelope")
 	fresh, _ := GetClientState(private, cdc)
 	for _, step := range steps[:len(steps)-1] {
 		runObservationStep(t, ctx, cdc, private, fresh, step)
 	}
 	final := steps[len(steps)-1]
 	simulation := storetypes.NewInfiniteGasMeter()
-	require.NoError(t, verify(final, simulation))
+	require.NoError(t, verify(final, simulation, 0))
 	used := simulation.GasConsumed()
 	require.Greater(t, used, MaxVerificationWorkGas)
-	require.NoError(t, verify(final, storetypes.NewGasMeter(used)))
+	require.NoError(t, verify(final, storetypes.NewInfiniteGasMeter(), used))
+	require.PanicsWithValue(t, storetypes.ErrorOutOfGas{Descriptor: "Mithril bootstrap completion"}, func() {
+		_ = verify(final, storetypes.NewInfiniteGasMeter(), used-1)
+	})
+	require.NoError(t, verify(final, storetypes.NewGasMeter(used), 0))
 	defer func() { require.IsType(t, storetypes.ErrorOutOfGas{}, recover()) }()
-	verify(final, storetypes.NewGasMeter(used-1))
+	verify(final, storetypes.NewGasMeter(used-1), 0)
 }
 
 func TestBootstrapCertificationOf5376PoolsFitsOneOperation(t *testing.T) {
