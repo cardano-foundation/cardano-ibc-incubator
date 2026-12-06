@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/hex"
 	"math"
 	"testing"
 
@@ -165,10 +166,12 @@ func TestSignedBlockRejectsSuppliedEpochScheduleChanges(t *testing.T) {
 					block.HeaderCbor = fixture.headerCbor
 				}
 				// Establish that the untouched signature and VRF evidence is valid.
-				_, err := fixture.clientState.authenticateProbabilisticBlock(block, "bridge", []*EpochContext{fixture.epochContext}, map[string]uint64{}, false, testNonceTracker(t, block, []*EpochContext{fixture.epochContext}), testPoolRegistryTracker(t, block, []*EpochContext{fixture.epochContext}))
+				pool := hex.EncodeToString(fixture.decodedHeader.IssuerVkey().Hash().Bytes())
+				counters := map[string]uint64{pool: 8}
+				_, err := fixture.clientState.authenticateProbabilisticBlock(block, "bridge", []*EpochContext{fixture.epochContext}, counters, false, testNonceTracker(t, block, []*EpochContext{fixture.epochContext}), testPoolRegistryTracker(t, block, []*EpochContext{fixture.epochContext}))
 				require.NoError(t, err)
 				tc.mutate(block, fixture.epochContext)
-				_, err = fixture.clientState.authenticateProbabilisticBlock(block, "bridge", []*EpochContext{fixture.epochContext}, map[string]uint64{}, false, testNonceTracker(t, block, []*EpochContext{fixture.epochContext}), testPoolRegistryTracker(t, block, []*EpochContext{fixture.epochContext}))
+				_, err = fixture.clientState.authenticateProbabilisticBlock(block, "bridge", []*EpochContext{fixture.epochContext}, counters, false, testNonceTracker(t, block, []*EpochContext{fixture.epochContext}), testPoolRegistryTracker(t, block, []*EpochContext{fixture.epochContext}))
 				require.ErrorContains(t, err, tc.want)
 			})
 		}
