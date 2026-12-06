@@ -12,7 +12,7 @@ import {
   ProbabilisticHeader,
 } from '@cardano-ibc/proto-types/ibc/lightclients/probabilistic/v1/probabilistic';
 import { QueryNewClientRequest, QueryNewClientResponse } from '@cardano-ibc/proto-types/ibc/core/client/v1/query';
-import { QueryService } from '../services/query.service';
+import { MAX_STAKE_ENTRIES, QueryService } from '../services/query.service';
 import { queryPraosNoncesAtPoint } from '../../shared/helpers/ogmios';
 
 // These integration cases start a real Mithril aggregator and Go preparer.
@@ -60,7 +60,7 @@ function localAggregator(epoch: bigint, table: { pool_id: string; stake: bigint 
   });
 }
 
-async function setup(network = 'Preview', stakeRows = 13, mithril = true) {
+async function setup(network = 'Preview', stakeRows = 13, { mithril = true, fullTurnover = false, poolPrefix = '' } = {}) {
   const raw = JSON.parse(
     gunzipSync(
       readFileSync(
@@ -75,13 +75,36 @@ async function setup(network = 'Preview', stakeRows = 13, mithril = true) {
     raw.client[field] = { seconds: String(BigInt(raw.client[field]) / 1_000_000_000n), nanos: 0 };
   const client = ClientState.fromJSON(raw.client);
   const consensus = ConsensusState.fromJSON(raw.consensus);
-  for (let index = client.epoch_stake_distribution.length; index < stakeRows; index++) {
-    const key = createHash('sha256').update(`initial-pool-${index}`).digest();
+  // Current producers and the previous five epochs use disjoint pool IDs.
+  const registeredPools = fullTurnover ? 6 * stakeRows : stakeRows;
+  const registry = client.latest_checkpoint_pool_registry!;
+  for (let index = client.epoch_stake_distribution.length; index < registeredPools; index++) {
+    const key = createHash('sha256').update(`initial-pool-${poolPrefix}${index}`).digest();
     const binding = { pool_id: bech32.encode('pool', bech32.toWords(key.subarray(0, 28))), vrf_key_hash: key, first_registration_slot: 1n };
-    client.latest_checkpoint_pool_registry!.pools.push({ registration: binding, registered: true, pending_vrf_key_hash: new Uint8Array(), pending_effective_epoch: 0n, retirement_epoch: 0n });
-    client.latest_checkpoint_pool_registry!.mark.push(binding);
-    client.latest_checkpoint_pool_registry!.effective.push(binding);
-    client.epoch_stake_distribution.push({ ...binding, stake: 1n, relative_stake_numerator: 1n, relative_stake_denominator: 1n });
+    registry.pools.push({ registration: binding, registered: true, pending_vrf_key_hash: new Uint8Array(), pending_effective_epoch: 0n, retirement_epoch: 0n });
+    registry.mark.push(binding);
+    registry.effective.push(binding);
+    if (index < stakeRows) {
+      const stake = fullTurnover ? 1_234_567_890_123n : 1n;
+      client.epoch_stake_distribution.push({ ...binding, stake, relative_stake_numerator: 1n, relative_stake_denominator: 1n });
+    }
+  }
+  const counters = new Map<string, bigint>();
+  if (fullTurnover) {
+    for (const pool of registry.pools) {
+      pool.pending_vrf_key_hash = createHash('sha256').update(pool.registration!.vrf_key_hash).digest();
+      pool.pending_effective_epoch = client.current_epoch + 1n;
+      counters.set(pool.registration!.pool_id, 1n);
+    }
+    registry.mark = registry.mark.map((binding) => ({
+      ...binding,
+      vrf_key_hash: createHash('sha256').update(binding.pool_id).digest(),
+    }));
+    client.latest_checkpoint_pool_production!.pools = registry.effective.map((binding, index) => ({
+      pool_id: binding.pool_id,
+      produced_current_epoch: index < stakeRows,
+      completed_epochs_bitmap: index < stakeRows ? 0 : 1 << (Math.floor(index / stakeRows) - 1),
+    }));
   }
   const total = client.epoch_stake_distribution.reduce((sum, row) => sum + row.stake, 0n);
   client.epoch_stake_distribution.forEach((row) => { row.relative_stake_numerator = row.stake; row.relative_stake_denominator = total; });
@@ -137,7 +160,7 @@ async function setup(network = 'Preview', stakeRows = 13, mithril = true) {
     }),
     findInitialPoolRegistryAtBlock: jest.fn().mockResolvedValue(client.latest_checkpoint_pool_registry),
     findObservedPoolProductionAtBlock: jest.fn().mockResolvedValue(client.latest_checkpoint_pool_production),
-    findOperationalCertificateCountersAtBlock: jest.fn().mockResolvedValue(new Map()),
+    findOperationalCertificateCountersAtBlock: jest.fn().mockResolvedValue(counters),
     findDescendantBlocks: jest.fn().mockRejectedValue(new Error('Creation must not require settlement descendants')),
   };
   const nonce = client.latest_checkpoint_nonce_state!;
@@ -211,8 +234,8 @@ it.each(['Custom', 'Preview'])(
   },
 );
 
-it('resumes a 4000-row initialization and exposes each bounded import through completion', async () => {
-  const { service, create, history, block } = await setup('Preview', 4000);
+it('resumes a 5376-row initialization and exposes each bounded import through completion', async () => {
+  const { service, create, history, block } = await setup('Preview', MAX_STAKE_ENTRIES, { fullTurnover: true });
   const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
   const records = [Buffer.from(QueryNewClientResponse.encode(initial).finish()).toString('base64')];
   const restarted = create();
@@ -224,9 +247,11 @@ it('resumes a 4000-row initialization and exposes each bounded import through co
       initialization_sequence: sequence,
     });
     const response = await restarted.queryNewClient(request);
-    expect(response.client_state).toEqual(initial.client_state);
+    expect(response.client_state!.type_url).toBe(initial.client_state!.type_url);
+    expect(Buffer.from(response.client_state!.value).equals(initial.client_state!.value)).toBe(true);
     const retry = await restarted.queryNewClient(request);
-    expect(retry.initialization_message).toEqual(response.initialization_message);
+    expect(retry.initialization_message!.type_url).toBe(response.initialization_message!.type_url);
+    expect(Buffer.from(retry.initialization_message!.value).equals(response.initialization_message!.value)).toBe(true);
     const chunk = ProbabilisticHeader.decode(response.initialization_message!.value).observation_chunk!;
     expect(chunk.sequence).toBe(sequence);
     expect(response.initialization_message!.value.length).toBeLessThan(900000);
@@ -295,7 +320,7 @@ it('reports the preparer input limit when the child closes stdin mid-write', asy
 });
 
 it('refuses to prepare a client without a Mithril aggregator', async () => {
-  const { service, history } = await setup('Preview', 13, false);
+  const { service, history } = await setup('Preview', 13, { mithril: false });
   await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }))).rejects.toThrow(
     'requires MITHRIL_ENDPOINT',
   );
@@ -358,3 +383,46 @@ it('bootstraps with every certified pool instead of a partial table and syntheti
   expect(requiredPools).toEqual(expect.arrayContaining(originalPools));
   expect(requiredPools).not.toContain(`__historical_unproduced_stake__:${block.epochNo}`);
 });
+
+describe('one batch of bootstrap headroom under full producer turnover', () => {
+  const reserveRows = MAX_STAKE_ENTRIES + 128;
+  let buildDirectory: string;
+  let preparer: string;
+
+  beforeAll(() => {
+    // Only this test binary may accept the reserve batch. Exercise the real
+    // planner with its normal input, output and import limits.
+    buildDirectory = mkdtempSync(join(tmpdir(), 'checkpoint-headroom-'));
+    preparer = join(buildDirectory, 'prepare-client');
+    const cosmos = resolve(__dirname, '../../../../../cosmos');
+    const capacity = join(cosmos, 'cardano-probabilistic-light-client-core/state/capacity.go');
+    const source = readFileSync(capacity, 'utf8');
+    const declaration = new RegExp(`(MaxStakeEntries\\s*=\\s*)${MAX_STAKE_ENTRIES}\\b`);
+    expect(source).toMatch(declaration);
+    const replacement = join(buildDirectory, 'capacity.go');
+    writeFileSync(replacement, source.replace(declaration, (_, prefix) => prefix + reserveRows));
+    const overlay = join(buildDirectory, 'overlay.json');
+    writeFileSync(overlay, JSON.stringify({ Replace: { [capacity]: replacement } }));
+    const result = spawnSync('go', ['build', '-overlay', overlay, '-o', preparer, './cmd/prepare-client'], {
+      cwd: join(cosmos, 'cardano-probabilistic-light-client-v8'),
+      env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '1' },
+      encoding: 'utf8',
+    });
+    if (result.status !== 0) throw new Error(`Building the calibration preparer failed: ${result.stderr}`);
+  }, 300_000);
+
+  afterAll(() => rmSync(buildDirectory, { recursive: true, force: true }));
+
+  it.each(['', 'b-', 'c-', 'd-'])('prepares the reserve batch with pool ID prefix "%s"', async (poolPrefix) => {
+    process.env.CARDANO_CLIENT_PREPARER = preparer;
+    const { service } = await setup('Preview', reserveRows, { fullTurnover: true, poolPrefix });
+    const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
+    expect(ClientState.decode(initial.client_state!.value).bootstrap_pending).toBe(true);
+  }, 120_000);
+});
+
+it('refuses to prepare a 5377-row certified election table', async () => {
+  const { service } = await setup('Preview', 5377);
+  await expect(service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n })))
+    .rejects.toThrow(/stake table exceeds the challenge capacity bound|stake table must have 1 to 5376 pools/);
+}, 60_000);

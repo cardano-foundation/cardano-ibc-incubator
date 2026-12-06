@@ -1,0 +1,124 @@
+{
+  "measurement": "Local Gateway and Go preparer using a Mithril-certified table. For points above the proposed cap the survey allowed larger tables. The byte, step and gas budgets stayed fixed.",
+  "fixture": "Each of six epochs has a disjoint set of producers. All identities remain registered with mark and effective bindings, a pending key change and an operational certificate counter. Only the current set has nonzero stake. The packet snapshot is the native boundary control fixture.",
+  "limits": {
+    "preparer_stdin_bytes": 33554432,
+    "rows_per_batch": 128,
+    "bootstrap_steps": 4096,
+    "verification_work_gas": 26000000,
+    "operation_gas": 36000000
+  },
+  "selection": {
+    "measured_last_fitting_active_rows": 4753,
+    "first_oversized_active_rows": 4754,
+    "whole_batches_that_fit": 37,
+    "whole_batches_reserved_in_encoded_input": 1,
+    "selected_active_rows": 4608,
+    "free_input_bytes_at_selected_rows": 1027099
+  },
+  "gateway": [
+    {
+      "active_rows": 4000,
+      "registered_pools": 24000,
+      "preparer_input_bytes": 28235665,
+      "prepared": true,
+      "imports": 3259
+    },
+    {
+      "active_rows": 4608,
+      "registered_pools": 27648,
+      "preparer_input_bytes": 32527333,
+      "prepared": true,
+      "imports": 3471
+    },
+    {
+      "active_rows": 4736,
+      "registered_pools": 28416,
+      "preparer_input_bytes": 33430845,
+      "prepared": true,
+      "imports": 3549
+    },
+    {
+      "active_rows": 4753,
+      "registered_pools": 28518,
+      "preparer_input_bytes": 33550833,
+      "prepared": true,
+      "imports": 3551
+    },
+    {
+      "active_rows": 4754,
+      "registered_pools": 28524,
+      "preparer_input_bytes": 33557901,
+      "prepared": false
+    },
+    {
+      "active_rows": 5000,
+      "registered_pools": 30000,
+      "preparer_input_bytes": 35294333,
+      "prepared": false
+    }
+  ],
+  "v8_sdk_bootstrap": {
+    "active_rows": 4608,
+    "all_imports_applied": 3471,
+    "peak_verify_and_update_gas": 22978793
+  },
+  "core_gas_at_selected_rows": {
+    "bootstrap_completion": 5377767,
+    "identical_root_recovery": 4679251,
+    "distinct_root_recovery": 8917406
+  },
+  "same_active_table_with_one_previous_cohort": {
+    "active_rows": 5000,
+    "registered_pools": 10000,
+    "preparer_input_bytes": 13507665,
+    "imports": 3239
+  },
+  "host_only_survey": {
+    "scope": "Local tests with a higher experimental stake cap. These paths do not create a client through Gateway.",
+    "signed_epoch_transition": {
+      "active_rows": 16384,
+      "headers": 128,
+      "full_bodies": 97,
+      "v8_peak_gas": 15346625,
+      "v10_peak_gas": 15356694
+    },
+    "distinct_root_recovery": [
+      {
+        "active_rows": 32768,
+        "completed": true,
+        "activation_gas": 22587958
+      },
+      {
+        "active_rows": 40960,
+        "completed": false,
+        "reason": "exceeded the 26 million verification work gas allowance"
+      }
+    ]
+  },
+  "two_epoch_native_comparison": {
+    "active_rows": 12416,
+    "registered_pools": 24832,
+    "preparer_input_bytes": 33540753,
+    "imports": 3819,
+    "committed_transactions": 3820,
+    "application_restarted_after_import": 16,
+    "peak_execution_gas": 24055129,
+    "peak_requested_gas": 43290197,
+    "checkpoint_matches_gateway": true
+  },
+  "native_injective_at_selected_rows": {
+    "injective_commit": "6632cef271f7482f39f9c5d4b085adc1370e8b7e",
+    "active_rows": 4608,
+    "registered_pools": 27648,
+    "imports": 3471,
+    "committed_transactions": 3472,
+    "restart_after_import": 16,
+    "status_after_completion": "Active",
+    "checkpoint_matches_gateway": true,
+    "all_check_recheck_execution_passed": true,
+    "peak_signed_bytes": 10293,
+    "peak_execution_gas": 23131885,
+    "peak_requested_gas": 41628357
+  }
+}

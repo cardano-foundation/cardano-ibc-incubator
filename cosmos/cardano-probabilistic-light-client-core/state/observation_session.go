@@ -310,7 +310,7 @@ func appendObservationStake(store storetypes.KVStore, session *observationSessio
 	}
 	count := uint32(len(rows) / 36)
 	// Table boundaries are fixed by the committed row count. Authentic prefixes
-	// must not turn a 32-step table upload into 4,000 separate transactions.
+	// must not turn a 42-step table upload into 5,376 separate transactions.
 	expected := session.TableRows - session.RowsRead
 	if expected > maxObservationRowsPerStep {
 		expected = maxObservationRowsPerStep

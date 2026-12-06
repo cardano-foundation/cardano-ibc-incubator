@@ -1,0 +1,184 @@
+{
+  "scope": "Synthetic cold starts with disjoint producer sets in the current and five previous epochs. Each identity remains registered with mark/effective bindings, pending keys, production history and an operational certificate counter. Only the current cohort has nonzero stake. The packet snapshot is fixed.",
+  "pool_keys": "SHA-256 of initial-pool- plus one of the prefixes in layout_order plus the decimal row index. The original 13 fixture pools are retained in each layout.",
+  "layout_order": [
+    "",
+    "b-",
+    "c-",
+    "d-"
+  ],
+  "limits": {
+    "preparer_input_bytes": 67108864,
+    "returned_plan_bytes": 33554432,
+    "bootstrap_imports": 4096,
+    "stake_rows_per_batch": 128,
+    "operation_gas": 36000000,
+    "verification_work_gas": 26000000
+  },
+  "selection": {
+    "whole_batches_fitting_all_layouts": 43,
+    "reserved_growth_batches": 1,
+    "supported_batches": 42,
+    "certified_active_pools": 5376,
+    "registered_pools_in_workload": 32256,
+    "first_failing_batch_count": 44
+  },
+  "measurement": "The survey varied only the stake cap. The preparer counted the steps in rejected plans before returning the normal limit error. A missing output size means no plan was returned. Output bytes vary slightly with the test certificate.",
+  "gateway": [
+    {
+      "active_rows": 5120,
+      "preparer_input_bytes": 36141373,
+      "imports": [
+        3757,
+        3677,
+        3738,
+        3799
+      ],
+      "returned_plan_bytes": [
+        17977684,
+        17899796,
+        17955927,
+        18013486
+      ]
+    },
+    {
+      "active_rows": 5248,
+      "preparer_input_bytes": 37044881,
+      "imports": [
+        3827,
+        3769,
+        3814,
+        3888
+      ],
+      "returned_plan_bytes": [
+        18415934,
+        18361572,
+        18397983,
+        18474541
+      ]
+    },
+    {
+      "active_rows": 5376,
+      "preparer_input_bytes": 37948389,
+      "imports": [
+        3915,
+        3845,
+        3937,
+        3983
+      ],
+      "returned_plan_bytes": [
+        18870806,
+        18809664,
+        18889408,
+        18940386
+      ],
+      "v8_peak_import_gas": [
+        23111366,
+        23178116,
+        23539882,
+        23461745
+      ],
+      "v10_peak_import_gas": [
+        23111366,
+        23178116,
+        23539882,
+        23461745
+      ]
+    },
+    {
+      "active_rows": 5504,
+      "preparer_input_bytes": 38851901,
+      "imports": [
+        4047,
+        3967,
+        3988,
+        4065
+      ],
+      "returned_plan_bytes": [
+        19372286,
+        19302842,
+        19312757,
+        19390892
+      ],
+      "v8_peak_import_gas": [
+        23575888,
+        23506765,
+        23541783,
+        23353051
+      ],
+      "v10_peak_import_gas": [
+        23575888,
+        23506765,
+        23541783,
+        23353051
+      ]
+    },
+    {
+      "active_rows": 5632,
+      "preparer_input_bytes": 39755409,
+      "imports": [
+        4170,
+        4093,
+        4082,
+        4148
+      ],
+      "returned_plan_bytes": [
+        null,
+        19798428,
+        19774247,
+        null
+      ]
+    },
+    {
+      "active_rows": 5760,
+      "preparer_input_bytes": 40658921,
+      "imports": [
+        4295,
+        4254,
+        4174,
+        4250
+      ],
+      "returned_plan_bytes": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  ],
+  "core_gas_at_5376": {
+    "bootstrap_completion": 6071720,
+    "identical_root_recovery": [
+      5459064,
+      5557200,
+      5658533,
+      5590529
+    ],
+    "distinct_root_recovery": [
+      10476372,
+      10671866,
+      10873139,
+      10741253
+    ]
+  },
+  "signed_epoch_transition": {
+    "v8": "passed",
+    "v10": "passed",
+    "headers": 128,
+    "full_bodies": 97
+  },
+  "native_injective_at_5376": {
+    "injective_commit": "6632cef271f7482f39f9c5d4b085adc1370e8b7e",
+    "decoder": "gouroboros v0.224.3",
+    "layout": "original",
+    "imports": 3915,
+    "committed_transactions": 3916,
+    "restarted_after_import": 16,
+    "status_after_completion": "Active",
+    "checkpoint_matches_gateway": true,
+    "all_check_recheck_execution_passed": true,
+    "peak_signed_bytes": 11573,
+    "peak_execution_gas": 23264518,
+    "peak_requested_gas": 41867097
+  }
+}
