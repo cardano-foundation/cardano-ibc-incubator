@@ -203,8 +203,17 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if err != nil {
 		return err
 	}
-	if exists && (len(saved) != 8 || counter < binary.BigEndian.Uint64(saved)) {
-		return fmt.Errorf("operational certificate counter moved backwards")
+	// The stake lookup above establishes eligibility. An eligible issuer
+	// without a checkpoint counter starts at zero.
+	var previousCounter uint64
+	if exists {
+		if len(saved) != 8 {
+			return fmt.Errorf("stored operational certificate counter has an invalid size")
+		}
+		previousCounter = binary.BigEndian.Uint64(saved)
+	}
+	if err := validateOperationalCertificateCounter(previousCounter, counter); err != nil {
+		return err
 	}
 	if envelope != nil {
 		if err := envelope.VerifyBodyCommitment(); err != nil {

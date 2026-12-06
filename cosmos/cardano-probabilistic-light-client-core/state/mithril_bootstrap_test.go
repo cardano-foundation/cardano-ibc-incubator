@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/binary"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"strings"
 	"sync"
@@ -64,6 +65,30 @@ func buildTrustedBootstrap(t testing.TB, store storetypes.KVStore, client *Clien
 
 func bootstrapContext(consensus *ConsensusState, shared storetypes.KVStore) Context {
 	return Context{Time: time.Unix(0, int64(consensus.Timestamp)), Height: 1, SelfHeight: NewHostHeight(0, 1), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
+}
+
+func TestBootstrapPreservesIssuerCounterBaseline(t *testing.T) {
+	fixture := savedNativeBoundary(t, "size")
+	recorded := mustPoolKey(t, fixture.Client.EpochStakeDistribution[0].PoolId)
+	unrecorded := mustPoolKey(t, fixture.Client.EpochStakeDistribution[1].PoolId)
+	fixture.Client.LatestCheckpointOperationalCertificateCounters = []*OperationalCertificateCounter{
+		{PoolId: recorded, SequenceNumber: 7},
+	}
+	store := dbadapter.Store{DB: dbm.NewMemDB()}
+	private := dbadapter.Store{DB: dbm.NewMemDB()}
+	ctx := bootstrapContext(fixture.Consensus, store)
+	client, _, err := initializeTrusted(t, ctx, jsonTestCodec{}, private, fixture.Client, fixture.Consensus)
+	require.NoError(t, err)
+	checkpoint, _, err := currentVerificationCheckpoint(ctx, client)
+	require.NoError(t, err)
+	counters := NewSnapshotMap(store, checkpoint.Scope, snapshotCounters)
+	raw, found, err := counters.Lookup(checkpoint.Counters, recorded)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, binary.BigEndian.AppendUint64(nil, 7), raw)
+	_, found, err = counters.Lookup(checkpoint.Counters, unrecorded)
+	require.NoError(t, err)
+	require.False(t, found)
 }
 
 // A client is created only with the anchor for the epoch before its

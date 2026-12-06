@@ -27,6 +27,18 @@ type trustedBlockState struct {
 	operationalCertificateCounters map[string]uint64
 }
 
+// Ordinary Praos headers use Word64 bounds. At MaxUint64 the upper
+// bound wraps to zero, so no successor satisfies both comparisons.
+func validateOperationalCertificateCounter(previous, next uint64) error {
+	if next < previous {
+		return errorsmod.Wrapf(ErrInvalidAcceptedBlock, "operational certificate counter %d is older than authenticated counter %d", next, previous)
+	}
+	if next > previous+1 {
+		return errorsmod.Wrapf(ErrInvalidAcceptedBlock, "operational certificate counter %d exceeds the Praos upper bound for authenticated counter %d", next, previous)
+	}
+	return nil
+}
+
 func normalizeOperationalCertificateCounters(counters []*OperationalCertificateCounter) ([]*OperationalCertificateCounter, error) {
 	byPool := make(map[string]uint64, len(counters))
 	for _, counter := range counters {
