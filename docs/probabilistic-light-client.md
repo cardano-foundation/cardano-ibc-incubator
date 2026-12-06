@@ -348,13 +348,6 @@ a disproved table cannot freeze a client whose installed table Mithril
 certified. If instead the client's own installed table is the disproved one,
 the certificate itself freezes the client.
 
-Certificates cost 2,000,000 gas each. A message carries up to eight, of at most
-512 KiB each and 880,000 bytes together, the transport budget of an observation
-step. Verifying a mainnet certificate takes about 40 ms, mostly in the exact
-lottery comparison for each claimed index.
-The client verifies them again in `UpdateState` because ibc-go's ReCheckTx path
-omits `VerifyClientMessage`.
-
 A client never starts from a stake table that only the response window
 protects. A client bootstrapped in epoch `C` is created with the anchor for
 epoch `C-1`. The final step of its bootstrap carries the certificate signed in
@@ -365,8 +358,8 @@ table and requires the two roots to be equal. It then records the root for
 epoch `C`, moves the anchor to epoch `C`, and makes the table usable after the
 next committed host block. Until the bootstrap completes the client accepts no
 `MithrilStakeCertificates`. With the largest supported table, 5,376 pools, the
-core bootstrap test measured about 6.1 million gas for the final step. The
-operation has a 36 million gas budget. A genesis builder using `InitializeFromTrustedCheckpoint` must supply
+core bootstrap test measured about 6.1 million gas for the final step. A
+genesis builder using `InitializeFromTrustedCheckpoint` must supply
 the same certificate.
 
 The bootstrap tool therefore requires an aggregator, for example
@@ -448,6 +441,12 @@ honest majority of the stake that signs Mithril certificates. A client cannot
 be created until Mithril certifies the distribution that elects its bootstrap
 epoch's leaders. If Mithril later never certifies some epoch's distribution,
 the anchor cannot advance past that epoch. Dependent updates and proofs remain blocked until the missing certificate becomes available.
+
+### Mithril verification gas
+
+Certificate updates and bootstrap completion charge the host transaction gas meter. Relayers choose a gas limit within the host's per-transaction maximum. Simulate the whole bootstrap transaction, including the stake-root calculation and state writes. Its 26 million gas figure is a benchmark target.
+
+Standalone verification, including Gateway bootstrap preparation, allows 36 million gas per call across all certificates. An on-chain update can carry up to eight certificates, each at most 512 KiB and together at most 880,000 bytes.
 
 ## Host-Chain Software Upgrades
 

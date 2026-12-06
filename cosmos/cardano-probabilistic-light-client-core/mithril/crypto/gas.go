@@ -37,7 +37,8 @@ var ErrVerificationBudget = errors.New("Mithril verification exceeds the operati
 type HostGasPanic struct{ Cause any }
 
 // Meter belongs to one message execution. It must never be shared across
-// transactions or stored on chain. A nil callback still enforces the local cap.
+// transactions or stored on chain. A host callback enforces the transaction gas
+// limit. Without one, VerificationGasLimit bounds standalone verification.
 type Meter struct {
 	consume func(uint64, string)
 	spent   uint64
@@ -68,7 +69,7 @@ func (m *Meter) Charge(amount uint64) {
 			m.consume(amount, "Mithril verification work")
 		}()
 	}
-	if m.spent > VerificationGasLimit {
+	if m.consume == nil && m.spent > VerificationGasLimit {
 		panic(ErrVerificationBudget)
 	}
 }
