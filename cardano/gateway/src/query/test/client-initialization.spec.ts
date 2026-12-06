@@ -234,6 +234,16 @@ it.each(['Custom', 'Preview'])(
   },
 );
 
+it('uses the configured Mithril budget when preparing a bootstrap', async () => {
+  const { service } = await setup();
+  const request = QueryNewClientRequest.fromPartial({ height: 0n });
+  process.env.CARDANO_MITHRIL_PREPARATION_GAS_LIMIT = '1';
+  await expect(service.queryNewClient(request)).rejects.toThrow('Mithril verification exceeds the operation gas budget');
+  process.env.CARDANO_MITHRIL_PREPARATION_GAS_LIMIT = '60000000';
+  const response = await service.queryNewClient(request);
+  expect(ClientState.decode(response.client_state!.value).bootstrap_pending).toBe(true);
+});
+
 it('resumes a 5376-row initialization and exposes each bounded import through completion', async () => {
   const { service, create, history, block } = await setup('Preview', MAX_STAKE_ENTRIES, { fullTurnover: true });
   const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));

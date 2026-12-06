@@ -3,11 +3,12 @@ package probabilistic
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
-	storetypes "cosmossdk.io/store/types"
-
 	errorsmod "cosmossdk.io/errors"
+	storetypes "cosmossdk.io/store/types"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -16,7 +17,14 @@ import (
 
 func coreContext(ctx sdk.Context) state.Context {
 	height := clienttypes.GetSelfHeight(ctx)
-	return state.Context{Snapshots: func() (storetypes.KVStore, error) {
+	var simulationGasLimit uint64
+	if ctx.ExecMode() == sdk.ExecModeSimulate && ctx.GasMeter().Limit() == math.MaxUint64 {
+		simulationGasLimit = crypto.VerificationGasLimit
+		if block := ctx.ConsensusParams().Block; block != nil && block.MaxGas > 0 {
+			simulationGasLimit = uint64(block.MaxGas)
+		}
+	}
+	return state.Context{MithrilSimulationGasLimit: simulationGasLimit, Snapshots: func() (storetypes.KVStore, error) {
 		var result storetypes.KVStore
 		var err error
 		func() {

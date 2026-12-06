@@ -53,4 +53,8 @@ func TestStandaloneCertificateChainSharesOneBudget(t *testing.T) {
 	}
 	_, _, err = mithril.VerifyCertificates(start, chain)
 	require.ErrorIs(t, err, crypto.ErrVerificationBudget)
+	_, _, err = mithril.VerifyCertificatesWithMeter(start, chain, crypto.NewLimitedMeter(charged))
+	require.NoError(t, err)
+	_, _, err = mithril.VerifyCertificatesWithMeter(start, chain, crypto.NewLimitedMeter(charged-1))
+	require.ErrorIs(t, err, crypto.ErrVerificationBudget)
 }

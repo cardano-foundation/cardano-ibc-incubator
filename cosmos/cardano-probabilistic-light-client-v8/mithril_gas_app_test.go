@@ -33,7 +33,8 @@ import (
 )
 
 func TestMithrilGasAcrossSDKExecutionPaths(t *testing.T) {
-	for _, budget := range []uint64{36_000_000, 3_000_000} {
+	const smallBlock = 6_000_000
+	for _, budget := range []uint64{36_000_000, 3_000_000, smallBlock} {
 		t.Run(fmt.Sprint(budget), func(t *testing.T) {
 			history := idleCheckpointHistory(t)
 			history.Client.TrustingPeriod = 96 * time.Hour
@@ -102,7 +103,13 @@ func TestMithrilGasAcrossSDKExecutionPaths(t *testing.T) {
 			require.NoError(t, err)
 			encoded, err := json.Marshal(genesis)
 			require.NoError(t, err)
-			_, err = app.InitChain(&abci.RequestInitChain{ChainId: chainID, Time: now, ConsensusParams: simtestutil.DefaultConsensusParams, AppStateBytes: encoded})
+			params := *simtestutil.DefaultConsensusParams
+			if budget == smallBlock {
+				block := *params.Block
+				block.MaxGas = smallBlock
+				params.Block = &block
+			}
+			_, err = app.InitChain(&abci.RequestInitChain{ChainId: chainID, Time: now, ConsensusParams: &params, AppStateBytes: encoded})
 			require.NoError(t, err)
 			_, err = app.FinalizeBlock(&abci.RequestFinalizeBlock{Height: 1, Time: now, NextValidatorsHash: validators.Hash()})
 			require.NoError(t, err)
@@ -131,6 +138,12 @@ func TestMithrilGasAcrossSDKExecutionPaths(t *testing.T) {
 			var simulationGas uint64
 			for i := 0; i < 2; i++ {
 				gas, _, err := app.Simulate(wire)
+				if budget == smallBlock {
+					require.ErrorContains(t, err, "out of gas")
+					require.Greater(t, gas.GasUsed, uint64(smallBlock))
+					require.Equal(t, before, recoveryStoreSnapshot(t, clientStore()))
+					continue
+				}
 				require.NoError(t, err)
 				assertGas("simulation", gas.GasUsed)
 				if i == 0 {

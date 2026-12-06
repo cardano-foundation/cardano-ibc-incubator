@@ -50,7 +50,7 @@ func coreMessageContext(ctx sdk.Context, message exported.ClientMessage) state.C
 	defer memo.mu.Unlock()
 	scope := mithrilExecution{gas: gas, store: store, mode: ctx.ExecMode()}
 	if memo.cache == nil || memo.scope != scope {
-		memo.scope, memo.cache = scope, mithril.NewVerificationCache(scope.gas.ConsumeGas)
+		memo.scope, memo.cache = scope, mithril.NewVerificationCache(result.MithrilGasConsumer())
 	}
 	result.MithrilVerification = memo.cache
 	return result

@@ -80,6 +80,10 @@ func VerifyBootstrapStakeWithMeter(anchor Anchor, certificate []byte, epoch uint
 // certificate that sealed epoch-3's distribution names the anchor for
 // epoch-1. The one that sealed epoch-2's distribution certifies the table.
 func FetchBootstrapStake(aggregator string, epoch uint64, table []StakeEntry) (BootstrapStake, error) {
+	return FetchBootstrapStakeWithMeter(aggregator, epoch, table, nil)
+}
+
+func FetchBootstrapStakeWithMeter(aggregator string, epoch uint64, table []StakeEntry, meter *crypto.Meter) (BootstrapStake, error) {
 	if epoch < 3 {
 		return BootstrapStake{}, fmt.Errorf("a Mithril bootstrap needs an epoch of at least 3")
 	}
@@ -100,7 +104,7 @@ func FetchBootstrapStake(aggregator string, epoch uint64, table []StakeEntry) (B
 	if err != nil {
 		return BootstrapStake{}, err
 	}
-	if _, err := VerifyBootstrapStake(anchor, certificate, epoch, root); err != nil {
+	if _, err := VerifyBootstrapStakeWithMeter(anchor, certificate, epoch, root, meter); err != nil {
 		if errors.Is(err, errBootstrapStakeMismatch) {
 			return BootstrapStake{}, stakeDifference(epoch-2, distribution, table)
 		}
