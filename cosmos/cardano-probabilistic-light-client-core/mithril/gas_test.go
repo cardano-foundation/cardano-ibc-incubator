@@ -39,7 +39,7 @@ func TestMeteredMainnetCertificateAndExecutionReuse(t *testing.T) {
 	require.Greater(t, used, uint64(11_000_000))
 	require.Less(t, used, uint64(13_000_000), "three independent verifications would exceed this budget")
 }
-func TestVerificationCacheBindsAllInputsAndKeepsItsBudget(t *testing.T) {
+func TestVerificationCacheBindsAllInputsAndChargesHost(t *testing.T) {
 	anchor, certificates := gasFixture(t, 671)
 	var used uint64
 	cache := NewVerificationCache(func(g uint64, _ string) { used += g })
@@ -56,11 +56,12 @@ func TestVerificationCacheBindsAllInputsAndKeepsItsBudget(t *testing.T) {
 	_, _, err = cache.Verify(anchor, certificates)
 	require.NoError(t, err)
 	require.Greater(t, used-first, uint64(11_000_000))
-	for i := 0; i < 3 && err == nil; i++ {
+	for i := 0; i < 2; i++ {
 		certificates[0] += " "
 		_, _, err = cache.Verify(anchor, certificates)
+		require.NoError(t, err)
 	}
-	require.ErrorIs(t, err, crypto.ErrVerificationBudget)
+	require.Greater(t, used, crypto.VerificationGasLimit)
 }
 func TestMithrilHostGasPanicsAreNotInvalidCertificateErrors(t *testing.T) {
 	anchor, certificates := gasFixture(t, 671)

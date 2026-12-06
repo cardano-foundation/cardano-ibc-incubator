@@ -177,6 +177,43 @@ func TestRuntimeBootstrapCompletesWithItsCertificate(t *testing.T) {
 
 // The bootstrap certificate's root is computed from the imported table at a
 // bounded cost, even with the largest table.
+// Price a private-store write above the observation work limit to exercise
+// the boundary with a small, valid checkpoint and certificate.
+func TestBootstrapCompletionUsesHostGasLimit(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5)
+	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
+	require.NoError(t, err)
+	shared := dbadapter.Store{DB: dbm.NewMemDB()}
+	private := dbadapter.Store{DB: dbm.NewMemDB()}
+	ctx := bootstrapContext(consensus, shared)
+	cdc := jsonTestCodec{}
+	require.NoError(t, compact.Initialize(ctx, cdc, private, initial))
+	verify := func(step *ProbabilisticHeader, meter storetypes.GasMeter) error {
+		prices := storetypes.KVGasConfig()
+		prices.WriteCostFlat = MaxVerificationWorkGas + 1
+		txPrivate := gaskv.NewStore(private.CacheWrap().(storetypes.CacheKVStore), meter, prices)
+		txShared := gaskv.NewStore(shared.CacheWrap().(storetypes.CacheKVStore), meter, storetypes.KVGasConfig())
+		txCtx := bootstrapContext(consensus, txShared)
+		txCtx.ConsumeGas, txCtx.GasConsumed = meter.ConsumeGas, meter.GasConsumed
+		fresh, _ := GetClientState(private, cdc)
+		return fresh.VerifyClientMessage(txCtx, cdc, txPrivate, step)
+	}
+	require.Greater(t, len(steps), 1)
+	require.ErrorContains(t, verify(steps[0], storetypes.NewInfiniteGasMeter()), "exceeded its metered gas envelope")
+	fresh, _ := GetClientState(private, cdc)
+	for _, step := range steps[:len(steps)-1] {
+		runObservationStep(t, ctx, cdc, private, fresh, step)
+	}
+	final := steps[len(steps)-1]
+	simulation := storetypes.NewInfiniteGasMeter()
+	require.NoError(t, verify(final, simulation))
+	used := simulation.GasConsumed()
+	require.Greater(t, used, MaxVerificationWorkGas)
+	require.NoError(t, verify(final, storetypes.NewGasMeter(used)))
+	defer func() { require.IsType(t, storetypes.ErrorOutOfGas{}, recover()) }()
+	verify(final, storetypes.NewGasMeter(used-1))
+}
+
 func TestBootstrapCertificationOf5376PoolsFitsOneOperation(t *testing.T) {
 	client, consensus := compactTrustedFixture(t, 5376)
 	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
@@ -197,7 +234,7 @@ func TestBootstrapCertificationOf5376PoolsFitsOneOperation(t *testing.T) {
 	used := meter.GasConsumed() - start
 	require.False(t, fresh.BootstrapPending)
 	require.Greater(t, used, crypto.CertificateBaseGas)
-	require.Less(t, used, MaxOperationGas)
+	require.Less(t, used, MaxVerificationWorkGas, "bootstrap benchmark target")
 	t.Logf("bootstrap completion with 5376 pools used %d gas", used)
 }
 
