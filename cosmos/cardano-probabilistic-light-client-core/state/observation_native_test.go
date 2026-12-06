@@ -25,6 +25,64 @@ func runObservationStep(t *testing.T, ctx Context, cdc StateCodec, private store
 	require.False(t, client.CheckForMisbehaviour(ctx, cdc, private, header))
 	client.UpdateState(ctx, cdc, private, header)
 }
+
+// The recorded Babbage header has counter 8. Vary its issuer's prior
+// counter and keep the signed header identical in every case. The expected
+// results come from doValidateKESSignature in ouroboros-consensus 4.2.1.0.
+func TestObservationPraosCounterTransition(t *testing.T) {
+	f := loadBabbageWitnessFixture(t)
+	block := *f.block
+	block.BlockCbor, block.HeaderCbor = nil, f.headerCbor
+	entry := f.epochContext.StakeDistribution[0]
+	pool := mustPoolKey(t, entry.PoolId)
+	ctx := Context{Time: time.Unix(0, int64(block.Timestamp))}
+	store := dbadapter.Store{DB: dbm.NewMemDB()}
+	base := verificationCheckpoint{
+		Height: block.Height.RevisionHeight - 1, Slot: block.Slot - 1, Timestamp: block.Timestamp - 1,
+		Epoch: block.Epoch, Nonce: testNonceState(f.epochContext.EpochNonce),
+		BlockHash: mustBlockHash(core.HeaderPrevHash(f.decodedHeader)),
+	}
+	bindings := NewSnapshotMap(store, base.Scope, snapshotBindings)
+	root, err := bindings.Put(SnapshotRoot{}, pool, binary.BigEndian.AppendUint64(bytes.Clone(entry.VrfKeyHash), 0))
+	require.NoError(t, err)
+	base.Registry = verificationRegistry{Epoch: block.Epoch, Effective: registryProjection{Root: root, Epoch: block.Epoch, Bindings: true}}
+	stakes := NewSnapshotMap(store, base.Scope, snapshotStake)
+	root, err = stakes.Put(SnapshotRoot{}, pool, binary.BigEndian.AppendUint64(nil, entry.RelativeStakeNumerator))
+	require.NoError(t, err)
+	base.Stake = stakeSnapshot{Root: root, Epoch: block.Epoch, Total: entry.RelativeStakeDenominator}
+	counters := NewSnapshotMap(store, base.Scope, snapshotCounters)
+	for _, tc := range []struct {
+		name   string
+		prior  uint64
+		accept bool
+	}{
+		{"absent", 0, false}, {"jump", 6, false}, {"increment", 7, true},
+		{"equal", 8, true}, {"decrease", 9, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := observationSession{Working: base, Anchor: &base, AnchorHeight: base.Height}
+			if tc.prior != 0 {
+				root, err := counters.Put(SnapshotRoot{}, pool, binary.BigEndian.AppendUint64(nil, tc.prior))
+				require.NoError(t, err)
+				session.Working.Counters = root
+			}
+			priorRoot := session.Working.Counters
+			err := appendObservationBlock(ctx, store, f.clientState, &session, &block)
+			if !tc.accept {
+				require.ErrorIs(t, err, ErrInvalidAcceptedBlock)
+				require.Equal(t, priorRoot, session.Working.Counters)
+				require.Equal(t, base.Height, session.Working.Height)
+				return
+			}
+			require.NoError(t, err)
+			value, found, err := counters.Lookup(session.Working.Counters, pool)
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, uint64(8), binary.BigEndian.Uint64(value))
+		})
+	}
+}
+
 func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	fixture := makeNativeBoundaryFixture(t, false, 80*1024)
 	fixture.Client.TrustingPeriod = 7 * 24 * time.Hour
