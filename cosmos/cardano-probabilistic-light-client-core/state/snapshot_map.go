@@ -620,5 +620,6 @@ func (m *SnapshotMap) Visit(root SnapshotRoot, after []byte, limit int, visit fu
 		}
 		return nil
 	}
-	return count, walk(root, 0, 0)
+	err := walk(root, 0, 0)
+	return count, err
 }
