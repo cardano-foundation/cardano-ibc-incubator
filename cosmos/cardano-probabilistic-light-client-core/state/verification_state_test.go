@@ -54,8 +54,8 @@ func compactTrustedFixture(t *testing.T, count int) (*ClientState, *ConsensusSta
 	return cs, fixture.Consensus
 }
 
-func TestSnapshotPublicStateAndFreezeWith4000Pools(t *testing.T) {
-	client, consensus := compactTrustedFixture(t, 4000)
+func TestSnapshotPublicStateAndFreezeWith5376Pools(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5376)
 	meter := storetypes.NewInfiniteGasMeter()
 	shared := gaskv.NewStore(dbadapter.Store{DB: dbm.NewMemDB()}, meter, storetypes.KVGasConfig())
 	private := gaskv.NewStore(dbadapter.Store{DB: dbm.NewMemDB()}, meter, storetypes.KVGasConfig())
@@ -135,8 +135,8 @@ func TestLazyProductionProjectionMatchesLegacyRules(t *testing.T) {
 	}
 }
 
-func TestBoundedTrustedBootstrapImport4000Pools(t *testing.T) {
-	client, consensus := compactTrustedFixture(t, 4000)
+func TestBoundedTrustedBootstrapImport5376Pools(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5376)
 	temporary := dbadapter.Store{DB: dbm.NewMemDB()}
 	compact, initial, steps, err := buildTrustedBootstrap(t, temporary, client, consensus)
 	require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestBoundedTrustedBootstrapImport4000Pools(t *testing.T) {
 	require.False(t, fresh.BootstrapPending)
 	cp, _, err := currentVerificationCheckpoint(ctx, fresh)
 	require.NoError(t, err)
-	require.Equal(t, uint64(4000), cp.Stake.Root.Rows)
+	require.Equal(t, uint64(5376), cp.Stake.Root.Rows)
 	require.Equal(t, compact.CheckpointReference, fresh.CheckpointReference)
 }
 

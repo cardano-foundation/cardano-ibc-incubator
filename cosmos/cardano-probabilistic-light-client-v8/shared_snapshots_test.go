@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSDKSnapshotBootstrapAndFreeze4000Pools(t *testing.T) {
+func TestSDKSnapshotBootstrapAndFreeze5376Pools(t *testing.T) {
 	file, err := os.Open("../cardano-probabilistic-light-client-core/testdata/native-recovery.json.gz")
 	require.NoError(t, err)
 	defer file.Close()
@@ -36,7 +36,7 @@ func TestSDKSnapshotBootstrapAndFreeze4000Pools(t *testing.T) {
 	}
 	require.NoError(t, json.NewDecoder(reader).Decode(&fixture))
 	client := fixture.Client
-	for i := len(client.EpochStakeDistribution); i < 4000; i++ {
+	for i := len(client.EpochStakeDistribution); i < 5376; i++ {
 		hash := sha256.Sum256([]byte(fmt.Sprintf("sdk-compact-pool-%d", i)))
 		binding := &PoolRegistrationBinding{PoolId: common.PoolId(hash[:28]).String(), VrfKeyHash: bytes.Clone(hash[:]), FirstRegistrationSlot: 1}
 		client.LatestCheckpointPoolRegistry.Pools = append(client.LatestCheckpointPoolRegistry.Pools, &PoolRegistrationRecord{Registration: binding, Registered: true})

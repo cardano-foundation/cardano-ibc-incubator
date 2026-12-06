@@ -1,0 +1,69 @@
+{
+  "baseline_commit": "c320c90c9",
+  "hermes_baseline_commit": "8a2047822429ddb8c89058325463eed7ff3a0ad9",
+  "injective_commit": "6632cef271f7482f39f9c5d4b085adc1370e8b7e",
+  "decoder": "gouroboros v0.224.3",
+  "scope": "Synthetic pool distributions. Native InjectiveApp over loopback ABCI on a controlled host clock. v8 and v10 epoch updates use signed transactions in SDK SimApp.",
+  "core_gas_at_4000": {
+    "bootstrap_completion": 4329303,
+    "identical_root_recovery": 3686299,
+    "distinct_root_recovery": 6930710
+  },
+  "core_gas_at_5000": {
+    "original": {
+      "bootstrap_completion": 5849060,
+      "identical_root_recovery": 5177444,
+      "distinct_root_recovery": 9913396
+    },
+    "b": {
+      "bootstrap_completion": 5624772,
+      "identical_root_recovery": 5085978,
+      "distinct_root_recovery": 9729158
+    },
+    "c": {
+      "bootstrap_completion": 5862233,
+      "identical_root_recovery": 5340934,
+      "distinct_root_recovery": 10237413
+    },
+    "d": {
+      "bootstrap_completion": 5815453,
+      "identical_root_recovery": 5239726,
+      "distinct_root_recovery": 10039515
+    }
+  },
+  "signed_epoch_transition": {
+    "v8": {
+      "successful_test_transactions_including_retries": 118,
+      "max_signed_bytes": 90366,
+      "max_gas": 15342177
+    },
+    "v10": {
+      "successful_test_transactions_including_retries": 118,
+      "max_signed_bytes": 90366,
+      "max_gas": 15352273
+    }
+  },
+  "native_initialization": {
+    "application_restarted": true,
+    "bootstrap_pending": false,
+    "checkpoint_matches_gateway": true,
+    "client_bytes": 968,
+    "client_id": "08-cardano-probabilistic-0",
+    "committed_transactions": 1443,
+    "host_height": 2888,
+    "imports": 1442,
+    "status": "Active",
+    "max_signed_bytes": 8427,
+    "peak_execution_gas": 16565232,
+    "peak_requested_gas": 29808382,
+    "all_check_recheck_execution_passed": true,
+    "restart_after_imports": 16
+  },
+  "step_budget": {
+    "table_batch_size": 128,
+    "max_observation_steps": 4096,
+    "max_forward_transactions": 2443,
+    "max_challenge_transactions": 2442,
+    "hermes_maintenance_reserve_seconds": 23914
+  }
+}

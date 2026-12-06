@@ -27,7 +27,8 @@ func capacityEvidence(t *testing.T, name string) capacityFixture {
 	t.Helper()
 	var f capacityFixture
 	require.NoError(t, json.Unmarshal(readBoundaryGzip(t, "native-boundary-"+name+".json.gz"), &f))
-	// Keep observed producers' shares at 2% with a full 4,000-pool registry.
+	// Keep observed producers' shares at 2% with a full 5,376-pool registry.
+	addedPools := corestate.MaxStakeEntries - len(f.Client.EpochStakeDistribution)
 	for i := len(f.Client.EpochStakeDistribution); i < corestate.MaxStakeEntries; i++ {
 		hash := blake2b.Sum256([]byte(fmt.Sprintf("registered-test-pool-%d", i)))
 		binding := &PoolRegistrationBinding{PoolId: ledger.NewBlake2b224(hash[:28]).Bech32("pool"), VrfKeyHash: bytes.Clone(hash[:]), FirstRegistrationSlot: 1}
@@ -36,10 +37,11 @@ func capacityEvidence(t *testing.T, name string) capacityFixture {
 		f.Client.LatestCheckpointPoolRegistry.Effective = append(f.Client.LatestCheckpointPoolRegistry.Effective, binding)
 		f.Client.EpochStakeDistribution = append(f.Client.EpochStakeDistribution, &StakeDistributionEntry{PoolId: binding.PoolId, VrfKeyHash: binding.VrfKeyHash, FirstRegistrationSlot: 1, Stake: 1, RelativeStakeNumerator: 1, RelativeStakeDenominator: 10000})
 	}
-	f.Client.EpochStakeDistribution[11].Stake = 1906
-	f.Client.EpochStakeDistribution[11].RelativeStakeNumerator = 1906
-	f.Client.EpochStakeDistribution[12].Stake = 1907
-	f.Client.EpochStakeDistribution[12].RelativeStakeNumerator = 1907
+	// Fund the added one-unit pools from the two producers outside the observed history.
+	left, right := f.Client.EpochStakeDistribution[11], f.Client.EpochStakeDistribution[12]
+	remaining := left.Stake + right.Stake - uint64(addedPools)
+	left.Stake, right.Stake = remaining/2, remaining-remaining/2
+	left.RelativeStakeNumerator, right.RelativeStakeNumerator = left.Stake, right.Stake
 	f.Client.EpochContexts[0].StakeDistribution = f.Client.EpochStakeDistribution
 	f.Consensus.PoolRegistry = fromCorePoolRegistryState(toCorePoolRegistryState(f.Client.LatestCheckpointPoolRegistry))
 	// Align timestamps with this isolated host's real clock. Signed slots and
