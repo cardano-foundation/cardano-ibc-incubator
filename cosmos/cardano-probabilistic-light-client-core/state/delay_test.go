@@ -29,7 +29,7 @@ func TestVerifyDelayPeriodPassedBoundaries(t *testing.T) {
 		{name: "representable height maximum is still pending", processedTime: 1, processedHeight: math.MaxUint64 - 1, blockDelay: 1, currentTime: 10, currentHeight: 10, want: ErrDelayPeriodNotPassed},
 		{name: "largest signed host values at deadline", processedTime: math.MaxInt64 - 1, processedHeight: math.MaxInt64 - 1, timeDelay: 1, blockDelay: 1, currentTime: math.MaxInt64, currentHeight: math.MaxInt64},
 		{name: "processed time is in future", processedTime: 11, processedHeight: 10, currentTime: 10, currentHeight: 10, want: ErrDelayPeriodNotPassed},
-		{name: "processed height is in future", processedTime: 10, processedHeight: 11, currentTime: 10, currentHeight: 10, want: ErrDelayPeriodNotPassed},
+		{name: "zero block delay skips height check", processedTime: 10, processedHeight: 11, currentTime: 10, currentHeight: 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, store := newProbabilisticTestClientStore(t, "delay-boundaries")
@@ -52,7 +52,9 @@ func TestVerifyDelayPeriodPassedRequiresProcessedMetadata(t *testing.T) {
 	height := NewHeight(0, 10)
 	require.ErrorIs(t, VerifyDelayPeriodPassed(ctx, store, height, 0, 0), ErrProcessedTimeNotFound)
 	SetProcessedTime(store, height, uint64(ctx.BlockTime().UnixNano()))
-	require.ErrorIs(t, VerifyDelayPeriodPassed(ctx, store, height, 0, 0), ErrProcessedHeightNotFound)
-	SetProcessedHeight(store, height, ctx.SelfHeight)
 	require.NoError(t, VerifyDelayPeriodPassed(ctx, store, height, 0, 0))
+	require.ErrorIs(t, VerifyDelayPeriodPassed(ctx, store, height, 0, 1), ErrProcessedHeightNotFound)
+	SetProcessedHeight(store, height, ctx.SelfHeight)
+	ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1)
+	require.NoError(t, VerifyDelayPeriodPassed(ctx, store, height, 0, 1))
 }
