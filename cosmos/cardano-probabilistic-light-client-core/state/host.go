@@ -35,9 +35,15 @@ func (c Context) MithrilGasConsumer() func(uint64, string) {
 	}
 	return func(amount uint64, descriptor string) {
 		c.ConsumeGas(amount, descriptor)
-		if c.GasConsumed() > c.MithrilSimulationGasLimit {
-			panic(storetypes.ErrorOutOfGas{Descriptor: descriptor})
-		}
+		c.checkMithrilSimulationGas(descriptor)
+	}
+}
+
+// Store reads and writes charge the SDK meter directly, including after the
+// last certificate or cache lookup. Check their cost before returning success.
+func (c Context) checkMithrilSimulationGas(descriptor string) {
+	if c.MithrilSimulationGasLimit != 0 && c.GasConsumed() > c.MithrilSimulationGasLimit {
+		panic(storetypes.ErrorOutOfGas{Descriptor: descriptor})
 	}
 }
 

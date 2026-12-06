@@ -345,6 +345,7 @@
       "encoding/json",
       "flag",
       "fmt",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10",
       "github.com/cosmos/cosmos-db",
       "os"
@@ -481,6 +482,7 @@
       "encoding/json",
       "flag",
       "fmt",
+      "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto",
       "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8",
       "github.com/cosmos/cosmos-db",
       "os"

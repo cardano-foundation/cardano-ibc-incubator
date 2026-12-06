@@ -37,18 +37,27 @@ func (cs *ClientState) UpdateState(ctx Context, cdc StateCodec, clientStore stor
 		return nil
 	}
 	if msg, ok := clientMsg.(*MithrilStakeCertificates); ok {
-		return cs.applyMithrilStakeCertificates(ctx, cdc, clientStore, msg)
+		heights := cs.applyMithrilStakeCertificates(ctx, cdc, clientStore, msg)
+		ctx.checkMithrilSimulationGas("Mithril certificate update")
+		return heights
 	}
 	header, ok := clientMsg.(*ProbabilisticHeader)
 	if !ok || header.ObservationChunk == nil {
 		panic("client update requires a verified observation operation")
 	}
-	return cs.consumeObservationResult(ctx, cdc, clientStore, header)
+	heights := cs.consumeObservationResult(ctx, cdc, clientStore, header)
+	if header.ObservationChunk.Operation == ObservationBootstrapComplete {
+		ctx.checkMithrilSimulationGas("Mithril bootstrap completion")
+	}
+	return heights
 }
 
-func (cs ClientState) UpdateStateOnMisbehaviour(ctx Context, cdc StateCodec, clientStore storetypes.KVStore, _ any) {
+func (cs ClientState) UpdateStateOnMisbehaviour(ctx Context, cdc StateCodec, clientStore storetypes.KVStore, clientMsg any) {
 	cs.FrozenHeight = FrozenHeight
 	if err := writeClientState(ctx, cdc, clientStore, &cs); err != nil {
 		panic(err)
+	}
+	if _, ok := clientMsg.(*MithrilStakeCertificates); ok {
+		ctx.checkMithrilSimulationGas("Mithril client freeze")
 	}
 }
