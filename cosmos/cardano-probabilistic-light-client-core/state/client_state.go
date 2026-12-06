@@ -186,13 +186,21 @@ func VerifyDelayPeriodPassed(ctx Context, clientStore storetypes.KVStore, height
 	if delayTimePeriod > math.MaxUint64-processedTime || currentTime < processedTime+delayTimePeriod {
 		return ErrDelayPeriodNotPassed
 	}
+	if delayBlockPeriod == 0 {
+		return nil
+	}
 	processedHeight, found := GetProcessedHeight(clientStore, height)
 	if !found {
 		return ErrProcessedHeightNotFound
 	}
-	currentHeight := uint64(ctx.BlockHeight())
-	processedBlockHeight := processedHeight.GetRevisionHeight()
-	if delayBlockPeriod > math.MaxUint64-processedBlockHeight || currentHeight < processedBlockHeight+delayBlockPeriod {
+	processedBlock := processedHeight.GetRevisionHeight()
+	if delayBlockPeriod > math.MaxUint64-processedBlock {
+		return ErrDelayPeriodNotPassed
+	}
+	revision := processedHeight.GetRevisionNumber()
+	current := ctx.SelfHeight
+	if current.RevisionNumber < revision ||
+		(current.RevisionNumber == revision && current.RevisionHeight < processedBlock+delayBlockPeriod) {
 		return ErrDelayPeriodNotPassed
 	}
 	return nil

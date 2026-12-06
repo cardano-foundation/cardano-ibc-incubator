@@ -13,6 +13,7 @@ import (
 
 	probabilisticcore "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
 	datum "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10/internal/cardanodatum"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	proto "github.com/cosmos/gogoproto/proto"
 	gogotypes "github.com/cosmos/gogoproto/types"
 	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
@@ -384,7 +385,7 @@ func TestPublicProofRejectsMalformedWire(t *testing.T) {
 	}
 }
 
-func TestIbcProofDelaysRejectOverflow(t *testing.T) {
+func TestIbcProofDelays(t *testing.T) {
 	for _, vector := range loadStateProofVectors(t) {
 		if vector.Name != "client" && vector.Name != "absent_consensus" {
 			continue
@@ -400,33 +401,39 @@ func TestIbcProofDelaysRejectOverflow(t *testing.T) {
 			cs, _ = getClientState(store, cdc)
 			// Finish the independent epoch challenge window before isolating
 			// the connection's time and block delays at a new processed point.
-			ctx = ctx.WithBlockTime(ctx.BlockTime().Add(state.VerificationRetentionGracePeriod + 2*time.Nanosecond)).WithBlockHeight(200)
+			ctx = ctx.WithBlockTime(ctx.BlockTime().Add(state.VerificationRetentionGracePeriod + 2*time.Nanosecond)).WithChainID("cosmos-1").WithBlockHeight(100_000)
 			processedTime := uint64(ctx.BlockTime().UnixNano())
 			processedHeight := uint64(ctx.BlockHeight())
 			SetProcessedTime(store, cs.LatestHeight, processedTime)
-			SetProcessedHeight(store, cs.LatestHeight, clienttypes.NewHeight(0, processedHeight))
+			SetProcessedHeight(store, cs.LatestHeight, clienttypes.GetSelfHeight(ctx))
 			key, value, proof := []byte(vector.Key), expectedProofValue(t, vector), vectorProofProto(t, vector)
 			path := commitmenttypes.NewMerklePath([]byte("ibc"), key)
+			afterUpgrade := ctx.WithChainID("cosmos-2").WithBlockHeight(10)
 			for _, tc := range []struct {
 				name                  string
 				timeDelay, blockDelay uint64
 				elapsedTime           time.Duration
-				elapsedBlocks         int64
+				host                  sdk.Context
 				pending               bool
 			}{
-				{name: "zero delays"},
-				{name: "before time deadline", timeDelay: 10, blockDelay: 2, elapsedTime: 9, elapsedBlocks: 2, pending: true},
-				{name: "before block deadline", timeDelay: 10, blockDelay: 2, elapsedTime: 10, elapsedBlocks: 1, pending: true},
-				{name: "exact deadlines", timeDelay: 10, blockDelay: 2, elapsedTime: 10, elapsedBlocks: 2},
-				{name: "after deadlines", timeDelay: 10, blockDelay: 2, elapsedTime: 11, elapsedBlocks: 3},
-				{name: "time wraps to zero", timeDelay: math.MaxUint64 - processedTime + 1, pending: true},
-				{name: "blocks wrap to zero", blockDelay: math.MaxUint64 - processedHeight + 1, pending: true},
-				{name: "maximum time delay", timeDelay: math.MaxUint64, pending: true},
-				{name: "maximum block delay", blockDelay: math.MaxUint64, pending: true},
-				{name: "both delays overflow", timeDelay: math.MaxUint64, blockDelay: math.MaxUint64, pending: true},
+				{name: "zero delays", host: ctx},
+				{name: "before time deadline", timeDelay: 10, blockDelay: 2, elapsedTime: 9, host: ctx.WithBlockHeight(ctx.BlockHeight() + 2), pending: true},
+				{name: "before block deadline", timeDelay: 10, blockDelay: 2, elapsedTime: 10, host: ctx.WithBlockHeight(ctx.BlockHeight() + 1), pending: true},
+				{name: "exact deadlines", timeDelay: 10, blockDelay: 2, elapsedTime: 10, host: ctx.WithBlockHeight(ctx.BlockHeight() + 2)},
+				{name: "after deadlines", timeDelay: 10, blockDelay: 2, elapsedTime: 11, host: ctx.WithBlockHeight(ctx.BlockHeight() + 3)},
+				{name: "time wraps to zero", host: ctx, timeDelay: math.MaxUint64 - processedTime + 1, pending: true},
+				{name: "blocks wrap to zero", host: ctx, blockDelay: math.MaxUint64 - processedHeight + 1, pending: true},
+				{name: "maximum time delay", host: ctx, timeDelay: math.MaxUint64, pending: true},
+				{name: "maximum block delay", host: ctx, blockDelay: math.MaxUint64, pending: true},
+				{name: "both delays overflow", host: ctx, timeDelay: math.MaxUint64, blockDelay: math.MaxUint64, pending: true},
+				{name: "reset with zero block delay", host: afterUpgrade},
+				{name: "reset after block deadline", blockDelay: 5, host: afterUpgrade},
+				{name: "reset before time deadline", timeDelay: 10, blockDelay: 5, elapsedTime: 9, host: afterUpgrade, pending: true},
+				{name: "reset with overflowing block deadline", blockDelay: math.MaxUint64, host: afterUpgrade, pending: true},
+				{name: "earlier revision with greater block height", blockDelay: 5, host: ctx.WithChainID("cosmos-0").WithBlockHeight(200_000), pending: true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					host := ctx.WithBlockTime(ctx.BlockTime().Add(tc.elapsedTime)).WithBlockHeight(ctx.BlockHeight() + tc.elapsedBlocks)
+					host := tc.host.WithBlockTime(ctx.BlockTime().Add(tc.elapsedTime))
 					var err error
 					if vector.Committed != "" {
 						err = cs.VerifyMembership(host, store, cdc, cs.LatestHeight, tc.timeDelay, tc.blockDelay, proof, path, value)
