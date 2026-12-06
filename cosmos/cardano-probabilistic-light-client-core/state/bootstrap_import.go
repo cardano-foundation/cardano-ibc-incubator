@@ -10,6 +10,7 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 )
 
 const ObservationBootstrapImport uint32 = 10
@@ -345,6 +346,20 @@ func packetObjectDigest(scope [32]byte, raw []byte) [32]byte {
 // a relayer-selected checkpoint is true. The final step carries the Mithril
 // certificate that the stake table must match.
 func BuildBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, mithrilCertificate []byte) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
+	return buildBootstrap(store, client, consensus, mithrilCertificate, nil)
+}
+
+// PrepareBootstrap fetches the anchor and builds the Gateway plan under the
+// same certificate work limit in each verification pass.
+func PrepareBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, aggregator string, gasLimit uint64) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
+	certificate, err := anchorToMithril(client, aggregator, crypto.NewLimitedMeter(gasLimit))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return buildBootstrap(store, client, consensus, certificate, crypto.NewLimitedMeter(gasLimit))
+}
+
+func buildBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, mithrilCertificate []byte, meter *crypto.Meter) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
 	if err := client.requireBootstrapAnchor(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -360,7 +375,7 @@ func BuildBootstrap(store storetypes.KVStore, client *ClientState, consensus *Co
 		return nil, nil, nil, err
 	}
 	anchor, _ := client.mithrilAnchor()
-	if _, err := mithril.VerifyBootstrapStake(anchor, mithrilCertificate, cp.Epoch, root); err != nil {
+	if _, err := mithril.VerifyBootstrapStakeWithMeter(anchor, mithrilCertificate, cp.Epoch, root, meter); err != nil {
 		return nil, nil, nil, err
 	}
 	ref, err := saveVerificationCheckpoint(store, cp)

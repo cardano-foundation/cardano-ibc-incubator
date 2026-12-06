@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"cosmossdk.io/store/dbadapter"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	lc "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10"
 	dbm "github.com/cosmos/cosmos-db"
 )
@@ -19,6 +20,7 @@ import (
 const maxPreparationInputBytes = 64 << 20
 
 type preparation struct {
+	MithrilGasLimit   *uint64  `json:"mithril_gas_limit,string,omitempty"`
 	Client            []byte   `json:"client_state"`
 	Consensus         []byte   `json:"consensus_state"`
 	MithrilAggregator string   `json:"mithril_aggregator,omitempty"`
@@ -54,11 +56,14 @@ func prepare(input io.Reader, output io.Writer) error {
 	if request.MithrilAggregator == "" {
 		return fmt.Errorf("client preparation requires a Mithril aggregator")
 	}
-	certificate, err := lc.AnchorToMithril(&client, request.MithrilAggregator)
-	if err != nil {
-		return err
+	limit := crypto.VerificationGasLimit
+	if request.MithrilGasLimit != nil {
+		limit = *request.MithrilGasLimit
+		if limit == 0 {
+			return fmt.Errorf("mithril_gas_limit must be positive")
+		}
 	}
-	prepared, initial, steps, err := lc.BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, &client, &consensus, certificate)
+	prepared, initial, steps, err := lc.PrepareBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, &client, &consensus, request.MithrilAggregator, limit)
 	if err != nil {
 		return err
 	}

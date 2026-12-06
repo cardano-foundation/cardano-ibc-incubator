@@ -67,6 +67,6 @@ Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measu
 
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
-Mithril charges the host gas meter for [verification work](mithril/crypto/gas.go) and reuses results within one message execution. Standalone certificate verification has a 36 million gas limit. The [mainnet worst-case cost](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) remains open. [Partner gas guidance](../../docs/probabilistic-light-client.md#mithril-verification-gas) covers certificate updates and bootstrap completion.
+Mithril charges the host gas meter for [verification work](mithril/crypto/gas.go) and reuses results within one message execution. Standalone certificate verification defaults to 36 million gas per call. The [mainnet worst-case cost](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) remains open. [Partner gas guidance](../../docs/probabilistic-light-client.md#mithril-verification-gas) covers certificate updates and bootstrap completion.
 
 Run `go test ./mithril/... -run '^$' -bench 'Mithril|LotteryCost' -benchmem` from this module to measure verification time and gas. One pass over each of the three mainnet fixtures cost 11.19 to 11.73 million gas. For comparison with the SDK's default signature prices, run `go test . -run '^$' -bench MithrilGasReference -benchmem` from the v8 adapter.

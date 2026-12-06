@@ -2,12 +2,14 @@ package probabilistic
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 
 	"cosmossdk.io/log"
 	store "cosmossdk.io/store"
 	"cosmossdk.io/store/metrics"
 	storetypes "cosmossdk.io/store/types"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	dbm "github.com/cosmos/cosmos-db"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -21,6 +23,48 @@ func mithrilMessageContext(t *testing.T) sdk.Context {
 	require.NoError(t, ms.LoadLatestVersion())
 	return sdk.NewContext(ms, cmtproto.Header{ChainID: "meter-1", Height: 1}, false, log.NewNopLogger()).WithGasMeter(storetypes.NewGasMeter(36_000_000))
 }
+func TestMithrilGasOnHostAndSimulatedTransactions(t *testing.T) {
+	const defaultLimit = 36_000_000
+	for _, tc := range []struct {
+		name       string
+		mode       sdk.ExecMode
+		meterLimit uint64
+		blockLimit int64
+		wantLimit  uint64
+	}{
+		{"unbounded simulation", sdk.ExecModeSimulate, math.MaxUint64, -1, defaultLimit},
+		{"simulation with host block limit", sdk.ExecModeSimulate, math.MaxUint64, 60_000_000, 60_000_000},
+		{"host supplies finite simulation meter", sdk.ExecModeSimulate, 50_000_000, -1, 50_000_000},
+		{"committed transaction", sdk.ExecModeFinalize, 65_000_000, 70_000_000, 65_000_000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, cached := range []bool{false, true} {
+				meter := storetypes.NewGasMeter(tc.meterLimit)
+				if tc.meterLimit == math.MaxUint64 {
+					meter = storetypes.NewInfiniteGasMeter()
+				}
+				ctx := mithrilMessageContext(t).WithGasMeter(meter).WithExecMode(tc.mode).
+					WithConsensusParams(cmtproto.ConsensusParams{Block: &cmtproto.BlockParams{MaxGas: tc.blockLimit}})
+				meter.ConsumeGas(tc.wantLimit-mithril.VerificationLookupGas, "prior work")
+				msg := &MithrilStakeCertificates{}
+				core := coreMessageContext(ctx, msg)
+				if cached {
+					_, _, err := core.MithrilVerification.Verify(mithril.Anchor{}, nil)
+					require.ErrorContains(t, err, "no certificates")
+					require.PanicsWithValue(t, storetypes.ErrorOutOfGas{Descriptor: "Mithril verification work"}, func() {
+						_, _, _ = core.MithrilVerification.Verify(mithril.Anchor{}, nil)
+					})
+				} else {
+					// Bootstrap completion uses this same consumer without a message cache.
+					charge := core.MithrilGasConsumer()
+					charge(mithril.VerificationLookupGas, "bootstrap")
+					require.PanicsWithValue(t, storetypes.ErrorOutOfGas{Descriptor: "bootstrap"}, func() { charge(1, "bootstrap") })
+				}
+			}
+		})
+	}
+}
+
 func TestMithrilMemoCannotCrossExecutionOrRollbackBranches(t *testing.T) {
 	ctx := mithrilMessageContext(t)
 	msg := &MithrilStakeCertificates{Certificates: []string{"{}"}}

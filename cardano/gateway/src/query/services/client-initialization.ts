@@ -83,6 +83,7 @@ export async function encodeInitialClient(
         client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64'),
         consensus_state: Buffer.from(ConsensusState.encode(consensus).finish()).toString('base64'),
         mithril_aggregator: mithrilAggregator,
+        mithril_gas_limit: process.env.CARDANO_MITHRIL_PREPARATION_GAS_LIMIT,
       }),
     );
   });

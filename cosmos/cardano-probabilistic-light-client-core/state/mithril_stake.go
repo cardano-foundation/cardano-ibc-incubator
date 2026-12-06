@@ -125,7 +125,7 @@ func (cs *ClientState) extendMithrilAnchor(ctx Context, msg *MithrilStakeCertifi
 	if ctx.MithrilVerification != nil {
 		next, distributions, err = ctx.MithrilVerification.Verify(anchor, msg.Certificates)
 	} else {
-		next, distributions, err = mithril.VerifyCertificatesWithMeter(anchor, msg.Certificates, crypto.NewMeter(ctx.ConsumeGas))
+		next, distributions, err = mithril.VerifyCertificatesWithMeter(anchor, msg.Certificates, crypto.NewMeter(ctx.MithrilGasConsumer()))
 	}
 	if err != nil {
 		return mithril.Anchor{}, nil, errorsmod.Wrap(ErrInvalidHeader, err.Error())

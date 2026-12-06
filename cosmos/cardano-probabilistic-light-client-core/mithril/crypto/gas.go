@@ -42,9 +42,19 @@ type HostGasPanic struct{ Cause any }
 type Meter struct {
 	consume func(uint64, string)
 	spent   uint64
+	limit   uint64
 }
 
-func NewMeter(consume func(uint64, string)) *Meter { return &Meter{consume: consume} }
+func NewMeter(consume func(uint64, string)) *Meter {
+	if consume == nil {
+		return NewLimitedMeter(VerificationGasLimit)
+	}
+	return &Meter{consume: consume}
+}
+
+// NewLimitedMeter bounds an offline verification pass.
+func NewLimitedMeter(limit uint64) *Meter { return &Meter{limit: limit} }
+
 func (m *Meter) Consumed() uint64 {
 	if m == nil {
 		return 0
@@ -69,7 +79,7 @@ func (m *Meter) Charge(amount uint64) {
 			m.consume(amount, "Mithril verification work")
 		}()
 	}
-	if m.consume == nil && m.spent > VerificationGasLimit {
+	if m.consume == nil && m.spent > m.limit {
 		panic(ErrVerificationBudget)
 	}
 }

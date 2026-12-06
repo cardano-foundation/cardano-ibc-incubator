@@ -446,7 +446,7 @@ the anchor cannot advance past that epoch. Dependent updates and proofs remain b
 
 Certificate updates and bootstrap completion charge the host transaction gas meter. Relayers choose a gas limit within the host's per-transaction maximum. Simulate the whole bootstrap transaction, including the stake-root calculation and state writes. Its 26 million gas figure is a benchmark target.
 
-Standalone verification, including Gateway bootstrap preparation, allows 36 million gas per call across all certificates. An on-chain update can carry up to eight certificates, each at most 512 KiB and together at most 880,000 bytes.
+When the SDK supplies an infinite simulation meter, Mithril checks total gas used against the host’s positive block gas limit, or 36 million if the host has no block limit. Gateway preparation defaults to 36 million gas per certificate verification pass. Set `CARDANO_MITHRIL_PREPARATION_GAS_LIMIT` in the Gateway environment to match the destination budget. An on-chain update can carry up to eight certificates, each at most 512 KiB and together at most 880,000 bytes.
 
 ## Host-Chain Software Upgrades
 
