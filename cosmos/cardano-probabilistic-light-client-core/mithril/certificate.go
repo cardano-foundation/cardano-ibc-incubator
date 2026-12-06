@@ -88,6 +88,9 @@ func VerifyCertificates(anchor Anchor, certificates []string) (Anchor, []StakeDi
 }
 
 func VerifyCertificatesWithMeter(anchor Anchor, certificates []string, meter *crypto.Meter) (Anchor, []StakeDistribution, error) {
+	if meter == nil {
+		meter = crypto.NewMeter(nil)
+	}
 	if len(certificates) == 0 {
 		return Anchor{}, nil, fmt.Errorf("%w: no certificates", ErrInvalidCertificate)
 	}
@@ -113,6 +116,9 @@ func VerifyCertificate(anchor Anchor, raw []byte) (next Anchor, distribution *St
 }
 
 func VerifyCertificateWithMeter(anchor Anchor, raw []byte, meter *crypto.Meter) (next Anchor, distribution *StakeDistribution, err error) {
+	if meter == nil {
+		meter = crypto.NewMeter(nil)
+	}
 	// The STM decoder and verifier index relayer-supplied structures.
 	defer func() {
 		if recovered := recover(); recovered != nil {

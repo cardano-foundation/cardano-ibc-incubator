@@ -187,7 +187,10 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 		return err
 	}
 	private.Set(operationResultKey, raw)
-	if ctx.GasConsumed != nil && ctx.GasConsumed()-before > MaxVerificationWorkGas {
+	// The final bootstrap transaction verifies Mithril stake under the host
+	// gas meter. Page imports and other observations keep their work limit.
+	hostMeteredBootstrap := chunk.Operation == ObservationBootstrapComplete && ctx.ConsumeGas != nil
+	if !hostMeteredBootstrap && ctx.GasConsumed != nil && ctx.GasConsumed()-before > MaxVerificationWorkGas {
 		return fmt.Errorf("bounded verification operation exceeded its metered gas envelope")
 	}
 	return nil
