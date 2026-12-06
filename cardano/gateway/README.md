@@ -79,7 +79,13 @@ sequenceDiagram
 Related diagrams:
 
 - [System architecture](../../README.md#architecture)
-- Denom trace lifecycle: `../../docs/denom-trace-mapping.md`
+- [Voucher trace registry and worked example](../../docs/cardano-trace-registry.md#worked-example)
+
+### Packet settlement and escrow consolidation
+
+A return or refund can spend at most five authenticated escrow deposits. If enough backing is available but the five largest deposits fall short, the Gateway combines them. Hermes authorizes the consolidation against the original packet, waits for confirmation and requests settlement again. The Gateway excludes deposits reserved by another transaction. It only consolidates when the available backing covers the packet.
+
+Consolidation keeps the principal and the surviving deposit’s reserve in escrow. Each removed deposit’s reserve goes back to its owner. The relayer pays the fee from its wallet. After eight consolidations Hermes asks the caller to resume the request. Confirmed consolidations carry over, and the packet remains pending until settlement succeeds.
 
 ## Bridge Discovery Manifest
 
@@ -93,15 +99,30 @@ The strict ICS-20 Classic JSON codec also changes the transfer-module and vouche
 
 ## Historical Backend
 
-The Gateway reads historical Cardano data directly through Yaci REST. Historical proof reconstruction uses indexed asset and address transaction history and raw block CBOR on demand. It does not copy chain tables into PostgreSQL or run a history import worker. Gateway's existing database continues to hold application state and derived caches.
+Set `YACI_STORE_ENDPOINT` to the native Yaci Store REST URL. The provider must retain outputs, spends and raw blocks from the manifest checkpoint. Enable `store.assets.enabled=true`, `store.blocks.save-cbor=true` and `store.cardano.return-block-cbor=true`. Disable spent-output pruning with `store.utxo.pruning-enabled=false`. If the asset index was disabled at deployment, replay from before deployment to populate it.
 
-`YACI_STORE_ENDPOINT` selects the native REST base URL. `GATEWAY_DB_*` configures application storage. The provider must retain the manifest checkpoint and subsequent historical outputs, spends and raw blocks. [Provider requirements and query mapping](../../docs/yaci-rest-history.md) describe the API contract.
+The Gateway uses asset history to find outputs and address history to find spends, including burns in the same block. It checks transaction validity in the raw block. These routes were checked on Yaci Store `v2.0.2.1` and `v2.0.3`. For a standalone Gateway using hosted services, set `CARDANO_DOCKER_NETWORK_EXTERNAL=false` and configure the hosted Kupo, Ogmios and epoch providers. `GATEWAY_DB_*` configures the Gateway’s own application database.
+
+| Gateway read | Native Yaci REST endpoint |
+| --- | --- |
+| Latest block and block by height | `/api/v1/blocks/latest` and `/api/v1/blocks/{height}` |
+| Blocks in an epoch | `/api/v1/blocks/epoch/{epoch}` |
+| Transaction location | `/api/v1/txs/{hash}` |
+| Original transaction bodies, witnesses and validity | `/api/v1/blocks/{hash}/cbor` for the transaction's block |
+| Historical NFT outputs | `/api/v1/assets/{unit}/transactions` |
+| Tokens minted under a deployment policy | `/api/v1/assets/policy/{policy}/history` |
+| Historical spends including burns with no replacement NFT | `/api/v1/addresses/{address}/transactions` |
+| Pool registration candidates when no external provider is configured | `/api/v1/pools/registrations` with certificates checked in raw blocks |
+
+### Consensus history cache
 
 Proof-backed consensus history requires Node.js 22.13 or newer and retained Yaci REST history and raw block CBOR. `CONSENSUS_HISTORY_CACHE_DIR` selects the writable, disposable per-client SQLite cache directory (default `.consensus-history`); deleting it triggers authenticated chain replay, not loss of on-chain history. `CONSENSUS_HISTORY_MAX_OPEN_INDEXES` bounds open caches (default `64`), and `CONSENSUS_HISTORY_TIMEOUT_MS` bounds bootstrap discovery and live-provider waits (default `30000`).
 
 The Docker image sets `CONSENSUS_HISTORY_CACHE_DIR` to `/var/lib/cardano-ibc/consensus-history` and creates that directory for the unprivileged `node` user. Docker Compose mounts the `consensus-history` named volume there, so the SQLite indexes survive Gateway container replacement. SQLite runs inside the Gateway; it does not need a separate service.
 
 For deployments outside this Compose file, mount a persistent volume at the same path. A new Docker named volume inherits the directory's ownership from the image. An existing volume or host bind mount must be writable by the image's `node` user (UID/GID `1000:1000`). Removing the volume, including with `docker compose down --volumes`, discards the caches and requires replay from retained Yaci REST history.
+
+### Historical IBC proofs
 
 The public IBC tree has a separate cache: in-memory trees and compressed snapshots in the Gateway PostgreSQL table `ibc_state_tree_cache`. If a proof query requests a past height whose snapshot is missing or invalid, the Gateway reconstructs the tree from retained Yaci outputs and spends at that block. It includes historical client consensus leaves, connections, channels, packet state and port registrations, then verifies the result against the historical HostState root before serving the proof. The verified snapshot is cached by root and HostState output reference; rebuilding it does not replace the live transaction-building tree. This uses the existing databases and needs no additional container or volume.
 

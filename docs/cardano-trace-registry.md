@@ -35,6 +35,12 @@ Everything else is derived from that canonical value:
 - `ibc/<hash>` for standard ICS-20 lookup UX
 - friendly wallet presentation strings
 
+## Worked example
+
+For `transfer/channel-7/ada`, the Cardano voucher token name is `0014df10e642eadec7484f574b3f69ed0efecfe09b4530787b72417084675d8f`. The first four bytes are the CIP-67 fungible-token label. The remaining 28 bytes are the hash used to look up the full trace.
+
+Hashing that recovered trace with SHA-256 gives the Cosmos denomination `ibc/295902A2AC8AF68262566DB16795B73ED2D2B31C5B05FFF6A3299008DCB42FB1`.
+
 ```mermaid
 flowchart LR
   A["full_denom"] -->|"blake2b_224"| B["voucher_hash"]

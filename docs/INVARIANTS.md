@@ -237,19 +237,11 @@ header and must be rejected, checking these invariants:
 
 ### Connection Delay Anchors
 
-Fixed regressions in `validators/client_delay.test.ak` and
-`cardano/offchain/scripts/tendermint-cache.test.ts` enforce the processing-time anchor:
+On Cardano, a Tendermint client update records its finite upper validity bound as the processing time. A proof uses its lower validity bound. For a delay `D`, the proof can pass only when `proof.valid_from >= update.valid_to + D`. Block delay uses heights derived from those bounds with `max_expected_time_per_block`, so rounding can require a longer wait. Each zero delay skips its own check. Negative delays are rejected.
 
-- Creation and updates record the finite upper validity bound, in nanoseconds,
-  and derive processing height from it.
-- A backdated lower bound cannot satisfy a nonzero delay immediately after
-  processing; real membership and non-membership proofs remain blocked until
-  both time and block delays have passed.
-- Zero-delay connections remain immediately usable.
-- Header verification and history pruning retain their lower-bound time input.
+The Gateway normalizes both bounds to slot starts. Header clock-drift checks and pruning use the lower bound. Client and trusted-state expiry use the upper bound. The [validator tests](../cardano/onchain/validators/client_delay.test.ak) exercise membership and non-membership at the delay boundary, and the [cached-update tests](../cardano/offchain/scripts/tendermint-cache.test.ts) check signed processing metadata.
 
-See [Tendermint connection delays](tendermint-connection-delays.md) for the
-elapsed-time guarantee and deployment requirements for historical metadata.
+Deploy the validator and Gateway together with fresh clients and connections. Updates preserve historical metadata and recovery copies the substitute’s metadata. If a migration imports consensus states recorded with the old lower bound, discard or conservatively re-anchor their processing metadata before enabling nonzero delays.
 
 ### Registered Client Identity And Staged Verification
 
