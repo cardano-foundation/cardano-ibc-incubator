@@ -2,7 +2,7 @@
 
 The client has one storage format. Small public records refer to shared authenticated snapshots and verification runs through bounded transactions. The wire marker is `storage_version = 2`. The former inline format is removed and version `0` is rejected. See [the storage and verification design](probabilistic-bounded-verification.md) for the resource bounds and certificate requirements.
 
-Author: Julius Tranquilli, https://github.com/floor-licker
+Author: Julius Tranquilli, https://github.com/jtranq
 
 Date: April 7, 2026
 
