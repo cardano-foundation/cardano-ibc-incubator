@@ -57,16 +57,20 @@ func (sig *StmSig) CheckIndices(params *StmParameters, stake Stake, msg []byte, 
 }
 
 func (sig *StmSig) CheckIndicesWithMeter(params *StmParameters, stake Stake, msg []byte, totalStake Stake, meter *Meter) error {
+	return sig.checkIndices(NewLottery(params.PhiF), params.M, stake, msg, totalStake, meter)
+}
+
+func (sig *StmSig) checkIndices(lottery Lottery, m uint64, stake Stake, msg []byte, totalStake Stake, meter *Meter) error {
 	for _, index := range sig.Indexes {
 		meter.Charge(IndexVisitGas)
-		if uint64(index) >= params.M {
+		if uint64(index) >= m {
 			return fmt.Errorf("index out of bound")
 		}
 		ev, err := sig.Sigma.Eval(msg, index)
 		if err != nil {
 			return err
 		}
-		if !EvLtPhiWithMeter(params.PhiF, ev, stake, totalStake, meter) {
+		if !lottery.Wins(ev, stake, totalStake, meter) {
 			return fmt.Errorf("lottery check failed for index %d", index)
 		}
 	}
@@ -117,8 +121,9 @@ func (sa *StmAggrSig) VerifyWithMeter(msg []byte, avk *StmAggrVerificationKey, p
 		return err
 	}
 	// Lottery arithmetic only runs for authenticated signer leaves and signatures.
+	lottery := NewLottery(parameters.PhiF)
 	for _, sigReg := range sa.Signatures {
-		if err := sigReg.Sig.CheckIndicesWithMeter(parameters, sigReg.RegParty.Stake, msgp, avk.TotalStake, meter); err != nil {
+		if err := sigReg.Sig.checkIndices(lottery, parameters.M, sigReg.RegParty.Stake, msgp, avk.TotalStake, meter); err != nil {
 			return err
 		}
 	}

@@ -31,13 +31,14 @@ func BenchmarkLotteryCost(b *testing.B) {
 			}
 			return raw
 		}
+		lottery := NewLottery(c.phi)
 		// Search the decision boundary to 512 fractional bits.
 		lo := new(big.Int)
 		hi := new(big.Int).Lsh(big.NewInt(1), 512)
 		for new(big.Int).Sub(hi, lo).Cmp(big.NewInt(1)) > 0 {
 			mid := new(big.Int).Rsh(new(big.Int).Add(lo, hi), 1)
 			ev := encode(mid)
-			if EvLtPhi(c.phi, ev, Stake(c.stake), Stake(c.total)) {
+			if lottery.Wins(ev, Stake(c.stake), Stake(c.total), nil) {
 				lo.Set(mid)
 			} else {
 				hi.Set(mid)
@@ -57,7 +58,7 @@ func BenchmarkLotteryCost(b *testing.B) {
 				var gas uint64
 				for b.Loop() {
 					meter := NewMeter(nil)
-					won := EvLtPhiWithMeter(c.phi, ev, Stake(c.stake), Stake(c.total), meter)
+					won := lottery.Wins(ev, Stake(c.stake), Stake(c.total), meter)
 					if won != (v.name == "zero" || v.name == "near_win") {
 						b.Fatal("unexpected lottery result")
 					}
