@@ -182,17 +182,21 @@ func (d *boundedDriver) verification(cs *lc.ClientState, kind lc.QueryKind, id [
 	must(json.Unmarshal(response.Data, &value))
 	return value
 }
-func (d *boundedDriver) block(txs ...[]byte) *abci.FinalizeBlockResponse {
-	d.height++
-	d.now = d.now.Add(10 * time.Second)
-	hash := sha256.Sum256([]byte(fmt.Sprintf("bounded-native-%d", d.height)))
+func (d *boundedDriver) nextBlock(txs [][]byte) *abci.FinalizeBlockRequest {
+	hash := sha256.Sum256([]byte(fmt.Sprintf("bounded-native-%d", d.height+1)))
 	votes := []abci.VoteInfo{}
 	for _, v := range d.validators {
 		pub := v.PubKeyBytes
 		h := sha256.Sum256(pub)
 		votes = append(votes, abci.VoteInfo{Validator: abci.Validator{Address: h[:20], Power: v.Power}, BlockIdFlag: 2})
 	}
-	response, err := d.client.FinalizeBlock(context.Background(), &abci.FinalizeBlockRequest{Height: d.height, Time: d.now, Hash: hash[:], Txs: txs, DecidedLastCommit: abci.CommitInfo{Votes: votes}})
+	return &abci.FinalizeBlockRequest{Height: d.height + 1, Time: d.now.Add(10 * time.Second), Hash: hash[:], Txs: txs, DecidedLastCommit: abci.CommitInfo{Votes: votes}}
+}
+
+func (d *boundedDriver) block(txs ...[]byte) *abci.FinalizeBlockResponse {
+	request := d.nextBlock(txs)
+	d.height, d.now = request.Height, request.Time
+	response, err := d.client.FinalizeBlock(context.Background(), request)
 	must(err)
 	_, err = d.client.Commit(context.Background(), &abci.CommitRequest{})
 	must(err)
@@ -215,14 +219,18 @@ func (d *boundedDriver) sign(message sdk.Msg, gas uint64) []byte {
 	d.query("/cosmos.auth.v1beta1.Query/Account", request, response)
 	var account sdk.AccountI
 	must(d.encoding.InterfaceRegistry.UnpackAny(response.Account, &account))
+	return d.signAt(message, gas, account.GetAccountNumber(), account.GetSequence())
+}
+
+func (d *boundedDriver) signAt(message sdk.Msg, gas, number, sequence uint64) []byte {
 	builder := d.encoding.TxConfig.NewTxBuilder()
 	must(builder.SetMsgs(message))
 	builder.SetGasLimit(gas)
 	builder.SetFeeAmount(sdk.NewCoins(sdk.NewCoin("inj", sdkmathInt(gas))))
 	builder.SetMemo("Bounded Cardano verification on native Injective")
-	sig := signing.SignatureV2{PubKey: d.key.PubKey(), Data: &signing.SingleSignatureData{SignMode: signing.SignMode_SIGN_MODE_DIRECT}, Sequence: account.GetSequence()}
+	sig := signing.SignatureV2{PubKey: d.key.PubKey(), Data: &signing.SingleSignatureData{SignMode: signing.SignMode_SIGN_MODE_DIRECT}, Sequence: sequence}
 	must(builder.SetSignatures(sig))
-	signed, err := clienttx.SignWithPrivKey(context.Background(), signing.SignMode_SIGN_MODE_DIRECT, authsigning.SignerData{ChainID: "injective-777", AccountNumber: account.GetAccountNumber(), Sequence: account.GetSequence(), PubKey: d.key.PubKey()}, builder, d.key, d.encoding.TxConfig, account.GetSequence())
+	signed, err := clienttx.SignWithPrivKey(context.Background(), signing.SignMode_SIGN_MODE_DIRECT, authsigning.SignerData{ChainID: "injective-777", AccountNumber: number, Sequence: sequence, PubKey: d.key.PubKey()}, builder, d.key, d.encoding.TxConfig, sequence)
 	must(err)
 	must(builder.SetSignatures(signed))
 	raw, err := d.encoding.TxConfig.TxEncoder()(builder.GetTx())

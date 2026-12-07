@@ -193,6 +193,10 @@ func main() {
 		boundedRun(encoding, key, address)
 		return
 	}
+	if os.Args[1] == "budget-plan" {
+		budgetPlan(encoding, key, address)
+		return
+	}
 	if os.Args[1] == "address" {
 		fmt.Println(address)
 		return
