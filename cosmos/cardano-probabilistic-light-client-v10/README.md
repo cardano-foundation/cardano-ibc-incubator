@@ -37,24 +37,24 @@ The state machine lives in `cosmos/cardano-probabilistic-light-client-core/state
 
 ## Integration
 
-For an `ibc-go/v10` app, import the module and register it with the IBC client keeper:
+Import `github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10` as `probabilistic`. Add the exported key to the host’s existing store map before mounting it.
 
 ```go
-import (
-	probabilistic "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10"
-)
-
-clientKeeper := app.IBCKeeper.ClientKeeper
-storeProvider := clientKeeper.GetStoreProvider()
-probabilisticLightClientModule := probabilistic.NewLightClientModule(appCodec, storeProvider)
-
-clientKeeper.AddRoute(probabilistic.ModuleName, &probabilisticLightClientModule)
-app.RegisterModules(probabilistic.NewAppModule(probabilisticLightClientModule))
+keys[probabilistic.ModuleName] = probabilistic.SharedStoreKey
+app.MountKVStores(keys)
 ```
 
-The app must also register the concrete client types in its interface registry. `NewAppModule` calls `RegisterInterfaces`, so registering the app module is the usual path.
+Register the protobuf types with the host’s interface registry. Use the same light client for the IBC route and the app module so both have the host codec and store provider.
 
-The chain's IBC client params must allow `08-cardano-probabilistic`. If the params are restricted to only `06-solomachine` and `07-tendermint`, `MsgCreateClient` will still fail even if the Go code is compiled into the binary.
+```go
+probabilistic.RegisterInterfaces(interfaceRegistry)
+keeper := app.IBCKeeper.ClientKeeper
+lightClient := probabilistic.NewLightClientModule(appCodec, keeper.GetStoreProvider())
+keeper.AddRoute(probabilistic.ModuleName, &lightClient)
+cardano := probabilistic.NewAppModule(lightClient)
+```
+
+Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` before IBC in the existing `SetOrderInitGenesis` and `SetOrderExportGenesis` lists so snapshot data is imported and exported. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
 
 ## Commitment Paths
 

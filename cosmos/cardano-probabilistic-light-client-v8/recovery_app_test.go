@@ -88,8 +88,9 @@ func nativeSettlementHeaderAtAnchor(t *testing.T, original *ProbabilisticHeader,
 }
 
 // Register the same client route as the compatibility profile's simd.
-func registerCapacityClient(app *simapp.SimApp) {
+func registerCapacityClient(app *simapp.SimApp) AppModule {
 	RegisterInterfaces(app.InterfaceRegistry())
+	return NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper)
 }
 
 func newSnapshotTestApp(t *testing.T) *simapp.SimApp {

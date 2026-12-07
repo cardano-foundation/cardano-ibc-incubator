@@ -37,27 +37,21 @@ The state machine lives in `cosmos/cardano-probabilistic-light-client-core/state
 
 ## Integration
 
-For an `ibc-go/v8` app, import the module and register its app module alongside the other IBC light-client modules:
+Import `github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8` as `probabilistic`. Add the exported key to the host’s existing store map before mounting it.
 
 ```go
-import (
-	probabilistic "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8"
-)
-
-moduleBasics := module.NewBasicManager(
-	tendermint.AppModuleBasic{},
-	probabilistic.AppModuleBasic{},
-)
-
-app.mm = module.NewManager(
-	tendermint.NewAppModule(),
-	probabilistic.NewAppModule(),
-)
+keys[probabilistic.ModuleName] = probabilistic.SharedStoreKey
+app.MountKVStores(keys)
 ```
 
-Exact wiring varies by chain, but the app must register the concrete client types in its interface registry. `AppModuleBasic.RegisterInterfaces` calls `RegisterInterfaces`, so registering the app module basic is the usual path.
+Register the protobuf types with the host’s interface registry. Give the app module the host codec and IBC client keeper so it can register the verification query and handle `MsgContinueClient`.
 
-The chain's IBC client params must allow `08-cardano-probabilistic`. If the params are restricted to only `06-solomachine` and `07-tendermint`, `MsgCreateClient` will still fail even if the Go code is compiled into the binary.
+```go
+probabilistic.RegisterInterfaces(interfaceRegistry)
+cardano := probabilistic.NewAppModule().WithStorage(appCodec, &app.IBCKeeper.ClientKeeper)
+```
+
+Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` before IBC in the existing `SetOrderInitGenesis` and `SetOrderExportGenesis` lists so snapshot data is imported and exported. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
 
 ## Commitment Paths
 
