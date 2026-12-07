@@ -78,11 +78,11 @@ These local results use the SDK store gas rates on `49459c23`. They exclude pack
 
 ### Snapshot genesis memory
 
-The module exports the shared store in key order and returns one compact JSON document. Restore validates every entry before writing to the store. Both adapters use these functions during application genesis export and initialization.
+The module exports the shared store in key order and returns one compact JSON document. A reported backend read or close failure stops export. SDK cache and prefix iterators can report the same status for a failed read and normal exhaustion. For those views the exporter checks each record against a reverse scan before returning the JSON. Restore validates every entry before writing to the store. Both adapters use these functions during application genesis export and initialization.
 
 The measurement used an SDK IAVL store backed by GoLevelDB with one completed 2,661-pool bootstrap and half the import steps of a second 3,000-pool bootstrap. The fixture contained 38,173 records and produced 14,351,115 bytes of JSON. Each export ran against the same committed database and each restore loaded the same file into a fresh store. The export matched the previous bytes by SHA-256.
 
-| Median peak process RSS | Before (`79ce5ee4b`) | After |
+| Median peak process RSS | Before (`79ce5ee4b`) | After (`f77d4ad`) |
 | --- | ---: | ---: |
 | Export | 128.7 MiB | 95.5 MiB |
 | Restore | 91.0 MiB | 88.0 MiB |

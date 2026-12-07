@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	storetypes "cosmossdk.io/store/types"
@@ -48,22 +49,68 @@ func ImportSnapshotGenesis(store storetypes.KVStore, raw []byte) error {
 }
 
 func ExportSnapshotGenesis(store storetypes.KVStore) ([]byte, error) {
+	const prefix = `{"objects":[`
 	var buf bytes.Buffer
-	buf.WriteString(`{"objects":[`)
-	encoder := json.NewEncoder(&buf)
-	iterator := store.Iterator(nil, nil)
-	defer iterator.Close()
-	for iterator.Valid() {
-		if err := encoder.Encode(snapshotGenesisObject{Key: iterator.Key(), Value: iterator.Value()}); err != nil {
-			return nil, err
-		}
-		// Keep the compact genesis format by removing Encode's trailing newline.
-		buf.Truncate(buf.Len() - 1)
-		iterator.Next()
-		if iterator.Valid() {
+	buf.WriteString(prefix)
+	status, err := scanSnapshotObjects(store.Iterator(nil, nil), func(object []byte) error {
+		if buf.Len() > len(prefix) {
 			buf.WriteByte(',')
+		}
+		buf.Write(object)
+		return nil
+	})
+	if err != nil {
+		return nil, errors.Join(status, err)
+	}
+	if status != nil {
+		switch status.Error() {
+		case "invalid cacheMergeIterator", "invalid prefixIterator":
+			if err := verifySnapshotReverse(store, buf.Bytes()[len(prefix):], status); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, status
 		}
 	}
 	buf.WriteString("]}")
 	return buf.Bytes(), nil
+}
+
+// Read the terminal status before Close, which can clear a backend read error.
+// Keep it separate from encoding and close errors, which always fail the export.
+func scanSnapshotObjects(it storetypes.Iterator, visit func([]byte) error) (status, err error) {
+	defer func() { err = errors.Join(err, it.Close()) }()
+	var row bytes.Buffer
+	encoder := json.NewEncoder(&row)
+	for ; it.Valid(); it.Next() {
+		row.Reset()
+		if err := encoder.Encode(snapshotGenesisObject{Key: it.Key(), Value: it.Value()}); err != nil {
+			return nil, err
+		}
+		if err := visit(bytes.TrimSuffix(row.Bytes(), []byte("\n"))); err != nil {
+			return nil, err
+		}
+	}
+	return it.Error(), nil
+}
+
+// The SDK cache and prefix iterators report the same untyped error on normal
+// exhaustion and on a failed parent scan. Before accepting that status, check
+// every encoded record against an independent reverse scan of the same view.
+func verifySnapshotReverse(store storetypes.KVStore, records []byte, forwardStatus error) error {
+	reverseStatus, err := scanSnapshotObjects(store.ReverseIterator(nil, nil), func(object []byte) error {
+		rest, ok := bytes.CutSuffix(records, object)
+		if !ok {
+			return errors.New("snapshot genesis iterators disagree")
+		}
+		records = bytes.TrimSuffix(rest, []byte(","))
+		return nil
+	})
+	if err != nil || reverseStatus == nil || reverseStatus.Error() != forwardStatus.Error() {
+		return errors.Join(forwardStatus, reverseStatus, err)
+	}
+	if len(records) != 0 {
+		return fmt.Errorf("snapshot genesis reverse scan ended early: %w", forwardStatus)
+	}
+	return nil
 }
