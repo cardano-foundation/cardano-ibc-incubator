@@ -75,3 +75,32 @@ The [native readiness rehearsal](../tests/injective-probabilistic-lifecycle/READ
 The shared-store measurements compare sharing and copying the same paged data. At 4,000 pools, sharing costs 101,760 storage gas and adds 690 bytes. Copying costs 142 million gas and adds 2.75 MB with reference tracking, or 73.17 million gas without the tracking needed for safe cleanup. Copying 128 pages per batch takes 45 batches with a peak of 3.69 million storage gas. That batch size is a test choice. Releasing the copied data costs another 109.32 million gas, compared with 58,545 gas to release shared ownership while the original client keeps the data.
 
 These local results use the SDK store gas rates on `49459c23`. They exclude packet objects, checkpoint records, recovery checks, transaction overhead and saving copy progress. They support sharing this data but do not prove a separate store is the only option. The test checks that all copied records match and cleanup preserves the original data. Run `RUN_STORE_COMPARISON=1 STORE_COMPARISON_OUTPUT=/tmp/shared-store-costs.json CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOWORK=off go test ./state -run '^TestSharedStoreCostComparison$' -v -count=1` from the core module.
+
+### Snapshot genesis memory
+
+The module exports the shared store in key order and returns one compact JSON document. Restore validates every entry before writing to the store. Both adapters use these functions during application genesis export and initialization.
+
+The measurement used an SDK IAVL store backed by GoLevelDB with one completed 2,661-pool bootstrap and half the import steps of a second 3,000-pool bootstrap. The fixture contained 38,173 records and produced 14,351,115 bytes of JSON. Each export ran against the same committed database and each restore loaded the same file into a fresh store. The export matched the previous bytes by SHA-256.
+
+| Median peak process RSS | Before (`79ce5ee4b`) | After |
+| --- | ---: | ---: |
+| Export | 128.7 MiB | 95.5 MiB |
+| Restore | 91.0 MiB | 88.0 MiB |
+
+These are three fresh processes per operation on an Apple M5 running macOS 26.4 and Go 1.26.11. The restore measurement includes reading the JSON and writing the module's keys through IAVL. A full validator export or restore also includes the host's other modules and database work.
+
+To repeat the measurement on macOS, run these commands from `cosmos/cardano-probabilistic-light-client-core`. On Linux use `/usr/bin/time -v` to report peak RSS in KiB.
+
+```sh
+export SNAPSHOT_GENESIS_DIR="$(mktemp -d)"
+GOWORK=off go test -c -o "$SNAPSHOT_GENESIS_DIR/state.test" ./state
+cd state
+SNAPSHOT_GENESIS_PHASE=prepare "$SNAPSHOT_GENESIS_DIR/state.test" -test.run '^TestSnapshotGenesisMemory$'
+for phase in export restore
+do
+  for trial in 1 2 3
+  do
+    SNAPSHOT_GENESIS_PHASE="$phase" /usr/bin/time -l "$SNAPSHOT_GENESIS_DIR/state.test" -test.run '^TestSnapshotGenesisMemory$'
+  done
+done
+```

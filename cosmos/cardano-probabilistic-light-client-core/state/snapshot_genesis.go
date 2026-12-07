@@ -14,31 +14,31 @@ type snapshotGenesis struct {
 }
 
 func ValidateSnapshotGenesis(raw []byte) error {
-	if len(raw) == 0 {
-		return nil
-	}
+	_, err := decodeSnapshotGenesis(raw)
+	return err
+}
+
+func decodeSnapshotGenesis(raw []byte) (snapshotGenesis, error) {
 	var genesis snapshotGenesis
+	if len(raw) == 0 {
+		return genesis, nil
+	}
 	if err := json.Unmarshal(raw, &genesis); err != nil {
-		return err
+		return snapshotGenesis{}, err
 	}
 	seen := map[string]bool{}
 	for _, object := range genesis.Objects {
 		if !bytes.HasPrefix(object.Key, []byte("snapshots/v2/")) || len(object.Key) > 256 || len(object.Value) == 0 || len(object.Value) > MaxBlockCBORBytes || seen[string(object.Key)] {
-			return fmt.Errorf("invalid or duplicate snapshot genesis object")
+			return snapshotGenesis{}, fmt.Errorf("invalid or duplicate snapshot genesis object")
 		}
 		seen[string(object.Key)] = true
 	}
-	return nil
+	return genesis, nil
 }
+
 func ImportSnapshotGenesis(store storetypes.KVStore, raw []byte) error {
-	if err := ValidateSnapshotGenesis(raw); err != nil {
-		return err
-	}
-	if len(raw) == 0 {
-		return nil
-	}
-	var genesis snapshotGenesis
-	if err := json.Unmarshal(raw, &genesis); err != nil {
+	genesis, err := decodeSnapshotGenesis(raw)
+	if err != nil {
 		return err
 	}
 	for _, object := range genesis.Objects {
@@ -46,12 +46,24 @@ func ImportSnapshotGenesis(store storetypes.KVStore, raw []byte) error {
 	}
 	return nil
 }
+
 func ExportSnapshotGenesis(store storetypes.KVStore) ([]byte, error) {
-	genesis := snapshotGenesis{Objects: []snapshotGenesisObject{}}
+	var buf bytes.Buffer
+	buf.WriteString(`{"objects":[`)
+	encoder := json.NewEncoder(&buf)
 	iterator := store.Iterator(nil, nil)
 	defer iterator.Close()
-	for ; iterator.Valid(); iterator.Next() {
-		genesis.Objects = append(genesis.Objects, snapshotGenesisObject{bytes.Clone(iterator.Key()), bytes.Clone(iterator.Value())})
+	for iterator.Valid() {
+		if err := encoder.Encode(snapshotGenesisObject{Key: iterator.Key(), Value: iterator.Value()}); err != nil {
+			return nil, err
+		}
+		// Keep the compact genesis format by removing Encode's trailing newline.
+		buf.Truncate(buf.Len() - 1)
+		iterator.Next()
+		if iterator.Valid() {
+			buf.WriteByte(',')
+		}
 	}
-	return json.Marshal(genesis)
+	buf.WriteString("]}")
+	return buf.Bytes(), nil
 }
