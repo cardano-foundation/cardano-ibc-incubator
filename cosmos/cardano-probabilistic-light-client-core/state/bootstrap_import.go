@@ -173,6 +173,41 @@ func (cs *ClientState) initializeClientState(ctx Context, cdc StateCodec, privat
 	setConsensusMetadata(ctx, private, cs.LatestHeight)
 	return nil
 }
+
+// Bootstrap pins only name the manifest's fixed set of roots and the frontier.
+// Descendant pages are reclaimed separately by the bounded collector.
+func (cs *ClientState) releaseBootstrapRoots(shared storetypes.KVStore, manifest bootstrapManifest) error {
+	for _, root := range checkpointRoots(manifest.Checkpoint, manifest.Packet) {
+		owner := namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerBootstrap, append([]byte{root.Kind}, root.Root.Hash[:]...))
+		if err := NewSnapshotMap(shared, manifest.Checkpoint.Scope, root.Kind).Pin(owner, SnapshotRoot{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (cs *ClientState) retireBootstrap(shared storetypes.KVStore, raw []byte) error {
+	var progress bootstrapProgress
+	if len(raw) > maxSessionBytes {
+		return fmt.Errorf("oversized bootstrap progress")
+	}
+	if err := decodeBoundedRecord(raw, &progress); err != nil {
+		return err
+	}
+	if progress.Manifest.Checkpoint == nil || progress.Manifest.Packet == nil {
+		return fmt.Errorf("bootstrap manifest is incomplete")
+	}
+	if err := cs.releaseBootstrapRoots(shared, progress.Manifest); err != nil {
+		return err
+	}
+	frontier := NewSnapshotMap(shared, progress.Manifest.Checkpoint.Scope, snapshotBootstrapFrontier)
+	if err := frontier.Pin(namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerBootstrap, nil), SnapshotRoot{}); err != nil {
+		return err
+	}
+	shared.Delete(bootstrapProgressKey(cs))
+	return nil
+}
+
 func (cs *ClientState) continueBootstrap(ctx Context, cdc StateCodec, private, shared storetypes.KVStore, chunk *ObservationChunk, digest [32]byte) error {
 	if !cs.BootstrapPending {
 		return fmt.Errorf("bootstrap already completed")
@@ -313,10 +348,8 @@ func (cs *ClientState) continueBootstrap(ctx Context, cdc StateCodec, private, s
 		if err := retainCheckpoint(shared, cs, progress.Manifest.Checkpoint, ref[:]); err != nil {
 			return err
 		}
-		for _, root := range checkpointRoots(progress.Manifest.Checkpoint, progress.Manifest.Packet) {
-			if err := NewSnapshotMap(shared, scope, root.Kind).Pin(namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerBootstrap, append([]byte{root.Kind}, root.Root.Hash[:]...)), SnapshotRoot{}); err != nil {
-				return err
-			}
+		if err := cs.releaseBootstrapRoots(shared, progress.Manifest); err != nil {
+			return err
 		}
 		if err := cs.certifyBootstrapStake(ctx, private, shared, scope, progress.Manifest.Checkpoint.Stake.Root, chunk.Objects); err != nil {
 			return err
