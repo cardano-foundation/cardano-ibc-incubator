@@ -53,9 +53,8 @@ Clients must set a positive `max_clock_drift` and authenticate `latest_checkpoin
 
 The shared store lets a recovered client reuse verified data without copying it. At 4,000 pools, [local measurements](../../docs/probabilistic-bounded-verification.md) put sharing at about 102,000 storage gas versus 142 million for copying with reference tracking, excluding the rest of recovery.
 
-These timing rules are consensus changes for the maintained local profiles. Deploy them at a coordinated application upgrade. CometBFT timestamps reflect signed commits, so the guard detects an interruption when that gap appears in committed host time. It does not detect watcher outages or guarantee inclusion against censorship. Public destinations still need an approved block-gap bound and demonstrated challenge transport, gas and inclusion capacity.
+The upcoming major release requires a coordinated host binary upgrade. Remove the old host-continuity installer from the application. The client verifies Mithril certification before an epoch's stake table can authorize an update or proof.
 
-
-This release requires a coordinated host binary upgrade. Remove the old host-continuity installer from application wiring. The client must not install an ante handler or block hook. Mithril certification is required before any epoch stake table can authorize an update or proof. Existing uncertified history remains blocked until matching certificates are submitted. A conflicting certificate freezes the client. Missing historical certificates require an authorized recovery using a certified substitute. Pending recoveries created under the old policy may need to be authorized again.
+On upgrade, a retained stake table that an earlier binary accepted without certification blocks proof use until the client receives a matching certificate. A conflicting certificate freezes the client. If the historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries created under the old policy may need fresh authorization.
 
 Verification sessions expire using host block time. A halt longer than their remaining lifetime requires restarting the upload. No host-wide observation clock is maintained.

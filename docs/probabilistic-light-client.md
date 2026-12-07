@@ -1,5 +1,7 @@
 ## Probabilistic Light Client Design
 
+This design describes the upcoming major release. To test it in a host application, use the matching adapter and core revisions in the [ibc-go v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) or [ibc-go v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release) installation instructions.
+
 The client has one storage format. Small public records refer to shared authenticated snapshots and verification runs through bounded transactions. The wire marker is `storage_version = 2`. The former inline format is removed and version `0` is rejected. See [the storage and verification design](probabilistic-bounded-verification.md) for the resource bounds and certificate requirements.
 
 Author: Julius Tranquilli, https://github.com/jtranq
@@ -34,9 +36,9 @@ or
 
 B) A block that is `x` blocks deep, has been built on top of by at least `y` different stakepools representing at least `z`% of the overall network stake is considered "final".
 
-This model is configurable, so the safety of trusting it is entirely dependent on the tuned parameters. Instead of waiting for a Mithril certificate chain, this client:
+Mithril certifies the stake distribution for each epoch. Once the client has that certificate, it applies the configured settlement thresholds to individual blocks.
 
-**treats a Cardano block as acceptable once a certain number of later Cardano blocks have been built on top of it, by a sufficiently diverse, and sufficiently large set of stake pools.**
+**The client treats a Cardano block as acceptable once a certain number of later Cardano blocks have been built on top of it, by a sufficiently diverse, and sufficiently large set of stake pools.**
 
 The resulting decision is represented as a score plus hard acceptance thresholds, and that accepted block is then used as the height at which the Cardano `HostState` commitment root is authenticated for IBC.
 
@@ -409,25 +411,9 @@ waits ten minutes before asking again for the same epoch. The Gateway also
 refuses to propose a stake table that differs from a distribution Mithril has
 certified for its epoch, because the client would reject or freeze on it.
 
-Recovery adopts the substitute's Mithril state.
-- **What carries over.** The substitute's anchor, the roots it certified for
-  epochs after its checkpoint, and its accepted roots for epochs after its
-  anchor up to its checkpoint are pinned when the authority approves the
-  recovery. Activation installs them in the new verification generation. The
-  replacement's next rollovers need the certified roots, and its history relies
-  on the accepted tables, which late certificates must still be able to disprove.
-- **What stays behind.** Certified roots are kept per generation. The subject's
-  roots stay with its old generation and are not trusted afterwards. A relayer
-  re-establishes any beyond the substitute's anchor by submitting those
-  certificates again.
-- **When recovery is refused:**
-  - subject and substitute certified different distributions for one epoch;
-  - they hold different anchors for one epoch;
-  - the substitute's anchor is more than eight epochs ahead of its checkpoint,
-    or more than 64 epochs behind it.
-- **Trust configuration.** Every client is created anchored. Recovery still
-  refuses a subject or substitute without an anchor, so it cannot remove
-  Mithril-certified stake.
+On authorized recovery the client pins the substitute's Mithril anchor and its certified roots from the checkpoint epoch through the anchor epoch. The anchor must cover the checkpoint and can be at most eight epochs ahead. The substitute must have certified stake throughout that range. Conflicting roots or conflicting anchors for the same epoch prevent recovery.
+
+Activation installs the pinned roots in a new verification generation. Roots held only by the subject stay in its old generation. A relayer can submit certificates beyond the adopted anchor again. [Substitute-client recovery](#substitute-client-recovery)
 
 The verifier links blst through cgo, so chain binaries must be built with
 `CGO_ENABLED=1`. On amd64, blst's Go binding uses ADX instructions unless it is

@@ -35,6 +35,18 @@ For `ibc-go/v10` chains, use the sibling module at `cosmos/cardano-probabilistic
 
 The state machine lives in `cosmos/cardano-probabilistic-light-client-core/state`. This module keeps the `ibc-go/v8` interfaces, registered protobufs, codecs, proof-value conversions, and events. Put changes to verification, checkpoints, time rules, or recovery in the shared core. See the [core README](../cardano-probabilistic-light-client-core/README.md) for regeneration and testing instructions.
 
+## Test the upcoming major release
+
+The upcoming major release requires Mithril-certified stake for every epoch. To test it before the tags are published, run this from your chain application's Go module with Go 1.26.11.
+
+```sh
+GOWORK=off go get \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8@1ce39ef47cf5 \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@1ce39ef47cf5
+```
+
+Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses. Build the host with cgo enabled. [Host build and upgrade instructions](PORTING.md)
+
 ## Integration
 
 Import `github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8` as `probabilistic`. Add the exported key to the host’s existing store map before mounting it.
@@ -67,21 +79,6 @@ After validating the full path, the adapter removes the namespace because
 `ibc_state_root` commits directly to object keys. Consensus-state keys retain
 the existing translation from `consensusStates/<revisionNumber>-<revisionHeight>`
 to Cardano's `consensusStates/<revisionHeight>` format.
-
-## Release Tags
-
-Because this is a nested Go module, release tags must be prefixed with the module directory:
-
-```text
-cosmos/cardano-probabilistic-light-client-v8/v0.1.9
-cosmos/cardano-probabilistic-light-client-core/v0.1.7
-```
-
-Consumers can then require it with:
-
-```sh
-go get github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8@v0.1.9
-```
 
 ## Certified stake
 
