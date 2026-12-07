@@ -22,14 +22,19 @@ func TestMithrilMeterNeverWrapsItsBudget(t *testing.T) {
 	require.PanicsWithValue(t, ErrVerificationBudget, func() { meter.Charge(math.MaxUint64) })
 	require.Equal(t, uint64(1), meter.Consumed())
 }
-func TestLotteryCacheDoesNotChangeGas(t *testing.T) {
-	// The protocol charge covers cold log setup regardless of process cache state.
-	phi := .7000001
-	var totals []uint64
-	for i := 0; i < 2; i++ {
-		meter := NewMeter(nil)
-		require.True(t, EvLtPhiWithMeter(phi, make([]byte, 64), 1, 2, meter))
-		totals = append(totals, meter.Consumed())
+func TestLotteryReuseAcrossSignersPreservesResultAndGas(t *testing.T) {
+	const phi = 0.5
+	lottery := NewLottery(phi)
+	draw := make([]byte, 64)
+	draw[63] = 0x40 // One quarter of the draw range, in little-endian order.
+	for _, tc := range []struct {
+		stake Stake
+		wins  bool
+	}{{4, true}, {1, false}, {3, true}} {
+		standalone := NewMeter(nil)
+		require.Equal(t, tc.wins, EvLtPhiWithMeter(phi, draw, tc.stake, 4, standalone))
+		shared := NewMeter(nil)
+		require.Equal(t, tc.wins, lottery.Wins(draw, tc.stake, 4, shared))
+		require.Equal(t, standalone.Consumed(), shared.Consumed())
 	}
-	require.Equal(t, totals[0], totals[1])
 }
