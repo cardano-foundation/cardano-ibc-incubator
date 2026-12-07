@@ -90,7 +90,9 @@ func nativeSettlementHeaderAtAnchor(t *testing.T, original *ProbabilisticHeader,
 // Register the same client route as the compatibility profile's simd.
 func registerCapacityClient(app *simapp.SimApp) AppModule {
 	RegisterInterfaces(app.InterfaceRegistry())
-	return NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper)
+	return NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper).WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+		return app.CommitMultiStore().GetCommitKVStore(SharedStoreKey).Iterator(nil, nil)
+	})
 }
 
 func newSnapshotTestApp(t *testing.T) *simapp.SimApp {

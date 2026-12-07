@@ -98,7 +98,9 @@ func registerCapacityClient(app *simapp.SimApp) AppModule {
 	keeper := app.IBCKeeper.ClientKeeper
 	lightClient := NewLightClientModule(app.AppCodec(), keeper.GetStoreProvider())
 	keeper.AddRoute(ModuleName, &lightClient)
-	return NewAppModule(lightClient)
+	return NewAppModule(lightClient).WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+		return app.CommitMultiStore().GetCommitKVStore(SharedStoreKey).Iterator(nil, nil)
+	})
 }
 
 func newSnapshotTestApp(t *testing.T) *simapp.SimApp {

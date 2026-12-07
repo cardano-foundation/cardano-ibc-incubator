@@ -49,11 +49,16 @@ func TestSnapshotGenesisRejectsEntireInvalidImport(t *testing.T) {
 type snapshotReadTestStore struct {
 	storetypes.KVStore
 	readErr, closeErr error
+	failOnOpen        bool
 	closed            int
 }
 
 func (s *snapshotReadTestStore) Iterator(start, end []byte) storetypes.Iterator {
-	return &snapshotReadTestIterator{Iterator: s.KVStore.Iterator(start, end), store: s}
+	it := &snapshotReadTestIterator{Iterator: s.KVStore.Iterator(start, end), store: s}
+	if s.failOnOpen {
+		it.err = s.readErr
+	}
+	return it
 }
 
 type snapshotReadTestIterator struct {
@@ -119,7 +124,15 @@ func TestSnapshotGenesisIteratorCompletion(t *testing.T) {
 				objects = append(objects, last)
 			}
 
-			raw, err := ExportSnapshotGenesis(store)
+			var backing storetypes.Iterator
+			if tc.cached || tc.prefixed {
+				reference := dbadapter.Store{DB: dbm.NewMemDB()}
+				for _, row := range objects {
+					reference.Set(row.Key, row.Value)
+				}
+				backing = reference.Iterator(nil, nil)
+			}
+			raw, err := ExportSnapshotGenesisWithIterator(store, backing)
 			require.Equal(t, 1, parent.closed)
 			if tc.readErr != nil || tc.closeErr != nil {
 				require.Error(t, err)
@@ -138,4 +151,38 @@ func TestSnapshotGenesisIteratorCompletion(t *testing.T) {
 			require.Equal(t, want, raw)
 		})
 	}
+}
+
+func TestSnapshotGenesisRequiresReliableCompletion(t *testing.T) {
+	db := dbadapter.Store{DB: dbm.NewMemDB()}
+	db.Set([]byte("snapshots/v2/a"), []byte("one"))
+	readErr := errors.New("unreadable backing iterator")
+	for _, wrap := range []struct {
+		name  string
+		store storetypes.KVStore
+	}{
+		{"cache", cachekv.NewStore(db)},
+		{"prefix", prefix.NewStore(db, []byte("snapshots/v2/"))},
+	} {
+		t.Run(wrap.name, func(t *testing.T) {
+			raw, err := ExportSnapshotGenesis(wrap.store)
+			require.Error(t, err)
+			require.Nil(t, raw)
+		})
+	}
+
+	fault := &snapshotReadTestStore{KVStore: db, readErr: readErr, failOnOpen: true}
+	require.Equal(t, []byte("one"), fault.Get([]byte("snapshots/v2/a")))
+	for _, view := range []storetypes.KVStore{cachekv.NewStore(fault), prefix.NewStore(fault, []byte("snapshots/v2/"))} {
+		raw, err := ExportSnapshotGenesisWithIterator(view, fault.Iterator(nil, nil))
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, raw)
+	}
+	empty := dbadapter.Store{DB: dbm.NewMemDB()}
+	raw, err := ExportSnapshotGenesisWithIterator(cachekv.NewStore(empty), db.Iterator(nil, nil))
+	require.Error(t, err)
+	require.Nil(t, raw)
+	raw, err = ExportSnapshotGenesisWithIterator(cachekv.NewStore(empty), empty.Iterator(nil, nil))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"objects":[]}`, string(raw))
 }

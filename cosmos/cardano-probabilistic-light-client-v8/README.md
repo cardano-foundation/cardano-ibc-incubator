@@ -62,10 +62,12 @@ Register the protobuf types with the host’s interface registry. Give the app m
 
 ```go
 probabilistic.RegisterInterfaces(interfaceRegistry)
-cardano := probabilistic.NewAppModule().WithStorage(appCodec, &app.IBCKeeper.ClientKeeper)
+cardano := probabilistic.NewAppModule().WithStorage(appCodec, &app.IBCKeeper.ClientKeeper).WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+	return app.CommitMultiStore().GetCommitKVStore(probabilistic.SharedStoreKey).Iterator(nil, nil)
+})
 ```
 
-Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` before IBC in the existing `SetOrderInitGenesis` and `SetOrderExportGenesis` lists so snapshot data is imported and exported. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
+Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` after IBC in `SetOrderInitGenesis` so restore can check the clients’ snapshot references. Include it in `SetOrderExportGenesis`. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
 
 ## Commitment Paths
 

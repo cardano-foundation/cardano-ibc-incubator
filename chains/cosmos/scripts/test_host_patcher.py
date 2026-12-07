@@ -33,7 +33,9 @@ class HostPatcherTest(unittest.TestCase):
                 (tools / name).symlink_to(shutil.which(name))
             app = host / "injective-chain/app/app.go"
             app.parent.mkdir(parents=True)
-            app.write_text("package app\nfunc initGenesisOrder() {}\n"
+            app.write_text("package app\nfunc initGenesisOrder() []string { return []string{\n"
+                           "\t\tcardanoprobabilistic.ModuleName,\n\t\tibcexported.ModuleName,\n} }\n"
+                           "var modules = []any{cardanoprobabilistic.NewAppModule(),}\n"
                            "func mount() {\napp.SetAnteHandler(anteHandler)\napp.MountKVStores(keys)\n}\n")
 
             def patch():
@@ -46,9 +48,13 @@ class HostPatcherTest(unittest.TestCase):
                                        "require github.com/cosmos/ibc-go/v8 v8.7.0\n" + stale + "\n")
                     patch()
                     self.assertEqual(pins(modfile), expected)
+                    self.assertIn("ibcexported.ModuleName,\n\t\tcardanoprobabilistic.ModuleName,", app.read_text())
+                    self.assertEqual(app.read_text().count(".WithGenesisStores("), 1)
                     first = modfile.read_bytes()
+                    first_app = app.read_bytes()
                     patch()
                     self.assertEqual(modfile.read_bytes(), first)
+                    self.assertEqual(app.read_bytes(), first_app)
 
 
 if __name__ == "__main__":

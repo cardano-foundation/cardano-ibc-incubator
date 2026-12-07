@@ -59,6 +59,19 @@ func (cs ClientState) Status(ctx Context, clientStore storetypes.KVStore, cdc St
 	if !found || consensus.VerificationGeneration != cs.VerificationGeneration || cs.IsExpired(cs.LatestCheckpointTimestamp, ctx.BlockTime()) {
 		return Expired
 	}
+	// A pending client can receive bootstrap updates before its checkpoint exists.
+	if cs.BootstrapPending {
+		return Active
+	}
+	shared, err := ctx.snapshotStore()
+	if err != nil {
+		return Unknown
+	}
+	scope, err := verificationScope(&cs)
+	if err != nil || !shared.Has(checkpointKey(scope, [32]byte(cs.CheckpointReference))) ||
+		!shared.Has(packetObjectKey(scope, [32]byte(consensus.PacketStateReference))) {
+		return Unknown
+	}
 	return Active
 }
 
