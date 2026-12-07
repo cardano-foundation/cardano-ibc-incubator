@@ -65,10 +65,12 @@ probabilistic.RegisterInterfaces(interfaceRegistry)
 keeper := app.IBCKeeper.ClientKeeper
 lightClient := probabilistic.NewLightClientModule(appCodec, keeper.GetStoreProvider())
 keeper.AddRoute(probabilistic.ModuleName, &lightClient)
-cardano := probabilistic.NewAppModule(lightClient)
+cardano := probabilistic.NewAppModule(lightClient).WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+	return app.CommitMultiStore().GetCommitKVStore(probabilistic.SharedStoreKey).Iterator(nil, nil)
+})
 ```
 
-Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` before IBC in the existing `SetOrderInitGenesis` and `SetOrderExportGenesis` lists so snapshot data is imported and exported. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
+Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` after IBC in `SetOrderInitGenesis` so restore can check the clients’ snapshot references. Include it in `SetOrderExportGenesis`. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
 
 ## Commitment Paths
 

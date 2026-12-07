@@ -89,7 +89,7 @@ func savePacketCheckpoint(store storetypes.KVStore, scope [32]byte, packet *pack
 	}
 	return savePacketObject(store, scope, raw)
 }
-func loadPacketCheckpoint(store storetypes.KVStore, scope, reference [32]byte) (*packetCheckpoint, error) {
+func loadPacketCheckpoint(store snapshotReader, scope, reference [32]byte) (*packetCheckpoint, error) {
 	raw, err := loadPacketObject(store, scope, reference)
 	if err != nil {
 		return nil, err

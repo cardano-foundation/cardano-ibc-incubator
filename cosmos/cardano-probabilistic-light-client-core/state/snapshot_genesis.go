@@ -12,6 +12,7 @@ import (
 type snapshotGenesisObject struct{ Key, Value []byte }
 type snapshotGenesis struct {
 	Objects []snapshotGenesisObject `json:"objects"`
+	index   map[string]int
 }
 
 func ValidateSnapshotGenesis(raw []byte) error {
@@ -27,12 +28,13 @@ func decodeSnapshotGenesis(raw []byte) (snapshotGenesis, error) {
 	if err := json.Unmarshal(raw, &genesis); err != nil {
 		return snapshotGenesis{}, err
 	}
-	seen := map[string]bool{}
-	for _, object := range genesis.Objects {
-		if !bytes.HasPrefix(object.Key, []byte("snapshots/v2/")) || len(object.Key) > 256 || len(object.Value) == 0 || len(object.Value) > MaxBlockCBORBytes || seen[string(object.Key)] {
+	genesis.index = make(map[string]int, len(genesis.Objects))
+	for i, object := range genesis.Objects {
+		_, duplicate := genesis.index[string(object.Key)]
+		if !bytes.HasPrefix(object.Key, []byte("snapshots/v2/")) || len(object.Key) > 256 || len(object.Value) == 0 || len(object.Value) > MaxBlockCBORBytes || duplicate {
 			return snapshotGenesis{}, fmt.Errorf("invalid or duplicate snapshot genesis object")
 		}
-		seen[string(object.Key)] = true
+		genesis.index[string(object.Key)] = i
 	}
 	return genesis, nil
 }
@@ -42,77 +44,73 @@ func ImportSnapshotGenesis(store storetypes.KVStore, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	for _, object := range genesis.Objects {
-		store.Set(object.Key, object.Value)
-	}
+	genesis.write(store)
 	return nil
 }
 
+func (g *snapshotGenesis) write(store storetypes.KVStore) {
+	for _, object := range g.Objects {
+		store.Set(object.Key, object.Value)
+	}
+}
+
 func ExportSnapshotGenesis(store storetypes.KVStore) ([]byte, error) {
+	return ExportSnapshotGenesisWithIterator(store, nil)
+}
+
+// ExportSnapshotGenesisWithIterator checks the export view against the host's
+// unwrapped snapshot store. It closes both iterators before returning any JSON.
+func ExportSnapshotGenesisWithIterator(store storetypes.KVStore, backing storetypes.Iterator) (raw []byte, err error) {
+	it := store.Iterator(nil, nil)
+	defer func() {
+		err = errors.Join(err, it.Close())
+		if backing != nil {
+			err = errors.Join(err, backing.Close())
+		}
+		if err != nil {
+			raw = nil
+		}
+	}()
 	const prefix = `{"objects":[`
 	var buf bytes.Buffer
 	buf.WriteString(prefix)
-	status, err := appendSnapshotObjects(&buf, store.Iterator(nil, nil))
-	if err != nil {
-		return nil, errors.Join(status, err)
+	encoder := json.NewEncoder(&buf)
+	for ; it.Valid(); it.Next() {
+		key, value := it.Key(), it.Value()
+		if backing != nil {
+			if !backing.Valid() || !bytes.Equal(key, backing.Key()) || !bytes.Equal(value, backing.Value()) {
+				return nil, errors.Join(errors.New("snapshot export differs from the backing store"), backing.Error())
+			}
+			backing.Next()
+		}
+		if buf.Len() > len(prefix) {
+			buf.WriteByte(',')
+		}
+		if err := encoder.Encode(snapshotGenesisObject{Key: key, Value: value}); err != nil {
+			return nil, err
+		}
+		buf.Truncate(buf.Len() - 1) // Drop the newline added by Encode.
+	}
+	status := it.Error()
+	if backing != nil {
+		if backing.Valid() {
+			return nil, errors.Join(errors.New("snapshot export ended before the backing store"), status)
+		}
+		if err := backing.Error(); err != nil {
+			return nil, errors.Join(err, status)
+		}
+		if ambiguousIteratorEnd(status) {
+			status = nil
+		}
 	}
 	if status != nil {
-		switch status.Error() {
-		case "invalid cacheMergeIterator", "invalid prefixIterator":
-			if err := verifySnapshotReverse(store, buf.Bytes()[len(prefix):], status); err != nil {
-				return nil, err
-			}
-		default:
-			return nil, status
-		}
+		return nil, status
 	}
 	buf.WriteString("]}")
 	return buf.Bytes(), nil
 }
 
-// Read the terminal status before Close, which can clear a backend read error.
-// Keep it separate from encoding and close errors, which always fail the export.
-func appendSnapshotObjects(buf *bytes.Buffer, it storetypes.Iterator) (status, err error) {
-	defer func() { err = errors.Join(err, it.Close()) }()
-	start := buf.Len()
-	encoder := json.NewEncoder(buf)
-	for ; it.Valid(); it.Next() {
-		if buf.Len() > start {
-			buf.WriteByte(',')
-		}
-		if err := encoder.Encode(snapshotGenesisObject{Key: it.Key(), Value: it.Value()}); err != nil {
-			return nil, err
-		}
-		buf.Truncate(buf.Len() - 1) // Drop the newline added by Encode.
-	}
-	return it.Error(), nil
-}
-
-// The SDK cache and prefix iterators report the same untyped error on normal
-// exhaustion and on a failed parent scan. Before accepting that status, check
-// every encoded record against an independent reverse scan of the same view.
-func verifySnapshotReverse(store storetypes.KVStore, records []byte, forwardStatus error) (err error) {
-	it := store.ReverseIterator(nil, nil)
-	defer func() { err = errors.Join(err, it.Close()) }()
-	var row bytes.Buffer
-	encoder := json.NewEncoder(&row)
-	for ; it.Valid(); it.Next() {
-		row.Reset()
-		if err := encoder.Encode(snapshotGenesisObject{Key: it.Key(), Value: it.Value()}); err != nil {
-			return errors.Join(forwardStatus, err)
-		}
-		rest, ok := bytes.CutSuffix(records, bytes.TrimSuffix(row.Bytes(), []byte("\n")))
-		if !ok {
-			return fmt.Errorf("snapshot genesis iterators disagree: %w", forwardStatus)
-		}
-		records = bytes.TrimSuffix(rest, []byte(","))
-	}
-	reverseStatus := it.Error()
-	if reverseStatus == nil || reverseStatus.Error() != forwardStatus.Error() {
-		return errors.Join(forwardStatus, reverseStatus)
-	}
-	if len(records) != 0 {
-		return fmt.Errorf("snapshot genesis reverse scan ended early: %w", forwardStatus)
-	}
-	return nil
+// Both pinned SDK wrappers return these errors even after normal exhaustion.
+func ambiguousIteratorEnd(err error) bool {
+	return err != nil && (err.Error() == "invalid cacheMergeIterator" || err.Error() == "invalid prefixIterator")
 }

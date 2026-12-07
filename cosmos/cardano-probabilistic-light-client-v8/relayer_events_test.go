@@ -48,7 +48,7 @@ func TestRelayerOperationEvents(t *testing.T) {
 	cardano := registerCapacityClient(app)
 	app.ModuleManager.Modules[ModuleName] = cardano
 	app.BasicModuleManager[ModuleName] = cardano.AppModuleBasic
-	app.ModuleManager.SetOrderInitGenesis(append([]string{ModuleName}, app.ModuleManager.OrderInitGenesis...)...)
+	app.ModuleManager.SetOrderInitGenesis(append(app.ModuleManager.OrderInitGenesis, ModuleName)...)
 	app.ModuleManager.SetOrderExportGenesis(append([]string{ModuleName}, app.ModuleManager.OrderExportGenesis...)...)
 	cardano.RegisterServices(app.Configurator())
 	app.MountStores(SharedStoreKey)

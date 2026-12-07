@@ -213,13 +213,16 @@ if kind in ("injective", "ibc-go-simapp"):
     if major == "8":
         source = source.replace("cardanoprobabilistic.NewAppModule(),", "cardanoprobabilistic.NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper),")
     source = source.replace(".WithStorage(appCodec,", ".WithStorage(app.AppCodec(),")
+    module = ("cardanoprobabilistic.NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper)"
+              if major == "8" else "cardanoprobabilistic.NewAppModule(cardanoLightClientModule)")
+    source = source.replace(module + ",", module + '.WithGenesisStores(' + mounted.group(1) + '["ibc"], func() storetypes.Iterator {\n'
+                            'return app.CommitMultiStore().GetCommitKVStore(cardanoprobabilistic.SharedStoreKey).Iterator(nil, nil)\n}),')
     # Both applications specify the initialization order explicitly.
     if kind == "injective":
-        start = source.index("func initGenesisOrder()")
-        prefix, order = source[:start], source[start:]
-        if "cardanoprobabilistic.ModuleName," not in order:
-            order = order.replace("ibcexported.ModuleName,", "cardanoprobabilistic.ModuleName,\n\t\tibcexported.ModuleName,", 1)
-        source = prefix + order
+        declaration = re.search(r"func initGenesisOrder\(\) \[\]string\s*\{[^}]*?return \[\]string\{([^}]*)\}", source)
+        if declaration is None:
+            raise SystemExit("Cannot identify the destination genesis order declaration")
+        start, end = declaration.span(1)
     else:
         call = re.search(r"\.SetOrderInitGenesis\(([^()]*)\)", source)
         if call is None:
@@ -235,13 +238,14 @@ if kind in ("injective", "ibc-go-simapp"):
             if declaration is None:
                 raise SystemExit("Cannot identify the destination genesis order declaration")
             start, end = declaration.span(1)
-        order = source[start:end]
-        if "cardanoprobabilistic.ModuleName" not in order:
-            match = re.search(r"(ibcexported|ibctypes)\.ModuleName,", order)
-            if match is None:
-                raise SystemExit("Cannot identify IBC in the destination genesis order")
-            order = order[:match.start()] + "cardanoprobabilistic.ModuleName,\n\t\t" + order[match.start():]
-            source = source[:start] + order + source[end:]
+    order = source[start:end]
+    order = re.sub(r"cardanoprobabilistic\.ModuleName,\s*(?=(?:ibcexported|ibctypes)\.ModuleName,)", "", order, count=1)
+    if "cardanoprobabilistic.ModuleName" not in order:
+        match = re.search(r"(ibcexported|ibctypes)\.ModuleName,", order)
+        if match is None:
+            raise SystemExit("Cannot identify IBC in the destination genesis order")
+        order = order[:match.end()] + "\n\t\tcardanoprobabilistic.ModuleName," + order[match.end():]
+    source = source[:start] + order + source[end:]
 path.write_text(source)
 PY_SHARED_STORE
 

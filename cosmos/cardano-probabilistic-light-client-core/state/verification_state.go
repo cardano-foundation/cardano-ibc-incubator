@@ -115,17 +115,25 @@ func currentVerificationCheckpoint(ctx Context, cs *ClientState) (*verificationC
 	if err != nil {
 		return nil, nil, err
 	}
-	checkpoint, err := loadVerificationCheckpoint(store, scope, cs.CheckpointReference)
+	checkpoint, err := cs.readCurrentCheckpoint(store, scope)
 	if err != nil {
 		return nil, nil, err
 	}
+	return checkpoint, store, nil
+}
+
+func (cs *ClientState) readCurrentCheckpoint(store snapshotReader, scope [32]byte) (*verificationCheckpoint, error) {
+	checkpoint, err := loadVerificationCheckpoint(store, scope, cs.CheckpointReference)
+	if err != nil {
+		return nil, err
+	}
 	if checkpoint.Height != cs.LatestCheckpointHeight.RevisionHeight || checkpoint.Epoch != cs.CurrentEpoch || checkpoint.Slot != cs.LatestCheckpointSlot || checkpoint.Timestamp != cs.LatestCheckpointTimestamp {
-		return nil, nil, fmt.Errorf("public cursor disagrees with its immutable checkpoint")
+		return nil, fmt.Errorf("public cursor disagrees with its immutable checkpoint")
 	}
 	if !praosNonceStatesEqual(checkpoint.Nonce, cs.LatestCheckpointNonceState) {
-		return nil, nil, fmt.Errorf("public nonce disagrees with its immutable checkpoint")
+		return nil, fmt.Errorf("public nonce disagrees with its immutable checkpoint")
 	}
-	return checkpoint, store, nil
+	return checkpoint, nil
 }
 
 // InitializeFromTrustedCheckpoint is called by the bootstrap builder with explicit trusted

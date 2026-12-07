@@ -305,7 +305,7 @@ func saveVerificationCheckpoint(store storetypes.KVStore, checkpoint *verificati
 	}
 	return hash, nil
 }
-func loadVerificationCheckpoint(store storetypes.KVStore, scope [32]byte, hash []byte) (*verificationCheckpoint, error) {
+func loadVerificationCheckpoint(store snapshotReader, scope [32]byte, hash []byte) (*verificationCheckpoint, error) {
 	if len(hash) != 32 {
 		return nil, fmt.Errorf("checkpoint reference must be 32 bytes")
 	}

@@ -46,8 +46,10 @@ func (AppModuleBasic) GetQueryCmd() *cobra.Command                              
 
 type AppModule struct {
 	AppModuleBasic
-	cdc      codec.BinaryCodec
-	provider SnapshotStoreProvider
+	ibcKey           *storetypes.KVStoreKey
+	snapshotIterator func() storetypes.Iterator
+	cdc              codec.BinaryCodec
+	provider         SnapshotStoreProvider
 }
 
 func NewAppModule() AppModule {
@@ -61,6 +63,15 @@ func (m AppModule) WithStorage(cdc codec.BinaryCodec, provider SnapshotStoreProv
 	m.provider = provider
 	return m
 }
+
+// WithGenesisStores supplies the mounted IBC key and a fresh iterator over the
+// unwrapped Cardano store at the height being exported.
+func (m AppModule) WithGenesisStores(ibcKey *storetypes.KVStoreKey, snapshotIterator func() storetypes.Iterator) AppModule {
+	m.ibcKey = ibcKey
+	m.snapshotIterator = snapshotIterator
+	return m
+}
+
 func (m AppModule) RegisterServices(configurator module.Configurator) {
 	if m.cdc == nil || m.provider == nil {
 		return
@@ -70,16 +81,19 @@ func (m AppModule) RegisterServices(configurator module.Configurator) {
 	RegisterMsgServer(configurator.MsgServer(), server)
 }
 func (m AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, bz json.RawMessage) []abci.ValidatorUpdate {
-	if len(bz) == 0 {
-		return nil
+	if m.ibcKey == nil || m.cdc == nil {
+		panic("Cardano genesis requires the host codec and mounted IBC store key")
 	}
-	if err := state.ImportSnapshotGenesis(ctx.KVStore(SharedStoreKey), bz); err != nil {
+	if err := state.RestoreSnapshotGenesis(ctx.KVStore(SharedStoreKey), ctx.KVStore(m.ibcKey), bz, coreCodec{m.cdc}, ctx.BlockTime()); err != nil {
 		panic(err)
 	}
 	return nil
 }
 func (m AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.RawMessage {
-	raw, err := state.ExportSnapshotGenesis(ctx.KVStore(SharedStoreKey))
+	if m.snapshotIterator == nil {
+		panic("Cardano genesis export requires the unwrapped snapshot iterator")
+	}
+	raw, err := state.ExportSnapshotGenesisWithIterator(ctx.KVStore(SharedStoreKey), m.snapshotIterator())
 	if err != nil {
 		panic(err)
 	}

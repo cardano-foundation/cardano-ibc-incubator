@@ -152,6 +152,13 @@ func decodeSnapshotPage(raw []byte) (*snapshotPage, error) {
 	}
 	return p, nil
 }
+func (m *SnapshotMap) readPage(store snapshotReader, hash [32]byte) (*snapshotPage, error) {
+	raw := store.Get(m.key(hash))
+	if m.digest(raw) != hash {
+		return nil, fmt.Errorf("snapshot page is missing or its context hash disagrees")
+	}
+	return decodeSnapshotPage(raw)
+}
 func (m *SnapshotMap) load(root SnapshotRoot, depth int) (*snapshotPage, error) {
 	if root.Rows == 0 && root.Hash == [32]byte{} {
 		return &snapshotPage{Depth: byte(depth)}, nil
@@ -161,12 +168,8 @@ func (m *SnapshotMap) load(root SnapshotRoot, depth int) (*snapshotPage, error) 
 	}
 	p := m.cache[root.Hash]
 	if p == nil {
-		raw := m.store.Get(m.key(root.Hash))
-		if m.digest(raw) != root.Hash {
-			return nil, fmt.Errorf("snapshot page is missing or its context hash disagrees")
-		}
 		var err error
-		p, err = decodeSnapshotPage(raw)
+		p, err = m.readPage(m.store, root.Hash)
 		if err != nil {
 			return nil, err
 		}

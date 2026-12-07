@@ -79,6 +79,7 @@ const (
 	Active  Status = "Active"
 	Frozen  Status = "Frozen"
 	Expired Status = "Expired"
+	Unknown Status = "Unknown"
 )
 
 // HeightValue accepts both Cardano heights and host revision heights.
