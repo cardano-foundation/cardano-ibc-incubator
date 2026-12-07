@@ -93,11 +93,12 @@ func nativeSettlementHeaderAtAnchor(t *testing.T, original *ProbabilisticHeader,
 }
 
 // Register the same client route as the compatibility profile's simd.
-func registerCapacityClient(app *simapp.SimApp) {
+func registerCapacityClient(app *simapp.SimApp) AppModule {
 	RegisterInterfaces(app.InterfaceRegistry())
-	provider := clienttypes.NewStoreProvider(runtime.NewKVStoreService(app.GetKey(exported.StoreKey)))
-	module := NewLightClientModule(app.AppCodec(), provider)
-	app.IBCKeeper.ClientKeeper.AddRoute(ModuleName, &module)
+	keeper := app.IBCKeeper.ClientKeeper
+	lightClient := NewLightClientModule(app.AppCodec(), keeper.GetStoreProvider())
+	keeper.AddRoute(ModuleName, &lightClient)
+	return NewAppModule(lightClient)
 }
 
 func newSnapshotTestApp(t *testing.T) *simapp.SimApp {

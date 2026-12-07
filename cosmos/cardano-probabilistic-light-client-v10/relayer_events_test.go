@@ -45,7 +45,12 @@ func TestRelayerOperationEvents(t *testing.T) {
 	key := secp256k1.GenPrivKeyFromSecret([]byte("relayer-operation-events"))
 	address := sdk.AccAddress(key.PubKey().Address())
 	app := simapp.NewSimApp(log.NewNopLogger(), dbm.NewMemDB(), nil, false, simtestutil.AppOptionsMap{flags.FlagHome: t.TempDir()}, baseapp.SetChainID(chainID))
-	registerCapacityClient(app)
+	cardano := registerCapacityClient(app)
+	app.ModuleManager.Modules[ModuleName] = cardano
+	app.BasicModuleManager[ModuleName] = cardano.AppModuleBasic
+	app.ModuleManager.SetOrderInitGenesis(append([]string{ModuleName}, app.ModuleManager.OrderInitGenesis...)...)
+	app.ModuleManager.SetOrderExportGenesis(append([]string{ModuleName}, app.ModuleManager.OrderExportGenesis...)...)
+	cardano.RegisterServices(app.Configurator())
 	app.MountStores(SharedStoreKey)
 	t.Cleanup(func() { require.NoError(t, app.Close()) })
 	app.SetInitChainer(func(ctx sdk.Context, request *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
@@ -126,6 +131,20 @@ func TestRelayerOperationEvents(t *testing.T) {
 			name = "bootstrap-complete"
 		}
 		send(name, nil, update(step))
+		if index == 0 {
+			client := installed()
+			request := &QueryVerificationRequest{Kind: uint32(QueryBootstrapProgress), Namespace: client.StorageNamespace, Generation: client.VerificationGeneration}
+			data, err := request.Marshal()
+			require.NoError(t, err)
+			response, err := app.Query(t.Context(), &abci.RequestQuery{Path: "/ibc.lightclients.probabilistic.v1.Query/Verification", Height: app.LastBlockHeight(), Data: data})
+			require.NoError(t, err)
+			require.Zero(t, response.Code, response.Log)
+			var result QueryVerificationResponse
+			require.NoError(t, result.Unmarshal(response.Value))
+			var progress struct{ Sequence uint32 }
+			require.NoError(t, json.Unmarshal(result.Data, &progress))
+			require.Equal(t, step.ObservationChunk.Sequence, progress.Sequence)
+		}
 	}
 	require.False(t, installed().BootstrapPending)
 	stage := func(trusted, anchor uint64, checkpoint bool) *ProbabilisticHeader {
@@ -166,6 +185,7 @@ func TestRelayerOperationEvents(t *testing.T) {
 		&banktypes.MsgSend{FromAddress: address.String(), ToAddress: address.String(), Amount: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1))},
 		update(&MithrilStakeCertificates{Certificates: []string{cert}}), update(mixed), update(mixed))
 	require.Equal(t, uint64(969), installed().LatestHeight.RevisionHeight)
+	send("", nil, &MsgContinueClient{Signer: address.String(), ClientId: clientID, Operation: state.ObservationCleanup})
 	if path := os.Getenv("RELAYER_OPERATION_EVENTS"); path != "" {
 		raw, err := json.MarshalIndent(records, "", "  ")
 		require.NoError(t, err)
