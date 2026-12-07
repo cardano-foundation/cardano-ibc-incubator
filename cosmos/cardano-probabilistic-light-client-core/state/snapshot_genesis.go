@@ -52,13 +52,7 @@ func ExportSnapshotGenesis(store storetypes.KVStore) ([]byte, error) {
 	const prefix = `{"objects":[`
 	var buf bytes.Buffer
 	buf.WriteString(prefix)
-	status, err := scanSnapshotObjects(store.Iterator(nil, nil), func(object []byte) error {
-		if buf.Len() > len(prefix) {
-			buf.WriteByte(',')
-		}
-		buf.Write(object)
-		return nil
-	})
+	status, err := appendSnapshotObjects(&buf, store.Iterator(nil, nil))
 	if err != nil {
 		return nil, errors.Join(status, err)
 	}
@@ -78,18 +72,18 @@ func ExportSnapshotGenesis(store storetypes.KVStore) ([]byte, error) {
 
 // Read the terminal status before Close, which can clear a backend read error.
 // Keep it separate from encoding and close errors, which always fail the export.
-func scanSnapshotObjects(it storetypes.Iterator, visit func([]byte) error) (status, err error) {
+func appendSnapshotObjects(buf *bytes.Buffer, it storetypes.Iterator) (status, err error) {
 	defer func() { err = errors.Join(err, it.Close()) }()
-	var row bytes.Buffer
-	encoder := json.NewEncoder(&row)
+	start := buf.Len()
+	encoder := json.NewEncoder(buf)
 	for ; it.Valid(); it.Next() {
-		row.Reset()
+		if buf.Len() > start {
+			buf.WriteByte(',')
+		}
 		if err := encoder.Encode(snapshotGenesisObject{Key: it.Key(), Value: it.Value()}); err != nil {
 			return nil, err
 		}
-		if err := visit(bytes.TrimSuffix(row.Bytes(), []byte("\n"))); err != nil {
-			return nil, err
-		}
+		buf.Truncate(buf.Len() - 1) // Drop the newline added by Encode.
 	}
 	return it.Error(), nil
 }
@@ -97,17 +91,25 @@ func scanSnapshotObjects(it storetypes.Iterator, visit func([]byte) error) (stat
 // The SDK cache and prefix iterators report the same untyped error on normal
 // exhaustion and on a failed parent scan. Before accepting that status, check
 // every encoded record against an independent reverse scan of the same view.
-func verifySnapshotReverse(store storetypes.KVStore, records []byte, forwardStatus error) error {
-	reverseStatus, err := scanSnapshotObjects(store.ReverseIterator(nil, nil), func(object []byte) error {
-		rest, ok := bytes.CutSuffix(records, object)
+func verifySnapshotReverse(store storetypes.KVStore, records []byte, forwardStatus error) (err error) {
+	it := store.ReverseIterator(nil, nil)
+	defer func() { err = errors.Join(err, it.Close()) }()
+	var row bytes.Buffer
+	encoder := json.NewEncoder(&row)
+	for ; it.Valid(); it.Next() {
+		row.Reset()
+		if err := encoder.Encode(snapshotGenesisObject{Key: it.Key(), Value: it.Value()}); err != nil {
+			return errors.Join(forwardStatus, err)
+		}
+		rest, ok := bytes.CutSuffix(records, bytes.TrimSuffix(row.Bytes(), []byte("\n")))
 		if !ok {
-			return errors.New("snapshot genesis iterators disagree")
+			return fmt.Errorf("snapshot genesis iterators disagree: %w", forwardStatus)
 		}
 		records = bytes.TrimSuffix(rest, []byte(","))
-		return nil
-	})
-	if err != nil || reverseStatus == nil || reverseStatus.Error() != forwardStatus.Error() {
-		return errors.Join(forwardStatus, reverseStatus, err)
+	}
+	reverseStatus := it.Error()
+	if reverseStatus == nil || reverseStatus.Error() != forwardStatus.Error() {
+		return errors.Join(forwardStatus, reverseStatus)
 	}
 	if len(records) != 0 {
 		return fmt.Errorf("snapshot genesis reverse scan ended early: %w", forwardStatus)
