@@ -37,14 +37,6 @@ func VerifyIbcStateMembershipWithExistenceProof(
 	if len(exist.Value) > 0 {
 		committedValue = exist.Value
 	}
-	if verifyCommittedValueMatchesExpected != nil {
-		if err := verifyCommittedValueMatchesExpected(key, value, committedValue); err != nil {
-			return err
-		}
-	} else if !bytes.Equal(committedValue, value) {
-		return fmt.Errorf("existence proof value mismatch")
-	}
-
 	computed, err := ComputeRootFromProofPath(key, committedValue, exist.Path)
 	if err != nil {
 		return err
@@ -54,6 +46,13 @@ func VerifyIbcStateMembershipWithExistenceProof(
 		return fmt.Errorf("proof does not match ibc_state_root")
 	}
 
+	// The adapter may decode the committed bytes to compare their IBC value.
+	if verifyCommittedValueMatchesExpected != nil {
+		return verifyCommittedValueMatchesExpected(key, value, committedValue)
+	}
+	if !bytes.Equal(committedValue, value) {
+		return fmt.Errorf("existence proof value mismatch")
+	}
 	return nil
 }
 
@@ -88,8 +87,11 @@ func VerifyIbcStateNonMembershipWithNonExistenceProof(root []byte, key []byte, n
 }
 
 func ComputeRootFromProofPath(key []byte, value []byte, path []*ics23.InnerOp) ([]byte, error) {
-	current := leafHash(key, value)
-	if len(path) == 65 {
+	var current []byte
+	switch len(path) {
+	case 64:
+		current = leafHash(key, value)
+	case 65:
 		descriptor := path[0]
 		if descriptor == nil || descriptor.Hash != ics23.HashOp_SHA256 || len(descriptor.Suffix) != 0 {
 			return nil, fmt.Errorf("invalid collision bucket operation")
@@ -100,8 +102,7 @@ func ComputeRootFromProofPath(key []byte, value []byte, path []*ics23.InnerOp) (
 			return nil, err
 		}
 		path = path[1:]
-	}
-	if len(path) != 64 {
+	default:
 		return nil, fmt.Errorf("unexpected proof path length: %d", len(path))
 	}
 

@@ -50,6 +50,10 @@ func TestIbcStateProofsFromGatewayAndAiken(t *testing.T) {
 				return proof
 			}
 			require.NoError(t, VerifyIbcStateMembershipWithExistenceProof(root, key, value, fresh(), nil))
+			unexpectedComparison := func(_, _, _ []byte) error {
+				t.Error("compared the committed value before authenticating the proof")
+				return nil
+			}
 			for name, mutate := range map[string]func(*ics23.ExistenceProof){
 				"different key":   func(p *ics23.ExistenceProof) { p.Key = []byte("different-key") },
 				"different value": func(p *ics23.ExistenceProof) { p.Value = []byte{1} },
@@ -62,11 +66,11 @@ func TestIbcStateProofsFromGatewayAndAiken(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					proof := fresh()
 					mutate(proof)
-					require.Error(t, VerifyIbcStateMembershipWithExistenceProof(root, key, value, proof, nil))
+					require.Error(t, VerifyIbcStateMembershipWithExistenceProof(root, key, value, proof, unexpectedComparison))
 				})
 			}
 			root[0] ^= 1
-			require.Error(t, VerifyIbcStateMembershipWithExistenceProof(root, key, value, fresh(), nil))
+			require.Error(t, VerifyIbcStateMembershipWithExistenceProof(root, key, value, fresh(), unexpectedComparison))
 		})
 	}
 }
