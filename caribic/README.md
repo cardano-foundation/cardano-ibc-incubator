@@ -279,7 +279,7 @@ and run `caribic start relayer --network local` before continuing.
 
 ### Local v8 staged verification checks
 
-Run `caribic test --light-client challenge-recovery --chain cosmos --network v8-classic` for signed receipt-backed challenges, two-account upload interference and authorized recovery. Run `caribic test --light-client deadline-ordering --chain cosmos --network v8-classic` for committed activation/challenge ordering and host interruption.
+Run `caribic test --light-client challenge-recovery --chain cosmos --network v8-classic` for signed receipt-backed challenges, two-account upload interference and authorized recovery.
 
 These tests use isolated SDK applications with a controlled host clock. They exercise the only supported snapshot format. The former inline-format process and software-upgrade fixtures have been removed. These checks do not certify host software upgrades or public-chain inclusion timing.
 
@@ -489,9 +489,11 @@ Channels and denom traces are discovered at runtime through the planner and the 
 
 ### Keeping the route alive
 
-This guidance applies to the October 16, 2026 release: [cardano-probabilistic-light-client-v8 `v0.1.8`](../cosmos/cardano-probabilistic-light-client-v8/README.md) or [cardano-probabilistic-light-client-v10 `v0.1.5`](../cosmos/cardano-probabilistic-light-client-v10/README.md), both using [cardano-probabilistic-light-client-core `v0.1.6`](../cosmos/cardano-probabilistic-light-client-core/README.md). The destination chain's application must include the matching adapter and core. Build Caribic, Gateway and Hermes from the same release checkout, including its pinned `relayer` submodule. Updating a Gateway or Hermes image does not update the destination application or migrate existing client state. See the adapter's [v8 porting notes](../cosmos/cardano-probabilistic-light-client-v8/PORTING.md) or [v10 porting notes](../cosmos/cardano-probabilistic-light-client-v10/PORTING.md) before upgrading an existing deployment.
+This guidance applies to the upcoming major release of the Cardano light client. To test it before tags are published, build the destination application with the adapter and core from the same reviewed revision. Follow the [ibc-go v8 installation instructions](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) or the [ibc-go v10 installation instructions](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release).
 
-For this release, the Hermes daemon automatically advances verified Cardano checkpoints before the client expires. Keep `mode.clients.enabled = true` and `mode.clients.refresh = true` in the Hermes configuration. The [tracked configuration](config/hermes-config.example.toml) already enables both. The old twenty-minute `hermes update client` shell loop is no longer required. Older application and relayer versions do not gain this behavior from a configuration change alone.
+Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. Existing deployments also need a coordinated destination-chain binary upgrade. See the [v8 porting notes](../cosmos/cardano-probabilistic-light-client-v8/PORTING.md) or the [v10 porting notes](../cosmos/cardano-probabilistic-light-client-v10/PORTING.md).
+
+The Hermes daemon automatically advances verified Cardano checkpoints before the client expires. Keep `mode.clients.enabled = true` and `mode.clients.refresh = true` in the Hermes configuration. The [tracked configuration](config/hermes-config.example.toml) already enables both. The old twenty-minute `hermes update client` shell loop is no longer required. Older application and relayer versions do not gain this behavior from a configuration change alone.
 
 Client expiry uses `latest_checkpoint_timestamp`, the authenticated Cardano block time of the latest committed checkpoint. A rootless checkpoint advances verified history without requiring a HostState transaction or creating a new IBC proof root. An old HostState transaction therefore does not by itself expire the client. Checkpoint maintenance uses bounded observation transactions rather than one transaction containing the entire update gap. See the [checkpoint rules](../docs/probabilistic-light-client.md#header).
 
@@ -512,4 +514,4 @@ After downtime, run `caribic start --network preprod` and wait until `/health/re
 - Hermes errors like `unknown header type: /ibc.lightclients.probabilistic.v1.ProbabilisticHeader` mean the compiled relayer binary is older than the `relayer/` submodule checkout — rebuild it with `cd relayer && cargo build --release --bin hermes`. (Hermes reports errors on stdout, so caribic may show such failures with an empty message.)
 - If client creation on Injective fails with an unsupported client type, re-check the `allowed_clients` query at the top of this section.
 
-`caribic test --light-client deadline-ordering --chain cosmos --network v8-classic` checks activation and challenge ordering against committed blocks in isolated SDK applications. The host clock is controlled so the full six-hour window and interruption rules are exercised without a six-hour wall-clock run. The old inline-format process fixture has been removed.
+If a rollover stays pending, check whether the relayer submitted the Mithril certificate for the incoming epoch. Waiting longer cannot certify its stake table. [Epoch certification](../docs/probabilistic-light-client.md#epoch-certification)

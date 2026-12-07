@@ -8,8 +8,8 @@ is not a completeness or production-safety claim.
 
 The Cardano-hosted Tendermint client and the Cosmos-hosted Cardano probabilistic
 client have different authorization and recovery rules. Their checks are listed
-separately below. The probabilistic-client section describes the October 16,
-2026 release: v8 `v0.1.8` or v10 `v0.1.5` with shared core `v0.1.6`.
+separately below. The probabilistic-client section covers the upcoming major release
+of both Go adapters and their shared core.
 Paths beginning `lib/` or `validators/` are relative to `cardano/onchain`.
 
 ## Index
@@ -1555,15 +1555,12 @@ other markers are rejected. See [bounded verification](probabilistic-bounded-ver
 for the work calculation and [the client design](probabilistic-light-client.md)
 for the verification rules.
 
-Native block evidence does not independently authenticate stake amounts in an
-uncertified allocation. The stake-omission fixtures and bounded-verification
-document describe cases where restoring availability requires authorized
-recovery rather than an automatically constructible challenge.
+The client requires a Mithril certificate for the bootstrap stake table and
+each later epoch. A missing certificate keeps dependent updates and proofs pending.
 
 - `verification_state_test.go` and `snapshot_map_test.go` check bounded public
-  records, shared immutable pages and selective updates. Snapshot objects and
-  host observation-clock state belong to the application's authenticated store
-  and export/import state, not an external service.
+  records, shared immutable pages and selective updates. The application's
+  authenticated store holds the snapshot objects across genesis export and import.
 - `mithril_bootstrap_test.go` checks that bounded initialization finishes with
   certification of the exact bootstrap stake table. The initial checkpoint
   trusts the operator's configured Cardano context. Bootstrap certification
@@ -1578,20 +1575,14 @@ recovery rather than an automatically constructible challenge.
   interference by another submitter. Authentic uploads must respect the
   protocol's segment sizes. Retries and repeated completion cannot consume
   another submitter's remaining activation budget.
-- `observation_native_test.go`, `observation_expiry_test.go` and the v8 adapter's
-  `staged_session_expiry_test.go` check public sessions with no signer owner.
-  Permissionless discard and cleanup preserve unexpired sessions in the active
-  verification generation. New sessions expire after 24 hours of the shared
-  host observation clock, which excludes interrupted intervals.
-  Cleanup uses the same expiry predicate. Neither saved progress nor arbitrary
-  new sessions extend the client's trust lifetime or an allocation's deadline.
-- `epoch_usability_test.go`, `mithril_stake_test.go` and
-  `host_continuity_test.go` check the six-hour response window for uncertified
-  allocations. Interrupted host intervals pause unfinished windows. Certified
-  and already usable allocations remain usable. Matching certification ends
-  the remaining stake wait, while a contradicting certificate freezes the
-  client. Activation and proofs require a completed host block after their
-  applicable cutoff.
+- `observation_native_test.go` and `observation_expiry_test.go` check public
+  sessions and their 24-hour lifetime measured in host block time. A session
+  expires when a committed block reaches its deadline, including after a halt.
+- `host_continuity_test.go` and `epoch_usability_test.go` check that even a
+  long halt leaves uncertified stake pending. `mithril_stake_test.go` checks
+  that a new table must match the certified root. For a table accepted by an
+  older binary, a matching certificate clears the outstanding requirement and
+  a conflicting certificate freezes the client.
 - `checkpoint_expiry_snapshot_test.go` checks expiry against the latest
   committed checkpoint's authenticated Cardano time. Rootless checkpoints can
   renew the client without publishing a new IBC proof root. Uploads and table

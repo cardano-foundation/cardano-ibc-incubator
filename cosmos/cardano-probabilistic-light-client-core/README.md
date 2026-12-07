@@ -21,17 +21,13 @@ The existing adapter protobufs remain the wire contract. Run `node scripts/ci/ge
 
 Run `go test ./...` and `go vet ./...` in the core and both adapters. Core regressions cover native verification, immutable pages, receipt conflicts, expiry, recovery and session progress. Adapter tests cover actual IBC creation, signed admission and execution, proof paths, cleanup and authorized recovery. They reject every unsupported storage version. Full trusted checkpoint collections are preparation data only. They cannot be installed as public client or consensus records.
 
-Pool identities, VRF bindings and registration ages come from the independent registry. Until Mithril certification, stake amounts remain unsigned claims. Forward updates cannot replace an installed table for the same epoch. Historical challenges may verify an alternative table for an epoch later than their trusted checkpoint. They cannot replace the table for that checkpoint epoch. A table disagreement alone cannot freeze the client. Only incompatible authenticated block histories establish misbehaviour. Native block verification alone does not authenticate the actual stake allocation.
+Pool identities, VRF bindings and registration ages come from the independent registry. The upcoming major release verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. An existing client with retained uncertified stake needs matching certificates before it can serve proofs. A certificate that contradicts a previously accepted table freezes that client. [Upgrade and recovery rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
 
-A false table can omit a registered producer absent from its admission evidence and block later canonical progress. The supported fallback is an explicitly trusted substitute and authority recovery once the subject expires. Failed continuations and historical alternatives do not renew the committed checkpoint's lifetime. The bounded recovery sequence and its authority and timing assumptions are described in [the storage and verification design](../../docs/probabilistic-bounded-verification.md). Both SDK adapters test admission of the false table, the genuine omitted producer, same-ancestry disagreement, expiry and recovery on the original channel.
+### Go module releases
 
-The repository builds against the local core through `replace` directives. Publish a core version before the adapter versions that require it. The v8 `v0.1.8` and v10 `v0.1.5` adapters require core `v0.1.6`.
+To test the upcoming major release in a host application, pin the adapter and core together as shown in the [ibc-go v8 instructions](../cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) or [ibc-go v10 instructions](../cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release).
 
-Release tags for this nested module use the module directory prefix, for example:
-
-```text
-cosmos/cardano-probabilistic-light-client-core/v0.1.7
-```
+When publishing, tag the core first. Go tags for these nested modules use the module directory followed by `/vX.Y.Z`. Set the core requirement in both adapters' `go.mod` files to the published version before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
 
 Hermes stages logical evidence from Gateway against pinned destination checkpoints. A completed observation produces an immutable receipt. Challenges submit two verified receipt references. They never reverify two full observations in one transaction. Snapshot-backed proofs reject discarded recovery generations immediately.
 
