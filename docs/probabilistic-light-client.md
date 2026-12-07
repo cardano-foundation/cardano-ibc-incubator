@@ -448,7 +448,7 @@ Certificate updates and bootstrap completion charge the host transaction gas met
 
 With the SDK’s infinite simulation meter, the client checks gas through the final state writes against the host’s positive block gas limit. If block gas is unlimited, the fallback is 36 million. To simulate larger updates on that host, supply a finite simulation meter with enough gas.
 
-Offline preparation defaults to 36 million gas per certificate verification pass. Set `-mithril-gas-limit` on `cmd/bootstrap` or `CARDANO_MITHRIL_PREPARATION_GAS_LIMIT` on the Gateway to change that budget. An on-chain update can carry up to eight certificates, each at most 512 KiB and together at most 880,000 bytes.
+Offline preparation defaults to 36 million gas per certificate verification pass. Set `-mithril-gas-limit` on `cmd/bootstrap` or `CARDANO_MITHRIL_PREPARATION_GAS_LIMIT` on the Gateway to change that budget. An on-chain stake update can carry up to eight certificates totaling at most 880,000 bytes. One certificate can use that entire budget. During bootstrap the certificate and the other fields of the completion message must fit together in 880,000 bytes.
 
 ## Host-Chain Software Upgrades
 

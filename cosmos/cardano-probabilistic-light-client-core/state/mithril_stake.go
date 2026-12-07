@@ -14,8 +14,9 @@ import (
 
 // Every stake table must match a Mithril-certified distribution before use.
 const (
-	MaxMithrilCertificates     = 8
-	MaxMithrilCertificateBytes = 512 * 1024
+	MaxMithrilCertificates = 8
+	// One certificate or a batch can use the available transport budget.
+	MaxMithrilCertificateBytes = MaxOperationSignedBytes - BoundedMessageEnvelopeBytes
 )
 
 var (
@@ -82,16 +83,12 @@ func (m *MithrilStakeCertificates) ValidateBasic() error {
 	if m == nil || len(m.Certificates) == 0 || len(m.Certificates) > MaxMithrilCertificates {
 		return errorsmod.Wrapf(ErrInvalidHeader, "Mithril stake update must carry 1 to %d certificates", MaxMithrilCertificates)
 	}
-	total := 0
-	for index, certificate := range m.Certificates {
-		if len(certificate) > MaxMithrilCertificateBytes {
-			return errorsmod.Wrapf(ErrInvalidHeader, "Mithril certificate %d exceeds %d bytes", index, MaxMithrilCertificateBytes)
+	remaining := MaxMithrilCertificateBytes
+	for _, certificate := range m.Certificates {
+		if len(certificate) > remaining {
+			return errorsmod.Wrap(ErrInvalidHeader, "Mithril certificates exceed the transport budget")
 		}
-		total += len(certificate)
-	}
-	// The message must fit the transport budget of a bounded operation.
-	if total > MaxOperationSignedBytes-BoundedMessageEnvelopeBytes {
-		return errorsmod.Wrap(ErrInvalidHeader, "Mithril certificates exceed the transport budget")
+		remaining -= len(certificate)
 	}
 	return nil
 }

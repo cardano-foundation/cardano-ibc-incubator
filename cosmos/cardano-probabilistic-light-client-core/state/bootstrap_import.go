@@ -459,6 +459,10 @@ func buildBootstrap(store storetypes.KVStore, client *ClientState, consensus *Co
 		chunk.EvidenceDigest = bytes.Clone(commitment[:])
 		commitment = bootstrapStepCommitment(ref[:], chunk)
 	}
+	// The final step must fit with both the certificate and its bootstrap fields.
+	if _, err := operationDigest(steps[len(steps)-1]); err != nil {
+		return nil, nil, nil, err
+	}
 	thin.BootstrapObjects, err = cbor.Encode(bootstrapManifest{Checkpoint: cp, Packet: packet, ImportCommitment: commitment, ImportOperations: uint32(len(steps))})
 	if err != nil {
 		return nil, nil, nil, err
