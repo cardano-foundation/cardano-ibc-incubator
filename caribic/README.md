@@ -489,7 +489,7 @@ Channels and denom traces are discovered at runtime through the planner and the 
 
 ### Keeping the route alive
 
-This guidance applies to the upcoming major release of the Cardano light client. To test it before tags are published, build the destination application with the adapter and core from the same reviewed revision. Follow the [ibc-go v8 installation instructions](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) or the [ibc-go v10 installation instructions](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release).
+This guidance applies to the planned `v1.0.0` releases of the Cardano light client core and both ibc-go adapters. To test it before tags are published, build the destination application with the adapter and core from the same reviewed revision. Follow the [ibc-go v8 installation instructions](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) or the [ibc-go v10 installation instructions](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100).
 
 Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. Existing deployments also need a coordinated destination-chain binary upgrade. See the [v8 porting notes](../cosmos/cardano-probabilistic-light-client-v8/PORTING.md) or the [v10 porting notes](../cosmos/cardano-probabilistic-light-client-v10/PORTING.md).
 

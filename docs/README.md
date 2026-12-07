@@ -4,7 +4,7 @@ For local setup, start with [Getting started](../README.md#getting-started). The
 
 ## Cardano light client on Cosmos
 
-To test the upcoming major release, install the adapter and shared core at the same reviewed revision. [ibc-go v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) · [ibc-go v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release)
+The shared core and both ibc-go adapters are targeting `v1.0.0`. Until the tags are published, test your adapter and the core at the same reviewed revision. [ibc-go v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) · [ibc-go v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100)
 
 A Cosmos partner runs `08-cardano-probabilistic` to verify IBC proofs against Cardano’s `HostState` commitment. The operator trusts the initial checkpoint. The Gateway supplies chain history and the client checks signed headers against Mithril-certified stake. Settlement requires 24 descendant blocks, five qualifying pools and 5.11% qualified stake. A later Cardano reorganization can invalidate an accepted root after a transfer has executed. [Light-client design](probabilistic-light-client.md)
 

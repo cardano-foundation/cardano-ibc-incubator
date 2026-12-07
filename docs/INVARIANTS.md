@@ -8,7 +8,7 @@ is not a completeness or production-safety claim.
 
 The Cardano-hosted Tendermint client and the Cosmos-hosted Cardano probabilistic
 client have different authorization and recovery rules. Their checks are listed
-separately below. The probabilistic-client section covers the upcoming major release
+separately below. The probabilistic-client section covers the planned `v1.0.0` releases
 of both Go adapters and their shared core.
 Paths beginning `lib/` or `validators/` are relative to `cardano/onchain`.
 

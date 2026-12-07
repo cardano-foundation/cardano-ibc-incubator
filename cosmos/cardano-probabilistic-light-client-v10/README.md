@@ -35,9 +35,9 @@ For chains that still use `ibc-go/v8.7`, use the sibling module at `cosmos/carda
 
 The state machine lives in `cosmos/cardano-probabilistic-light-client-core/state`. This module keeps the `ibc-go/v10` interfaces, registered protobufs, codecs, proof-value conversions, and events. Put changes to verification, checkpoints, time rules, or recovery in the shared core. See the [core README](../cardano-probabilistic-light-client-core/README.md) for regeneration and testing instructions.
 
-## Test the upcoming major release
+## Test v1.0.0
 
-The upcoming major release requires Mithril-certified stake for every epoch. To test it before the tags are published, run this from your chain application's Go module with Go 1.26.11.
+The ibc-go v10 adapter and shared core are both targeting `v1.0.0`, which requires Mithril-certified stake for every epoch. Until those tags are published, test the reviewed revision from your chain application's Go module with Go 1.26.11.
 
 ```sh
 GOWORK=off go get \
