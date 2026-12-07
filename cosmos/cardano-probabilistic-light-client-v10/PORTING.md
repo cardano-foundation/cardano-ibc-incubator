@@ -53,7 +53,7 @@ Clients must set a positive `max_clock_drift` and authenticate `latest_checkpoin
 
 The shared store lets a recovered client reuse verified data without copying it. At 4,000 pools, [local measurements](../../docs/probabilistic-bounded-verification.md) put sharing at about 102,000 storage gas versus 142 million for copying with reference tracking, excluding the rest of recovery.
 
-The upcoming major release requires a coordinated host binary upgrade. Remove the old host-continuity installer from the application. The client verifies Mithril certification before an epoch's stake table can authorize an update or proof.
+Upgrading to `v1.0.0` of the ibc-go v10 adapter requires a coordinated host binary upgrade. Remove the old host-continuity installer from the application. The client verifies Mithril certification before an epoch's stake table can authorize an update or proof.
 
 On upgrade, a retained stake table that an earlier binary accepted without certification blocks proof use until the client receives a matching certificate. A conflicting certificate freezes the client. If the historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries created under the old policy may need fresh authorization.
 

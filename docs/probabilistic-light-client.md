@@ -1,6 +1,6 @@
 ## Probabilistic Light Client Design
 
-This design describes the upcoming major release. To test it in a host application, use the matching adapter and core revisions in the [ibc-go v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) or [ibc-go v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release) installation instructions.
+This design describes the planned `v1.0.0` releases of the shared core and the adapters for ibc-go v8 and v10. To test it in a host application, use the matching adapter and core revisions in the [ibc-go v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) or [ibc-go v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100) installation instructions.
 
 The client has one storage format. Small public records refer to shared authenticated snapshots and verification runs through bounded transactions. The wire marker is `storage_version = 2`. The former inline format is removed and version `0` is rejected. See [the storage and verification design](probabilistic-bounded-verification.md) for the resource bounds and certificate requirements.
 

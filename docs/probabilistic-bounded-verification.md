@@ -38,7 +38,7 @@ Final recovery activation also reads the substitute's current authenticated clie
 
 A new authorized recovery may replace an unfinished preparation whose counter checks fail or whose replacement expires. It resets the scan and replaces the old preparation's pin owners. Permissionless continuation cannot choose that replacement. The subject stays frozen until all checks succeed. Activation rechecks checkpoint freshness and requires a fresh certified replacement.
 
-In earlier binaries a table could omit a registered producer and still pass admission. In the upcoming major release an omitted row changes the Mithril root and the client rejects the table. On upgrade, retained uncertified roots block proof use. A matching certificate clears the corresponding root. A conflicting certificate freezes the client.
+In earlier binaries a table could omit a registered producer and still pass admission. In Cardano light client `v1.0.0` an omitted row changes the Mithril root and the client rejects the table. On upgrade, retained uncertified roots block proof use. A matching certificate clears the corresponding root. A conflicting certificate freezes the client.
 
 If the certificates for previously accepted history are unavailable, authorized recovery requires an eligible subject and a substitute with certified stake. An active subject reaches expiry at `LatestCheckpointTimestamp + TrustingPeriod`. Unfinished uploads, historical alternatives and failed continuations cannot renew that timestamp.
 

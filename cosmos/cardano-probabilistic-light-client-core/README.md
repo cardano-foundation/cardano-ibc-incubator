@@ -21,13 +21,21 @@ The existing adapter protobufs remain the wire contract. Run `node scripts/ci/ge
 
 Run `go test ./...` and `go vet ./...` in the core and both adapters. Core regressions cover native verification, immutable pages, receipt conflicts, expiry, recovery and session progress. Adapter tests cover actual IBC creation, signed admission and execution, proof paths, cleanup and authorized recovery. They reject every unsupported storage version. Full trusted checkpoint collections are preparation data only. They cannot be installed as public client or consensus records.
 
-Pool identities, VRF bindings and registration ages come from the independent registry. The upcoming major release verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. An existing client with retained uncertified stake needs matching certificates before it can serve proofs. A certificate that contradicts a previously accepted table freezes that client. [Upgrade and recovery rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
+Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. An existing client with retained uncertified stake needs matching certificates before it can serve proofs. A certificate that contradicts a previously accepted table freezes that client. [Upgrade and recovery rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
 
 ### Go module releases
 
-To test the upcoming major release in a host application, pin the adapter and core together as shown in the [ibc-go v8 instructions](../cardano-probabilistic-light-client-v8/README.md#test-the-upcoming-major-release) or [ibc-go v10 instructions](../cardano-probabilistic-light-client-v10/README.md#test-the-upcoming-major-release).
+All three Go modules are targeting `v1.0.0`. The planned Git tags are
 
-When publishing, tag the core first. Go tags for these nested modules use the module directory followed by `/vX.Y.Z`. Set the core requirement in both adapters' `go.mod` files to the published version before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
+```text
+cosmos/cardano-probabilistic-light-client-core/v1.0.0
+cosmos/cardano-probabilistic-light-client-v8/v1.0.0
+cosmos/cardano-probabilistic-light-client-v10/v1.0.0
+```
+
+Until the tags are published, pin the adapter and core together as shown in the [ibc-go v8 instructions](../cardano-probabilistic-light-client-v8/README.md#test-v100) or [ibc-go v10 instructions](../cardano-probabilistic-light-client-v10/README.md#test-v100).
+
+When publishing, tag the core first. Set the core requirement in both adapters' `go.mod` files to `v1.0.0` before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
 
 Hermes stages logical evidence from Gateway against pinned destination checkpoints. A completed observation produces an immutable receipt. Challenges submit two verified receipt references. They never reverify two full observations in one transaction. Snapshot-backed proofs reject discarded recovery generations immediately.
 
