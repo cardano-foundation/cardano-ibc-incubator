@@ -23,7 +23,7 @@ This document assumes the target chain uses `ibc-go/v10`. The exact port still d
 3. Keep the protobuf package and type URLs aligned with `/ibc.lightclients.probabilistic.v1.*`.
 4. Wire the app by registering the concrete types with the interface registry and adding the probabilistic light client app module in the target chain's module list, following the local light-client module shape used by that chain.
 5. Ensure the IBC client params allow `08-cardano-probabilistic`; on restricted networks this requires governance or genesis/config changes in addition to the binary change.
-6. For first installation, create clients after the registered module is deployed. Before installation, nodes reject `/ibc.lightclients.probabilistic.v1.ClientState` as an unresolved type URL. For an ordinary compatible software update, retain the original client IDs and stores; do not re-run client creation as an upgrade procedure.
+6. For first installation on a running chain, follow the [store upgrade instructions](README.md#integration) and create clients after the upgrade commits. Before installation, nodes reject `/ibc.lightclients.probabilistic.v1.ClientState` as an unresolved type URL. For a compatible update to an existing installation, keep the original client IDs and stores.
 
 ## Existing-Client Software Upgrades
 
