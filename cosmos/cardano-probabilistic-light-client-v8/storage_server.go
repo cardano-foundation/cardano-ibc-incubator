@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
 	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	"github.com/cosmos/cosmos-sdk/codec"
@@ -86,8 +87,12 @@ func (message *MsgContinueClient) ValidateBasic() error {
 	if _, err := sdk.AccAddressFromBech32(message.Signer); err != nil {
 		return err
 	}
-	if message.ClientId == "" {
-		return fmt.Errorf("missing client id")
+	clientType, _, err := clienttypes.ParseClientIdentifier(message.ClientId)
+	if err != nil {
+		return err
+	}
+	if clientType != ModuleName {
+		return errorsmod.Wrapf(clienttypes.ErrInvalidClientType, "maintenance requires %s, got %s", ModuleName, clientType)
 	}
 	if message.Operation != state.ObservationCleanup && message.Operation != state.ObservationContinueRecovery {
 		return fmt.Errorf("operation is not permissionless maintenance")
