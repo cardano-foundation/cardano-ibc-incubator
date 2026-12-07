@@ -65,6 +65,7 @@ const sharedSourceFiles = [
   "staged_session_safety_test.go",
   "state_machine.go",
   "storage_server.go",
+  "storage_server_test.go",
   "store.go",
   "store_revision_test.go",
   "storage_format_test.go",
