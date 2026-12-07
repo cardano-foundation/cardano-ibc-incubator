@@ -66,3 +66,5 @@ python3 tests/injective-probabilistic-lifecycle/block-budget/run.py /tmp/injecti
 ```
 
 Injective checks each proposal during setup. Each sample starts a fresh process, reopens a copy of the same populated database and executes one signed block through `FinalizeBlock` and `Commit`. Ordinary bank transfers fill the remaining requested gas in each block. The other workloads include the mainnet epoch 661 Mithril certificate, two consecutive continuations over a signed 257-registration fixture, and an IBC packet with either a protobuf or legacy JSON proof. The runner records actual gas, execution and commit times, and the process RSS high-water mark through commit in `samples.jsonl`. It writes percentiles and host details to `summary.json`. These timings cover application execution with a controlled block clock and exclude CometBFT proposal and network time.
+
+The [local Apple M5 results](evidence/block-budget-macos-arm64/summary.json) include [all 500 samples](evidence/block-budget-macos-arm64/samples.jsonl.gz).
