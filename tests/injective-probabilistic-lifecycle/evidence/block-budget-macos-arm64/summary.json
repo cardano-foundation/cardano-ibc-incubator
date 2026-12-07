@@ -1,0 +1,173 @@
+{
+  "platform": "macOS-26.4-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M5",
+  "logical_cpus": 10,
+  "samples_per_workload": 100,
+  "go_version": "go1.26.11",
+  "injective_commit": "6632cef271f7482f39f9c5d4b085adc1370e8b7e",
+  "module_commit": "5011eacd70a8a07d014926b22e18d5bae9eafed8",
+  "injectived_sha256": "c69cf3e09109eb798cd9a53bab6a1ae89d9f831c9073ab97497e9b49e8565d06",
+  "transaction_gas_limit": "75000000",
+  "block_limits": {
+    "max_bytes": "4194304",
+    "max_gas": "150000000"
+  },
+  "seed_database_bytes": 279079,
+  "workloads": {
+    "mithril-661": {
+      "height": 10,
+      "transactions": 867,
+      "signed_tx_bytes": 437795,
+      "gas_used": 115393425,
+      "gas_wanted": 149900000,
+      "finalize_ns": {
+        "max": 418347167,
+        "p50": 236166291,
+        "p95": 307891834,
+        "p99": 324603708
+      },
+      "commit_ns": {
+        "max": 16566875,
+        "p50": 5029417,
+        "p95": 6640500,
+        "p99": 8832417
+      },
+      "total_ns": {
+        "max": 424183959,
+        "p50": 241463459,
+        "p95": 312925917,
+        "p99": 341170583
+      },
+      "process_peak_rss_bytes": {
+        "max": 203030528,
+        "p50": 196378624,
+        "p95": 202489856,
+        "p99": 202686464
+      }
+    },
+    "ordinary": {
+      "height": 10,
+      "transactions": 1000,
+      "signed_tx_bytes": 380877,
+      "gas_used": 118358258,
+      "gas_wanted": 150000000,
+      "finalize_ns": {
+        "max": 333005208,
+        "p50": 197769708,
+        "p95": 260006583,
+        "p99": 274445041
+      },
+      "commit_ns": {
+        "max": 8044333,
+        "p50": 5075000,
+        "p95": 6059500,
+        "p99": 7663083
+      },
+      "total_ns": {
+        "max": 339361458,
+        "p50": 202755791,
+        "p95": 265373042,
+        "p99": 280308833
+      },
+      "process_peak_rss_bytes": {
+        "max": 205078528,
+        "p50": 192823296,
+        "p95": 200949760,
+        "p99": 202113024
+      }
+    },
+    "packet-json": {
+      "height": 10,
+      "transactions": 987,
+      "signed_tx_bytes": 382767,
+      "gas_used": 116992840,
+      "gas_wanted": 149900000,
+      "finalize_ns": {
+        "max": 333235042,
+        "p50": 193632666,
+        "p95": 258022250,
+        "p99": 275208167
+      },
+      "commit_ns": {
+        "max": 8606458,
+        "p50": 4996000,
+        "p95": 5975708,
+        "p99": 6806292
+      },
+      "total_ns": {
+        "max": 338975458,
+        "p50": 198793125,
+        "p95": 263790750,
+        "p99": 280784500
+      },
+      "process_peak_rss_bytes": {
+        "max": 202801152,
+        "p50": 193445888,
+        "p95": 198885376,
+        "p99": 200474624
+      }
+    },
+    "packet-protobuf": {
+      "height": 10,
+      "transactions": 987,
+      "signed_tx_bytes": 378719,
+      "gas_used": 116952360,
+      "gas_wanted": 149900000,
+      "finalize_ns": {
+        "max": 656677917,
+        "p50": 194537542,
+        "p95": 287097709,
+        "p99": 436702500
+      },
+      "commit_ns": {
+        "max": 47829417,
+        "p50": 5167292,
+        "p95": 6855167,
+        "p99": 21809542
+      },
+      "total_ns": {
+        "max": 665661250,
+        "p50": 200056917,
+        "p95": 292446375,
+        "p99": 442161125
+      },
+      "process_peak_rss_bytes": {
+        "max": 204587008,
+        "p50": 193560576,
+        "p95": 200212480,
+        "p99": 204406784
+      }
+    },
+    "pool-continuations": {
+      "height": 10,
+      "transactions": 602,
+      "signed_tx_bytes": 229415,
+      "gas_used": 91130861,
+      "gas_wanted": 150000000,
+      "finalize_ns": {
+        "max": 560791333,
+        "p50": 174991000,
+        "p95": 227554875,
+        "p99": 255704667
+      },
+      "commit_ns": {
+        "max": 49512583,
+        "p50": 17776875,
+        "p95": 20813834,
+        "p99": 26173583
+      },
+      "total_ns": {
+        "max": 610303916,
+        "p50": 194012833,
+        "p95": 247542458,
+        "p99": 273373459
+      },
+      "process_peak_rss_bytes": {
+        "max": 203620352,
+        "p50": 193593344,
+        "p95": 200622080,
+        "p99": 202539008
+      }
+    }
+  }
+}
