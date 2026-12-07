@@ -356,11 +356,11 @@ epoch `C-1`. The final step of its bootstrap carries the certificate signed in
 `C-1` that certifies epoch `C-2`'s distribution, which elects epoch `C`'s
 leaders. Before the bootstrap completes, the client verifies that certificate
 against the anchor, computes Mithril's Merkle root over the imported stake
-table and requires the two roots to be equal. It then records the root for
-epoch `C`, moves the anchor to epoch `C`, and makes the table usable after the
-next committed host block. Until the bootstrap completes the client accepts no
-`MithrilStakeCertificates`. With the largest supported table, 5,376 pools, the
-core bootstrap test measured about 6.1 million gas for the final step. A
+table and requires the two roots to be equal. Bootstrap completion records the
+root and advances the anchor to epoch `C`. With zero IBC time and block delays,
+a proof can use that epoch later in the same host block. The client accepts
+`MithrilStakeCertificates` once bootstrap completes. With the largest supported
+table, 5,376 pools, the core bootstrap test measured about 6.1 million gas for the final step. A
 genesis builder using `InitializeFromTrustedCheckpoint` must supply
 the same certificate.
 
@@ -411,7 +411,9 @@ waits ten minutes before asking again for the same epoch. The Gateway also
 refuses to propose a stake table that differs from a distribution Mithril has
 certified for its epoch, because the client would reject or freeze on it.
 
-On authorized recovery the client pins the substitute's Mithril anchor and its certified roots from the checkpoint epoch through the anchor epoch. The anchor must cover the checkpoint and can be at most eight epochs ahead. The substitute must have certified stake throughout that range. Conflicting roots or conflicting anchors for the same epoch prevent recovery.
+On authorized recovery the client pins the substitute's current Mithril anchor. Its epoch must be the checkpoint epoch or one of the next eight. The substitute must have a certified stake root for every epoch from the checkpoint through the anchor, inclusive. Within that range recovery rejects any root that differs from the subject's certified root for the same epoch. If the two current anchors are at the same epoch they must also match.
+
+If the substitute's latest proof-bearing checkpoint is from an earlier epoch, recovery also pins the substitute's certified root for that epoch. Activation checks the proof checkpoint's stake against that root. Only roots in the checkpoint-to-anchor range are compared with the subject's certified roots.
 
 Activation installs the pinned roots in a new verification generation. Roots held only by the subject stay in its old generation. A relayer can submit certificates beyond the adopted anchor again. [Substitute-client recovery](#substitute-client-recovery)
 
@@ -462,12 +464,12 @@ The concrete protobuf client type must match. The subject and substitute must
 also have the same upgrade path, HostState NFT policy ID and token name, Cardano
 system start, slot length, slots per KES period, maximum KES evolutions,
 active-slot coefficient, maximum clock drift, and epoch schedule. The
-substitute checkpoint must be strictly newer, its latest consensus and delay
-metadata must be present, and its operational-certificate counters may not
+substitute checkpoint must be strictly newer, its latest consensus state must
+match its proof checkpoint, and its operational-certificate counters may not
 regress. Recovery cannot be used to cross client types or move a route to a
 different HostState NFT deployment.
 
-Recovery pins the substitute's verified checkpoint. Bounded continuations reject certificate-counter rollback before activation advances the subject's generation. Old proof roots and sessions become unusable immediately. The replacement adopts already usable state and requires a completed block after its recovery cutoff. It starts no new stake challenge. Collection cleanup runs separately through bounded maintenance.
+Recovery pins the substitute's verified checkpoint. Bounded continuations reject certificate-counter rollback before activation advances the subject's generation. Old proof roots and sessions become unusable immediately. A proof against the recovered consensus state can pass later in the activation block if both IBC delays are zero. Any configured time or block delay runs from the host time and height of activation. Collection cleanup runs separately through bounded maintenance.
 
 See the [probabilistic-client recovery runbook](./probabilistic-client-recovery.md)
 for the local v8/v10 Classic test, its membership and non-membership assertions,
