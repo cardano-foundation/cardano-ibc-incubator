@@ -44,6 +44,8 @@ keys[probabilistic.ModuleName] = probabilistic.SharedStoreKey
 app.MountKVStores(keys)
 ```
 
+At genesis this creates the shared store. For first installation on a running chain, schedule a host upgrade and include `probabilistic.ModuleName` in `storetypes.StoreUpgrades.Added` for that plan. Configure `UpgradeStoreLoader` for the plan height before the new binary loads the existing database. Later upgrades reuse the store. [First-install upgrade example](../../tests/injective-probabilistic-lifecycle/devnet-upgrade/cardano_rehearsal.go)
+
 Register the protobuf types with the host’s interface registry. Give the app module the host codec and IBC client keeper so it can register the verification query and handle `MsgContinueClient`.
 
 ```go
