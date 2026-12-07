@@ -288,6 +288,12 @@ func (cs *ClientState) ContinueMaintenance(ctx Context, cdc StateCodec, private 
 	case ObservationContinueRecovery:
 		err = cs.continueRecovery(ctx, cdc, private, shared)
 	case ObservationCleanup:
+		if cs.BootstrapPending && cs.IsExpired(cs.LatestCheckpointTimestamp, ctx.BlockTime()) {
+			if progress := shared.Get(bootstrapProgressKey(cs)); progress != nil {
+				err = cs.retireBootstrap(shared, progress)
+				break
+			}
+		}
 		if err := cleanupRetainedVerification(ctx, cdc, shared, private, cs); err != nil {
 			return err
 		}

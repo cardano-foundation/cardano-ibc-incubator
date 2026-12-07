@@ -409,6 +409,8 @@ func (m *SnapshotMap) Collect(limit int) (int, error) {
 		}
 		raw := m.store.Get(m.key(hash))
 		if len(raw) == 0 {
+			// An imported parent can reference a child whose page never arrived.
+			m.store.Delete(m.referenceKey(hash))
 			continue
 		}
 		if m.digest(raw) != hash {
