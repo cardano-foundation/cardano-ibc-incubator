@@ -23,20 +23,20 @@ must agree on every field that defines the Cardano verification environment:
 - maximum clock drift.
 
 The substitute's Cardano checkpoint must be strictly newer than the subject's
-checkpoint. Its latest consensus state, processed time, and processed height
-must exist and be valid, and its checkpoint cursor must agree with that state.
-Operational-certificate counters may not move backwards.
+checkpoint. Its latest consensus state must match its authenticated proof
+checkpoint. Operational-certificate counters may not move backwards.
 
 These checks mean recovery cannot cross from another protobuf client type, and
 it cannot move a route to a replacement Cardano deployment with a different
 HostState NFT. Those cases require a new client and route or a separately
 designed migration.
 
-On success, the implementation copies the substitute's latest consensus state
-and its processed-time, processed-height, and consensus-iteration metadata to
-the subject. It advances the subject's latest height, chain ID, and trusting
-period, and installs the substitute's checkpoint cursor, retained epoch
-contexts, current epoch fields, and operational-certificate counter snapshot.
+At activation the subject adopts the substitute's latest consensus state and
+records the current host time and height for IBC proof delays. A connection
+with zero delay can use that state in the same block. The subject adopts the
+substitute's latest height, chain ID, trusting period, checkpoint cursor,
+retained epoch contexts, current epoch fields, and operational-certificate
+counter snapshot.
 The old operational-certificate rollback history is discarded and starts again
 at the recovered checkpoint. The per-height score, unique-pool, unique-stake,
 and accepted-hash keys are diagnostic only; verification uses the copied
