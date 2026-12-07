@@ -76,31 +76,4 @@ The shared-store measurements compare sharing and copying the same paged data. A
 
 These local results use the SDK store gas rates on `49459c23`. They exclude packet objects, checkpoint records, recovery checks, transaction overhead and saving copy progress. They support sharing this data but do not prove a separate store is the only option. The test checks that all copied records match and cleanup preserves the original data. Run `RUN_STORE_COMPARISON=1 STORE_COMPARISON_OUTPUT=/tmp/shared-store-costs.json CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOWORK=off go test ./state -run '^TestSharedStoreCostComparison$' -v -count=1` from the core module.
 
-### Snapshot genesis memory
-
-The module exports the shared store in key order and returns one compact JSON document. A reported backend read or close failure stops export. SDK cache and prefix iterators can report the same status for a failed read and normal exhaustion. For those views the exporter checks each record against a reverse scan before returning the JSON. Restore validates every entry before writing to the store. Both adapters use these functions during application genesis export and initialization.
-
-The measurement used an SDK IAVL store backed by GoLevelDB with one completed 2,661-pool bootstrap and half the import steps of a second 3,000-pool bootstrap. The fixture contained 38,173 records and produced 14,351,115 bytes of JSON. Each export ran against the same committed database and each restore loaded the same file into a fresh store. The export matched the previous bytes by SHA-256.
-
-| Median peak process RSS | Before (`79ce5ee4b`) | After (`f77d4ad`) |
-| --- | ---: | ---: |
-| Export | 128.7 MiB | 95.5 MiB |
-| Restore | 91.0 MiB | 88.0 MiB |
-
-These are three fresh processes per operation on an Apple M5 running macOS 26.4 and Go 1.26.11. The restore measurement includes reading the JSON and writing the module's keys through IAVL. A full validator export or restore also includes the host's other modules and database work.
-
-To repeat the measurement on macOS, run these commands from `cosmos/cardano-probabilistic-light-client-core`. On Linux use `/usr/bin/time -v` to report peak RSS in KiB.
-
-```sh
-export SNAPSHOT_GENESIS_DIR="$(mktemp -d)"
-GOWORK=off go test -c -o "$SNAPSHOT_GENESIS_DIR/state.test" ./state
-cd state
-SNAPSHOT_GENESIS_PHASE=prepare "$SNAPSHOT_GENESIS_DIR/state.test" -test.run '^TestSnapshotGenesisMemory$'
-for phase in export restore
-do
-  for trial in 1 2 3
-  do
-    SNAPSHOT_GENESIS_PHASE="$phase" /usr/bin/time -l "$SNAPSHOT_GENESIS_DIR/state.test" -test.run '^TestSnapshotGenesisMemory$'
-  done
-done
-```
+On macOS the [38,173-record snapshot fixture](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_genesis_memory_test.go) showed median peak memory falling from 128.7 to 95.5 MiB for genesis export and from 91.0 to 88.0 MiB for restore.
