@@ -55,3 +55,14 @@ python3 tests/injective-probabilistic-lifecycle/run_initialization.py \
 ```
 
 The runner creates its own Docker volume and containers. It copies the evidence to the requested fresh output directory and removes those Docker resources when it finishes.
+
+### Whole-block validator benchmark
+
+From the repository root, build the pinned `injectived` with the Cardano module and run 100 samples per workload on Linux or macOS. Both paths below must be new directories. The build uses Go 1.26.11 with portable BLST and the runner uses Python 3.11 or later.
+
+```sh
+tests/injective-probabilistic-lifecycle/block-budget/build.sh /tmp/injective-budget-build
+python3 tests/injective-probabilistic-lifecycle/block-budget/run.py /tmp/injective-budget-build /tmp/injective-budget-results
+```
+
+Injective checks each proposal during setup. Each sample starts a fresh process, reopens a copy of the same populated database and executes one signed block through `FinalizeBlock` and `Commit`. Ordinary bank transfers fill the remaining requested gas in each block. The other workloads include the mainnet epoch 661 Mithril certificate, two consecutive continuations over a signed 257-registration fixture, and an IBC packet with either a protobuf or legacy JSON proof. The runner records actual gas, execution and commit times, and the process RSS high-water mark through commit in `samples.jsonl`. It writes percentiles and host details to `summary.json`. These timings cover application execution with a controlled block clock and exclude CometBFT proposal and network time.
