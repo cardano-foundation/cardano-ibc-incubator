@@ -4,9 +4,9 @@ import { CardanoStakeDistributionDTO } from '@shared/modules/mithril/dtos/get-ca
 // N+1. That distribution elects the leaders of epoch N+2. A certified
 // distribution is required before any dependent update can be submitted.
 export const MITHRIL_STAKE_CERTIFICATES_TYPE_URL = '/ibc.lightclients.probabilistic.v1.MithrilStakeCertificates';
-// Mainnet certificates are about 105 KiB, so four keep an update well inside
-// transaction limits. The light client accepts up to eight.
 const MAX_MITHRIL_STAKE_CERTIFICATES_PER_UPDATE = 4;
+// Matches MaxMithrilCertificateBytes in the Go light client.
+const MAX_MITHRIL_CERTIFICATE_BYTES = 880_000;
 
 export interface MithrilStakeSource {
   getCardanoStakeDistributionByEpoch(epoch: number): Promise<CardanoStakeDistributionDTO | undefined>;
@@ -104,14 +104,23 @@ export async function loadMithrilStakeCertificates(
   limit = MAX_MITHRIL_STAKE_CERTIFICATES_PER_UPDATE,
 ): Promise<string[]> {
   const certificates: StakeCertificate[] = [];
-  for (let epoch = mithrilEpoch; certificates.length < limit; epoch += 1) {
+  let remainingBytes = MAX_MITHRIL_CERTIFICATE_BYTES;
+  for (let epoch = mithrilEpoch; certificates.length < limit && remainingBytes > 0; epoch += 1) {
     const certificate = await stakeCertificate(source, epoch - 1);
     if (!certificate) break;
+    const bytes = Buffer.byteLength(certificate.json);
+    if (bytes > remainingBytes) {
+      if (certificates.length) break;
+      throw new Error(
+        `Mithril's epoch ${epoch} certificate exceeds the ${MAX_MITHRIL_CERTIFICATE_BYTES}-byte update budget`,
+      );
+    }
     const previous = certificates[certificates.length - 1];
     if (previous && previous.nextAggregateVerificationKey !== certificate.aggregateVerificationKey) {
       throw new Error(`Mithril's epoch ${epoch} certificate is not signed by the key its predecessor names`);
     }
     certificates.push(certificate);
+    remainingBytes -= bytes;
   }
   return certificates.map((certificate) => certificate.json);
 }

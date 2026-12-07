@@ -166,7 +166,12 @@ func TestBootstrapStakeIsUsableAtOnce(t *testing.T) {
 // client accepts no stake certificates.
 func TestRuntimeBootstrapCompletesWithItsCertificate(t *testing.T) {
 	client, consensus := compactTrustedFixture(t, 5)
-	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
+	certificate := string(certifyBootstrap(t, client, testMithril(t)))
+	const budget = MaxOperationSignedBytes - BoundedMessageEnvelopeBytes
+	padded := certificate + strings.Repeat(" ", budget-len(certificate))
+	_, _, _, err := BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus, []byte(padded))
+	require.ErrorContains(t, err, "transport allowance")
+	compact, initial, steps, err := BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus, []byte(padded[:527*1024]))
 	require.NoError(t, err)
 	final := steps[len(steps)-1].ObservationChunk
 	require.Equal(t, ObservationBootstrapComplete, final.Operation)

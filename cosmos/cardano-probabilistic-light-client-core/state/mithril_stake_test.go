@@ -316,9 +316,23 @@ func TestMithrilStakeCertificatesMustExtendTheAnchor(t *testing.T) {
 	require.ErrorContains(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, msg), "current_epoch")
 
 	require.ErrorIs(t, (&MithrilStakeCertificates{}).ValidateBasic(), ErrInvalidHeader)
-	require.ErrorIs(t, (&MithrilStakeCertificates{Certificates: []string{strings.Repeat("x", MaxMithrilCertificateBytes+1)}}).ValidateBasic(), ErrInvalidHeader)
-	oversized := strings.Repeat("x", MaxMithrilCertificateBytes)
-	require.ErrorContains(t, (&MithrilStakeCertificates{Certificates: []string{oversized, oversized}}).ValidateBasic(), "transport budget")
+}
+
+func TestMithrilStakeCertificateByteBudget(t *testing.T) {
+	const budget = MaxOperationSignedBytes - BoundedMessageEnvelopeBytes
+	a := newAnchoredClient(t)
+	msg := a.certificates(t, tableRoot(t, a.table))
+	certificate := msg.Certificates[0]
+	certificate += strings.Repeat(" ", budget-len(certificate))
+	msg.Certificates = []string{certificate}
+	require.NoError(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, msg))
+	msg.Certificates = []string{certificate + " "}
+	require.ErrorIs(t, msg.ValidateBasic(), ErrInvalidHeader)
+
+	msg.Certificates = []string{certificate[:budget/2], certificate[budget/2:]}
+	require.NoError(t, msg.ValidateBasic())
+	msg.Certificates[1] += " "
+	require.ErrorIs(t, msg.ValidateBasic(), ErrInvalidHeader)
 }
 
 func TestMithrilAnchorsAreValidated(t *testing.T) {

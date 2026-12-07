@@ -125,9 +125,6 @@ func (h ProbabilisticHeader) validateObservationChunk() error {
 	if chunk.Operation == ObservationBootstrapImport && len(chunk.Objects) > maxBootstrapPagesPerStep*(SnapshotPageBytes+64) {
 		return fmt.Errorf("bootstrap object payload exceeds its page bound")
 	}
-	if chunk.Operation == ObservationBootstrapComplete && len(chunk.Objects) > MaxMithrilCertificateBytes {
-		return fmt.Errorf("bootstrap Mithril certificate exceeds %d bytes", MaxMithrilCertificateBytes)
-	}
 	return nil
 }
 func observationSessionKey(namespace []byte, generation uint64, id []byte) []byte {
