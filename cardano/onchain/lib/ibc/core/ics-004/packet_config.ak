@@ -2,7 +2,9 @@ use aiken/collection/list
 use cardano/assets.{PolicyId}
 use cardano/transaction.{Transaction}
 use ibc/auth.{AuthToken}
-use ibc/core/ics_025_handler_interface/host_state.{host_state_token_name, issuance_open_for_datum}
+use ibc/core/ics_025_handler_interface/host_state.{
+  host_state_token_name, issuance_open_for_datum,
+}
 use ibc/utils/validator_utils
 
 pub const config_token_name = "ibc_packet_config"
