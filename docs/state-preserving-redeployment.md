@@ -33,6 +33,12 @@ Every deployment uses the governed upgradeable model. Supply `MIGRATION_GOVERNAN
 Initial deployments save their plan and signed transactions in `cardano/offchain/deployments/recovery/journal.json` before broadcasting. Keep that directory and rerun the same deployment command after an interruption. Recovery requires the same wallet, network, governance, protocol parameters and deployment code, checks recorded confirmations against chain history, and resends saved transaction bytes when needed. It does not rebuild an expired or conflicting transaction. Set `DEPLOYMENT_JOURNAL_DIR` to a new directory only when deliberately creating a separate bridge, including a forced Caribic redeployment. Never delete an interrupted deployment's journal to retry it. `DEPLOYMENT_PLAN_OUTPUT` remains an optional inventory export and is not the recovery journal.
 
 
+## MintLock
+
+On a bridge deployed with the MintLock governance authority, the governance quorum can stop new voucher issuance in either direction. Voucher returns, acknowledgements and refunds can continue whenever migration and emergency rules allow them. A packet already sent from Cardano can still settle on the counterparty. A blocked incoming packet can time out on its source chain.
+
+From `cardano/offchain` run `deno task shutdown:deployment mint-lock --signers <governor-key-hashes> --out <unsigned.json>`. Supply a funded `MINTLOCK_FEE_ADDRESS` or `MIGRATION_EXECUTOR_SK` and use the same signing procedure as for shutdown. Only the governance quorum and the fee inputs need signatures. To reopen issuance use `propose-mint-unlock` with a fresh quorum vote and then `apply-mint-unlock --out <unsigned.json>` after the governance delay. Another lock vote cancels a pending reopening. Governance can lock during a migration proposal. The lock stays fixed while contracts move and a change to the registry nonce or emergency epoch requires a fresh reopening vote. Entering shutdown permanently supersedes MintLock.
+
 ## Governed shutdown
 
 Entering shutdown requires the current deployer and the governance quorum. The registry must be `Ready` with no pending proposal or active migration. Shutdown immediately stops new work. Reclamation waits until a grace period of at least 24 hours and at least the configured governance delay has passed. Existing packet obligations and voucher returns still need to drain before their dependencies can be reclaimed. Shutdown cannot be cancelled.

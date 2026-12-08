@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
-  "wireSchemaVersion": 7,
+  "wireSchemaVersion": 8,
   "source": "cardano/onchain/plutus.json",
-  "schemaFingerprint": "sha256:b576f49042da52f431f2f200a4f88801e4a50b4191e296e98ac40e89903c0f2a",
+  "schemaFingerprint": "sha256:1d0a42b610397539d2a822d4d1ef15e6615c4a821cfe19fa59752119060029d6",
   "roots": [
     "ibc/core/ics_025_handler_interface/host_state/HostStateDatum",
     "ibc/client/ics_007_tendermint_client/client_state/ClientState",
@@ -1046,6 +1046,35 @@
             },
             {
               "name": "grace_period_end",
+              "type": {
+                "ref": "Int"
+              }
+            }
+          ]
+        },
+        {
+          "name": "MintLocked",
+          "index": 2,
+          "fields": []
+        },
+        {
+          "name": "MintUnlockPending",
+          "index": 3,
+          "fields": [
+            {
+              "name": "ready_at",
+              "type": {
+                "ref": "Int"
+              }
+            },
+            {
+              "name": "registry_nonce",
+              "type": {
+                "ref": "Int"
+              }
+            },
+            {
+              "name": "emergency_epoch",
               "type": {
                 "ref": "Int"
               }

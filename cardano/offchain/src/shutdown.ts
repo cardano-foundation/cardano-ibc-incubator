@@ -12,11 +12,16 @@ import { readValidatorCache, validatorCacheToken } from "./tendermint-cache.ts";
 import { DeploymentIbcTree } from "./deployment.ts";
 import type { DeploymentTemplate } from "./utils.ts";
 import { fromText } from "@lucid-evolution/lucid";
-import { HostStateDatum, HostStateRedeemer } from "../types/index.ts";
+import {
+  HostStateDatum,
+  HostStateRedeemer,
+  isShuttingDown,
+} from "../types/index.ts";
 
 export async function shutdownRegistryReference(
   lucid: LucidEvolution,
   deployment: DeploymentTemplate,
+  allowProposed = false,
 ): Promise<UTxO[]> {
   if (
     !deployment.migration ||
@@ -28,7 +33,7 @@ export async function shutdownRegistryReference(
   }
   const utxo = await migrationReference(lucid, deployment as never, false, 0n);
   const registry = Data.from(utxo.datum!, Registry);
-  if (registry.phase !== "Ready") {
+  if (registry.phase !== "Ready" && !allowProposed) {
     throw new Error(
       "Shutdown requires a Ready registry with no pending or active migration",
     );
@@ -248,7 +253,7 @@ function decodeHost(hostUtxo: UTxO, walletAddress: string, validFrom: number) {
     throw new Error("Only the recorded deployer can reclaim deployment state");
   }
   if (
-    datum.control.shutdown === "Active" ||
+    !isShuttingDown(datum.control.shutdown) ||
     BigInt(validFrom) < datum.control.shutdown.ShuttingDown.grace_period_end
   ) {
     throw new Error(

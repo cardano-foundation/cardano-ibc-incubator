@@ -19,10 +19,24 @@ export const ShutdownStateSchema = Data.Enum([
       grace_period_end: Data.Integer(),
     }),
   }),
+  Data.Literal("MintLocked"),
+  Data.Object({
+    MintUnlockPending: Data.Object({
+      ready_at: Data.Integer(),
+      registry_nonce: Data.Integer(),
+      emergency_epoch: Data.Integer(),
+    }),
+  }),
 ]);
 
 export type ShutdownState = Data.Static<typeof ShutdownStateSchema>;
 export const ShutdownState = ShutdownStateSchema as unknown as ShutdownState;
+
+export function isShuttingDown(
+  mode: ShutdownState,
+): mode is Extract<ShutdownState, { ShuttingDown: unknown }> {
+  return typeof mode === "object" && "ShuttingDown" in mode;
+}
 
 // HostState - STT Architecture
 //

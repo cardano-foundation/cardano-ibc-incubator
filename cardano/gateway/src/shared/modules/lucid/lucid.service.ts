@@ -846,6 +846,9 @@ export class LucidService implements OnModuleInit {
               }),
             }),
             LucidData.Literal('UpgradeChannel'),
+            LucidData.Literal('EnableMintLock'),
+            LucidData.Literal('ProposeMintUnlock'),
+            LucidData.Literal('ApplyMintUnlock'),
           ]);
           return LucidData.to(data as any, HostStateRedeemerSchema as any, {
             canonical: true,

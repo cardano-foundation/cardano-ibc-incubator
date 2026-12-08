@@ -26,6 +26,7 @@ import { createDeployment, DeploymentIbcTree } from "../deployment.ts";
 import { EMULATOR_ENV } from "../constants.ts";
 import {
   HostStateDatum,
+  isShuttingDown,
   ModuleRegistrationSchema,
 } from "../../types/plutus/HostState.ts";
 
@@ -33,6 +34,7 @@ import { HostStateRedeemer } from "../../types/plutus/HostStateRedeemer.ts";
 import {
   buildEnterShutdownTx,
   buildFinalizeShutdownTx,
+  buildMintLockTx,
   buildReclaimRecoveryStakeTx,
   partitionShutdownReferences,
 } from "../../scripts/shutdown-deployment.ts";
@@ -606,7 +608,7 @@ export async function deploymentScenario(options: { now?: number } = {}) {
       async rejectPrematureCleanup(secondsBeforeEnd?: number) {
         const datum = await hostDatum();
         if (secondsBeforeEnd !== undefined) {
-          assert(datum.control.shutdown !== "Active");
+          assert(isShuttingDown(datum.control.shutdown));
           const target =
             Number(datum.control.shutdown.ShuttingDown.grace_period_end) -
             secondsBeforeEnd * 1000;
@@ -653,6 +655,17 @@ export async function deploymentScenario(options: { now?: number } = {}) {
           ]),
         );
       },
+      async mintLock(
+        command: "mint-lock" | "propose-mint-unlock" | "apply-mint-unlock",
+      ) {
+        const signers = command === "apply-mint-unlock"
+          ? []
+          : [(await hostDatum()).deployer];
+        await api.submit(
+          await buildMintLockTx(lucid, deployment, command, signers),
+          command,
+        );
+      },
       async enter(days: number) {
         await (await buildEnterShutdownTx(lucid, deployment, {
           gracePeriodMs: days * 86_400_000,
@@ -662,7 +675,7 @@ export async function deploymentScenario(options: { now?: number } = {}) {
       },
       async waitForGrace() {
         const datum = await hostDatum();
-        assert(datum.control.shutdown !== "Active");
+        assert(isShuttingDown(datum.control.shutdown));
         emulator.awaitSlot(
           Math.max(
             0,
