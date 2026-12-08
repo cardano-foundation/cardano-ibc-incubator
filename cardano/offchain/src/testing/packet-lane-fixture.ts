@@ -1,3 +1,4 @@
+import { fixtureRegistryPolicy } from "./governed-host.ts";
 import { assert } from "@std/assert";
 import {
   applyDoubleCborEncoding,
@@ -186,6 +187,7 @@ export async function packetLaneFixture(
     "packet_lane_batch.packet_lane_batch.mint",
     fixture.lucid,
     [
+      fixtureRegistryPolicy,
       channelToken.fields[0],
       record(...Object.values(operations).map((v) => v.policy)),
     ],
@@ -447,7 +449,12 @@ export async function packetLaneFixture(
     `${laneCount}-lane issuance`,
   )).submit();
   emulator.awaitBlock();
-  deployment.scripts.push(configuration);
+  deployment.scripts.push(
+    configuration,
+    await fixture.lucid.utxoByUnit(
+      fixtureRegistryPolicy + fromText("ibc_implementation_registry"),
+    ),
+  );
   deployment.scripts.push(
     await fixture.lucid.utxoByUnit(
       context.hostPolicy + fromText("ibc_host_state"),

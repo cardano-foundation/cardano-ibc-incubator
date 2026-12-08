@@ -180,7 +180,13 @@ export async function fixture(
     governedPlan.mintClient.hash,
   ];
   const packet = packetRecovery
-    ? await historyPacketFixture(lucid, hostPolicy, HOST_NAME, clientPolicyId)
+    ? await historyPacketFixture(
+      lucid,
+      hostPolicy,
+      HOST_NAME,
+      governedPlan.registry.token.policy_id,
+      clientPolicyId,
+    )
     : undefined;
   const [hostScript, hostHash, hostAddress] = [
     governedPlan.hostState.script,

@@ -42,11 +42,11 @@ use ibc/core/ics_025_handler_interface/heartbeat.{HeartbeatSchedule}
 use ibc/core/ics_025_handler_interface/host_state as fixture_datum
 use ibc/core/ics_025_handler_interface/host_state.{
   Active, HostState, HostStateControl, HostStateDatum, ModuleRegistration,
-  ShuttingDown, host_state_token_name, min_shutdown_grace_period_ms,
+  ShutdownState, ShuttingDown, MintLocked, MintUnlockPending, host_state_token_name, min_shutdown_grace_period_ms,
 }
 use ibc/core/ics_025_handler_interface/host_state_redeemer as fixture_redeemer
 use ibc/core/ics_025_handler_interface/host_state_redeemer.{
-  BindPort, EnterShutdown, Heartbeat, UpdateClient,
+  ApplyMintUnlock, BindPort, EnableMintLock, EnterShutdown, Heartbeat, HostStateRedeemer, ProposeMintUnlock, UpdateClient,
 }
 use ibc/core/ics_025_handler_interface/ibc_state_commitment as tree
 use ibc/implementation/spending_multitx_client as client_dispatch
@@ -418,7 +418,10 @@ fn moving(next: Counts, remaining: ByteArray, moved: Bool) -> Registry {
 }
 
 fn begin() -> Case {
-  let old_host = host()
+  begin_with_host(host())
+}
+
+fn begin_with_host(old_host: HostStateDatum) -> Case {
   let updated =
     HostStateDatum {
       ..old_host,
@@ -568,7 +571,10 @@ fn escrow() -> Case {
 }
 
 fn activation() -> Case {
-  let original = host()
+  activate_with_host(host())
+}
+
+fn activate_with_host(original: HostStateDatum) -> Case {
   let old_host =
     HostStateDatum {
       ..original,
@@ -3179,6 +3185,10 @@ fn governed_shutdown_attempt(
     EnterShutdown {
       grace_period_end: approval_upper + min_shutdown_grace_period_ms,
     }
+  run_host_control(original, registry, raw, signers)
+}
+
+fn run_host_control(original: Transaction, registry: Registry, raw: Data, signers: List<ByteArray>) -> Bool {
   let callback = builtin.constr_data(1, [])
   let credential = Script(registry.approval_authority)
   let transaction =
@@ -3210,6 +3220,84 @@ fn governed_shutdown_attempt(
       transaction,
     ),
   }
+}
+
+fn host_in_mode(mode: ShutdownState) -> HostStateDatum {
+  let old = host()
+  HostStateDatum { ..old, control: HostStateControl { ..old.control, shutdown: mode } }
+}
+
+fn mint_transition(registry: Registry, action: HostStateRedeemer, old: ShutdownState, new: ShutdownState, signers: List<ByteArray>, from: Int) -> Bool {
+  let before = host_in_mode(old)
+  let after = host_in_mode(new)
+  let until = from + 1_000
+  let next = HostStateDatum { ..after, state: HostState { ..after.state, version: before.state.version + 1, last_update_time: until } }
+  let transaction = Transaction {
+    ..legacy_shutdown_attempt(registry),
+    inputs: [input(2, host_output(before, 1))],
+    outputs: [host_output(next, 1)],
+    validity_range: interval.between(from, until),
+  }
+  run_host_control(transaction, registry, action, signers)
+}
+
+fn pending_unlock() -> ShutdownState {
+  MintUnlockPending { ready_at, registry_nonce: 0, emergency_epoch: 0 }
+}
+
+test mint_lock_quorum_without_deployer_can_lock_during_proposal() {
+  mint_transition(approved(proposal()), EnableMintLock, Active, MintLocked, [hash(12), hash(13)], 1_000)
+}
+
+test mint_lock_one_governor_cannot_lock() fail {
+  mint_transition(initial(), EnableMintLock, Active, MintLocked, [hash(12)], 1_000)
+}
+
+test mint_lock_can_cancel_reopening() {
+  mint_transition(initial(), EnableMintLock, pending_unlock(), MintLocked, [hash(12), hash(13)], 1_000)
+}
+
+test mint_lock_quorum_can_approve_delayed_reopening() {
+  mint_transition(initial(), ProposeMintUnlock, MintLocked, pending_unlock(), [hash(12), hash(13)], 1_000)
+}
+
+test mint_lock_cannot_reopen_without_vote() fail {
+  mint_transition(initial(), ApplyMintUnlock, MintLocked, Active, [], ready_at)
+}
+
+test mint_lock_cannot_reopen_early() fail {
+  mint_transition(initial(), ApplyMintUnlock, pending_unlock(), Active, [], ready_at - 1)
+}
+
+test mint_lock_anyone_can_apply_mature_vote() {
+  mint_transition(initial(), ApplyMintUnlock, pending_unlock(), Active, [], ready_at)
+}
+
+test mint_lock_new_registry_nonce_invalidates_vote() fail {
+  let registry = Registry { ..initial(), nonce: 1 }
+  mint_transition(registry, ApplyMintUnlock, pending_unlock(), Active, [], ready_at)
+}
+
+test mint_lock_respects_emergency_traffic_hold() fail {
+  let old = initial()
+  let registry = Registry { ..old, emergency: Emergency { ..old.emergency, mask: 1 } }
+  mint_transition(registry, ApplyMintUnlock, pending_unlock(), Active, [], ready_at)
+}
+
+test mint_lock_changed_emergency_epoch_invalidates_vote() fail {
+  let old = initial()
+  let registry = Registry { ..old, emergency: Emergency { ..old.emergency, epoch: 1 } }
+  mint_transition(registry, ApplyMintUnlock, pending_unlock(), Active, [], ready_at)
+}
+
+test mint_lock_migration_preserves_lock_through_activation() {
+  let locked = host_in_mode(MintLocked)
+  run(begin_with_host(locked)) && run(activate_with_host(locked))
+}
+
+test mint_lock_cannot_reopen_shutdown() fail {
+  let stopped = ShuttingDown { initiated_at: 1000, grace_period_end: ready_at }
+  mint_transition(initial(), ProposeMintUnlock, stopped, pending_unlock(), [hash(12), hash(13)], 1_000)
 }
 
 test governed_shutdown_accepts_deployer_and_governance_quorum() {

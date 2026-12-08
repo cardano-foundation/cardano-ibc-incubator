@@ -29,6 +29,8 @@ export type HostStateDatum = {
     last_heartbeat_time: bigint;
     shutdown:
       | 'Active'
+      | 'MintLocked'
+      | { MintUnlockPending: { ready_at: bigint; registry_nonce: bigint; emergency_epoch: bigint } }
       | {
           ShuttingDown: {
             initiated_at: bigint;
@@ -77,6 +79,14 @@ export async function encodeHostStateDatum(
             grace_period_end: Data.Integer(),
           }),
         }),
+        Data.Literal('MintLocked'),
+        Data.Object({
+          MintUnlockPending: Data.Object({
+            ready_at: Data.Integer(),
+            registry_nonce: Data.Integer(),
+            emergency_epoch: Data.Integer(),
+          }),
+        }),
       ]),
       live_clients: Data.Integer(),
       live_connections: Data.Integer(),
@@ -122,6 +132,14 @@ export async function decodeHostStateDatum(hostStateDatum: string, Lucid: typeof
           ShuttingDown: Data.Object({
             initiated_at: Data.Integer(),
             grace_period_end: Data.Integer(),
+          }),
+        }),
+        Data.Literal('MintLocked'),
+        Data.Object({
+          MintUnlockPending: Data.Object({
+            ready_at: Data.Integer(),
+            registry_nonce: Data.Integer(),
+            emergency_epoch: Data.Integer(),
           }),
         }),
       ]),

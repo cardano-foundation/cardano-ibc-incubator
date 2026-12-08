@@ -58,6 +58,7 @@ export async function historyPacketFixture(
   lucid: LucidEvolution,
   hostPolicy: string,
   hostName: string,
+  registryPolicy: string,
   clientPolicy: string,
 ) {
   const connectionPolicy = "66".repeat(28);
@@ -95,6 +96,7 @@ export async function historyPacketFixture(
     "packet_lane_batch.packet_lane_batch.mint",
     lucid,
     [
+      registryPolicy,
       channelPolicy,
       record(
         channelHash,

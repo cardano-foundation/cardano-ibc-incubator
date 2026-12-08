@@ -13,6 +13,8 @@ import {
 } from "../heartbeat-schedule.ts";
 import { readValidator } from "../utils.ts";
 
+export const fixtureRegistryPolicy = "ee".repeat(28);
+
 /** Seed the authenticated registry for an isolated governed HostState fixture. */
 export function governedHostFixture(
   lucid: LucidEvolution,
@@ -25,7 +27,7 @@ export function governedHostFixture(
   connectionPolicy: string,
   channelPolicy: string,
 ) {
-  const registryPolicy = "ee".repeat(28);
+  const registryPolicy = fixtureRegistryPolicy;
   const [, authorityHash] = readValidator(
     "governance_authority.governance_authority.withdraw",
     lucid,

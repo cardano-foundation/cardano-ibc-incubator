@@ -5,16 +5,16 @@ use cardano/transaction.{Spend, Transaction}
 use ibc/auth.{AuthToken}
 use ibc/core/ics_025_handler_interface/host_state as host
 use ibc/core/ics_025_handler_interface/host_state_redeemer.{
-  AuthorizeFinalization, BindPort, EnterShutdown, FinalizeShutdown,
-  HostStateRedeemer, RetireState,
+  ApplyMintUnlock, AuthorizeFinalization, BindPort, EnableMintLock,
+  EnterShutdown, FinalizeShutdown, HostStateRedeemer, ProposeMintUnlock,
+  RetireState,
 }
 use ibc/implementation/host_state_stt
 use ibc/migration/auth as migration
-use ibc/migration/types.{Ready, Registry, host_role, transfer_role}
+use ibc/migration/types.{Proposed, Ready, Registry, host_role, transfer_role}
 use ibc/utils/validator_utils
 
 pub fn validate(transaction: Transaction, registry: Registry) -> Bool {
-  expect registry.phase == Ready
   let input =
     migration.unique_input(
       transaction.inputs,
@@ -31,6 +31,12 @@ pub fn validate(transaction: Transaction, registry: Registry) -> Bool {
   expect Some(raw) =
     pairs.get_first(transaction.redeemers, Spend(input.output_reference))
   expect redeemer: HostStateRedeemer = raw
+  expect
+    when registry.phase is {
+      Ready -> True
+      Proposed { .. } -> redeemer == EnableMintLock
+      _ -> False
+    }
   if redeemer == FinalizeShutdown {
     and {
       list.has(transaction.extra_signatories, old.deployer),
@@ -81,6 +87,48 @@ pub fn validate(transaction: Transaction, registry: Registry) -> Bool {
             module_output,
             port_siblings,
           ),
+        }
+      }
+      EnableMintLock | ProposeMintUnlock | ApplyMintUnlock -> {
+        let valid_to = validator_utils.get_tx_valid_to(
+          transaction.validity_range,
+        )
+        let next_mode = when redeemer is {
+          EnableMintLock -> {
+            expect migration.authorized(registry.governance, transaction)
+            expect
+              host.is_active(old.control.shutdown) && old.control.shutdown != host.MintLocked
+            host.MintLocked
+          }
+          ProposeMintUnlock -> {
+            expect migration.authorized(registry.governance, transaction)
+            expect
+              host.is_active(old.control.shutdown) && old.control.shutdown != host.Active
+            host.MintUnlockPending {
+              ready_at: valid_to + registry.governance.delay_ms,
+              registry_nonce: registry.nonce,
+              emergency_epoch: registry.emergency.epoch,
+            }
+          }
+          _ -> {
+            expect migration.permitted(registry.emergency.mask, 1)
+            expect host.MintUnlockPending { ready_at, registry_nonce, emergency_epoch } =
+              old.control.shutdown
+            expect
+              registry_nonce == registry.nonce && emergency_epoch == registry.emergency.epoch
+            expect
+              validator_utils.get_tx_valid_from(transaction.validity_range) >= ready_at
+            host.Active
+          }
+        }
+        new == host.HostStateDatum {
+          ..old,
+          state: host.HostState {
+            ..old.state,
+            version: old.state.version + 1,
+            last_update_time: valid_to,
+          },
+          control: host.HostStateControl { ..old.control, shutdown: next_mode },
         }
       }
       EnterShutdown { grace_period_end } -> {
