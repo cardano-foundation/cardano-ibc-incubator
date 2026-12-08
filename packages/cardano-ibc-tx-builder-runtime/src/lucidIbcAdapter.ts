@@ -1,3 +1,4 @@
+import { normalizeWalletLookup } from './walletLookup';
 import {
   credentialToAddress,
   type LucidEvolution,
@@ -836,33 +837,10 @@ export class LucidIbcAdapter {
   }
 
   private normalizeAddressOrCredential(addressOrCredential: string): string {
-    const normalized = addressOrCredential?.trim();
-    if (!normalized) {
-      return normalized;
-    }
-
-    const lowered = normalized.toLowerCase();
-    if (lowered.startsWith('addr') || lowered.startsWith('stake')) {
-      return normalized;
-    }
-
-    const isHex = /^[0-9a-f]+$/.test(lowered);
-    if (!isHex) {
-      return normalized;
-    }
-
-    if (lowered.length === 58) {
-      const paymentHash = lowered.slice(2);
-      if (/^[0-9a-f]{56}$/.test(paymentHash)) {
-        return this.credentialToAddress(paymentHash);
-      }
-    }
-
-    if (lowered.length === 56) {
-      return this.credentialToAddress(lowered);
-    }
-
-    return normalized;
+    const normalized = normalizeWalletLookup(addressOrCredential);
+    return /^[0-9a-f]{56}$/.test(normalized)
+      ? this.credentialToAddress(normalized)
+      : normalized;
   }
 
   public selectWalletFromAddress(addressOrCredential: string, utxos: UTxO[]): void {

@@ -169,6 +169,9 @@ func acceptanceSourceWithActivity(t *testing.T, root, receiver string, export, i
 	input := filepath.Join(root, "source-input.json")
 	output := filepath.Join(root, "source-history.json")
 	request := map[string]any{"Transactions": transactions, "Snapshot": rawSnapshot}
+	if os.Getenv("INJECTIVE_BLOCK_BUDGET") == "1" {
+		request["PoolRegistrationHeight"] = uint64(967)
+	}
 	fixtureName := "native-recovery.json.gz"
 	if idle {
 		request["SlotLengthNs"] = uint64(time.Second)
@@ -216,7 +219,7 @@ func acceptanceSourceWithActivity(t *testing.T, root, receiver string, export, i
 			if expected, ok := transactions[block.Height.RevisionHeight]; ok {
 				decoded, err := core.DecodeLedgerBlock(block.BlockCbor)
 				require.NoError(t, err)
-				require.Len(t, decoded.Transactions(), 1)
+				require.Len(t, decoded.Transactions(), acceptanceTransactionCount(block.Height.RevisionHeight))
 				expectedHash := blake2b.Sum256(expected)
 				require.Equal(t, hex.EncodeToString(expectedHash[:]), decoded.Transactions()[0].Hash().String(),
 					"signed transaction at height %d differs from acceptance source", block.Height.RevisionHeight)
@@ -273,6 +276,13 @@ func TestExportInjectiveLifecycleHistory(t *testing.T) {
 	acceptanceWriteJSON(t, filepath.Join(root, "fixture-metadata.json"), map[string]any{"receiver": receiver, "trusted_height": history.Client.LatestCheckpointHeight, "scope": "Native signed Cardano fixture bodies and headers for a disposable Injective node"})
 }
 
+func acceptanceTransactionCount(height uint64) int {
+	if os.Getenv("INJECTIVE_BLOCK_BUDGET") == "1" && height == 967 {
+		return 258 // The packet-state transaction and the signed pool registrations.
+	}
+	return 1
+}
+
 func acceptanceHeader(t *testing.T, history acceptanceHistory, branch string, trusted, anchor uint64) *ProbabilisticHeader {
 	return acceptanceSourceHeader(t, history, branch, trusted, anchor, false)
 }
@@ -303,7 +313,7 @@ func acceptanceSourceHeader(t *testing.T, history acceptanceHistory, branch stri
 			}
 			block, err := core.DecodeLedgerBlock(b.BlockCbor)
 			require.NoError(t, err)
-			require.Len(t, block.Transactions(), 1)
+			require.Len(t, block.Transactions(), acceptanceTransactionCount(anchor))
 			h.HostStateTxHash = block.Transactions()[0].Hash().String()
 		} else {
 			h.DescendantBlocks = append(h.DescendantBlocks, copy)

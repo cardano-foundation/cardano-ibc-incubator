@@ -2,7 +2,7 @@ import { ogmiosRequest } from '../../shared/helpers/ogmios';
 jest.mock('../../shared/helpers/ogmios', () => ({ ogmiosRequest: jest.fn() }));
 import { PacketInputsBusyError } from '../tx-input-reservations';
 import { PacketLaneService } from '../packet-lane.service';
-import { MsgAcknowledgement } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
+import { MsgAcknowledgement, MsgTransfer } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
 import { BuildPacketBatchRequest as PacketBatchCodec } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/tx';
 import {
   PacketLaneAccountingCapacityError,
@@ -508,5 +508,21 @@ describe('packet transaction validity', () => {
       wallClock.mockRestore();
       jest.resetAllMocks();
     }
+  });
+});
+
+
+describe('transfer signer validation', () => {
+  it('rejects a wildcard signer before any deployment or wallet lookup', async () => {
+    const service = new PacketLaneService({} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const deployment = jest.spyOn(service, 'deployment');
+    const request = MsgTransfer.fromJSON({
+      source_port: 'transfer', source_channel: 'channel-0',
+      token: { denom: 'lovelace', amount: '1' },
+      sender: 'ab'.repeat(28), receiver: 'cosmos1receiver', signer: '*',
+      timeout_timestamp: '4102444800000000000', memo: '',
+    });
+    await expect(service.admit(request)).rejects.toThrow(/signer/);
+    expect(deployment).not.toHaveBeenCalled();
   });
 });

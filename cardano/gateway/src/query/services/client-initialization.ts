@@ -74,12 +74,16 @@ export async function encodeInitialClient(
         reject(error);
       }
     });
-    child.stdin!.on('error', reject);
+    child.stdin!.on('error', (error: NodeJS.ErrnoException) => {
+      // A rejected request can close stdin mid-write. execFile reports the preparer's error.
+      if (error.code !== 'EPIPE') reject(error);
+    });
     child.stdin!.end(
       JSON.stringify({
         client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64'),
         consensus_state: Buffer.from(ConsensusState.encode(consensus).finish()).toString('base64'),
         mithril_aggregator: mithrilAggregator,
+        mithril_gas_limit: process.env.CARDANO_MITHRIL_PREPARATION_GAS_LIMIT,
       }),
     );
   });

@@ -66,14 +66,20 @@ func testSignedStagedUpload(t *testing.T, initial *ClientState, consensus *Conse
 	app.SetInitChainer(func(ctx sdk.Context, request *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
 		response, err := app.InitChainer(ctx, request)
 		if err != nil {
+
 			return response, err
 		}
 		params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
 		params.AllowedClients = append(params.AllowedClients, ModuleName)
 		app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
-		seedAcceptanceHostProgress(ctx, app.GetKey("ibc"))
 		_, _, err = initializeTrusted(t, ctx.WithBlockTime(now.Add(-13*time.Hour)), app.AppCodec(),
 			app.IBCKeeper.ClientKeeper.ClientStore(ctx, clientID), initial, consensus)
+		if err == nil {
+			store := app.IBCKeeper.ClientKeeper.ClientStore(ctx, clientID)
+			installed, found := getClientState(store, app.AppCodec())
+			require.True(t, found)
+			certifyTestEpoch(t, ctx, app.AppCodec(), store, installed, header.NewEpochContext)
+		}
 		return response, err
 	})
 	require.NoError(t, app.LoadLatestVersion())
@@ -124,6 +130,7 @@ func testSignedStagedUpload(t *testing.T, initial *ClientState, consensus *Conse
 		require.Len(t, response.TxResults, 1)
 		if wantError == "" {
 			require.Zero(t, response.TxResults[0].Code, response.TxResults[0].Log)
+			require.LessOrEqual(t, len(wire), state.MaxOperationSignedBytes)
 		} else {
 			require.NotZero(t, response.TxResults[0].Code)
 			require.Contains(t, response.TxResults[0].Log, wantError)
@@ -260,17 +267,7 @@ func testSignedStagedUpload(t *testing.T, initial *ClientState, consensus *Conse
 	require.Equal(t, base, client.CheckpointReference)
 	deadline := client.EpochContextChallenges[len(client.EpochContextChallenges)-1].UsableAfterUnixNs
 	assertNoProgress()
-	before = querySession()
-	send(&ProbabilisticHeader{ObservationChunk: &ObservationChunk{Operation: state.ObservationActivate, SessionId: sessionID, Sequence: sequence + 1}}, 1, "epoch context challenge window has not elapsed")
-	require.Equal(t, before, querySession())
-	// Commit uninterrupted empty blocks so the real host continuity gate elapses.
-	for uint64(now.UnixNano()) <= deadline {
-		now = now.Add(state.SupportedInclusionTimePerStep)
-		_, err := app.FinalizeBlock(&abci.RequestFinalizeBlock{Height: app.LastBlockHeight() + 1, Time: now, NextValidatorsHash: validators.Hash()})
-		require.NoError(t, err)
-		_, err = app.Commit()
-		require.NoError(t, err)
-	}
+
 	send(&ProbabilisticHeader{ObservationChunk: &ObservationChunk{Operation: state.ObservationActivate, SessionId: sessionID, Sequence: sequence + 1}}, 0, "")
 	client, found = getClientState(clientStore(), app.AppCodec())
 	require.True(t, found)
@@ -295,7 +292,7 @@ func TestAppFailedStagedRecoveryAllowsAuthorizedRetry(t *testing.T) {
 	}
 	ms.MountStoreWithDB(SharedStoreKey, storetypes.StoreTypeIAVL, nil)
 	require.NoError(t, ms.LoadLatestVersion())
-	ctx := withTestHostProgress(sdk.NewContext(ms, cmtproto.Header{ChainID: "recovery-retry-1", Height: 100, Time: time.Unix(0, int64(history.Consensus.Timestamp)).Add(time.Hour)}, false, log.NewNopLogger()))
+	ctx := (sdk.NewContext(ms, cmtproto.Header{ChainID: "recovery-retry-1", Height: 100, Time: time.Unix(0, int64(history.Consensus.Timestamp)).Add(time.Hour)}, false, log.NewNopLogger()))
 	cdc := app.AppCodec()
 	app.IBCKeeper.ClientKeeper.SetParams(ctx, clienttypes.NewParams(ModuleName))
 	private := func(id string) storetypes.KVStore { return app.IBCKeeper.ClientKeeper.ClientStore(ctx, id) }

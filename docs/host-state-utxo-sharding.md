@@ -1,6 +1,6 @@
 ## Challenges in HostState UTxO Sharding Mechanics
 
-Author: Julius Tranquilli,https://github.com/floor-licker
+Author: Julius Tranquilli, https://github.com/jtranq
 
 Date: February 5, 2026 
 

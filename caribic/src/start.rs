@@ -2660,7 +2660,6 @@ impl CoreServiceId {
 
 #[derive(clap::ValueEnum, Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum OptionalChainId {
-    Osmosis,
     Cheqd,
     Injective,
     Cosmos,

@@ -76,7 +76,7 @@ func newAnchoredClient(t *testing.T) *anchoredClient {
 	// The bootstrap moves the anchor to the epoch whose certificates certify
 	// the table electing the next epoch's leaders.
 	require.Equal(t, network.Anchor(table.Epoch-1), mithril.Anchor{Epoch: client.MithrilEpoch, AggregateVerificationKey: client.MithrilAggregateVerificationKey, ProtocolParametersHash: client.MithrilProtocolParametersHash})
-	ctx.HostProgress = testHostProgress
+
 	// The certified bootstrap table is usable after the next block.
 	ctx.Time = ctx.Time.Add(time.Second)
 	return &anchoredClient{ctx: ctx, cdc: cdc, private: private, shared: shared, client: client, fixture: fixture, network: network, table: table, base: bytes.Clone(client.CheckpointReference)}
@@ -197,6 +197,7 @@ func (a *anchoredClient) proposal(t *testing.T) activatedEpochTable {
 // The sealed table carries the root Mithril would certify for it.
 func TestSealedTablesCarryTheirMithrilRoot(t *testing.T) {
 	a := newAnchoredClient(t)
+	a.certify(t, tableRoot(t, a.table))
 	session := a.stage(t)
 	require.Equal(t, tableRoot(t, a.table), session.TableMithrilRoot)
 	receipt, err := loadVerifiedObservation(a.shared, a.client, session.Receipt)
@@ -221,15 +222,17 @@ func TestCertifiedStakeNeedsNoResponseWindow(t *testing.T) {
 	require.NotEqual(t, a.base, a.client.CheckpointReference)
 }
 
-func TestUncertifiedStakeKeepsTheResponseWindow(t *testing.T) {
+func TestUncertifiedStakeWaitsForCertificate(t *testing.T) {
 	a := newAnchoredClient(t)
+	plan, err := BuildObservationPlan(a.client, a.fixture.Header, nil, uint64(len(a.fixture.Client.EpochStakeDistribution)), 4)
+	require.NoError(t, err)
+	require.ErrorIs(t, a.sealingError(t, plan), ErrEpochContextPending)
+	a.ctx.Time = a.ctx.Time.Add(7 * time.Hour)
+	require.ErrorIs(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.table.Epoch), ErrEpochContextPending)
+	a.certify(t, tableRoot(t, a.table))
 	a.stage(t)
-	proposedAt := a.ctx.Time
-	require.NoError(t, a.activateAt(t, proposedAt))
-	require.Equal(t, uint64(proposedAt.Add(SharedSnapshotChallengePeriod).UnixNano()), a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs)
-	require.ErrorContains(t, a.activateAt(t, proposedAt.Add(time.Second)), "pending")
-	require.NoError(t, a.activateAt(t, proposedAt.Add(SharedSnapshotChallengePeriod+time.Second)))
-	require.NotEqual(t, a.base, a.client.CheckpointReference)
+	require.NoError(t, a.activateAt(t, a.ctx.Time))
+	require.NoError(t, a.activateAt(t, a.ctx.Time))
 }
 
 func TestCertifiedStakeRejectsAnyOtherTable(t *testing.T) {
@@ -241,10 +244,11 @@ func TestCertifiedStakeRejectsAnyOtherTable(t *testing.T) {
 		require.ErrorContains(t, a.sealingError(t, plan), "differs from the Mithril-certified distribution")
 		require.Nil(t, a.client.epochChallenge(a.table.Epoch))
 	})
-	t.Run("certified after sealing", func(t *testing.T) {
+	t.Run("receipt without certification", func(t *testing.T) {
 		a := newAnchoredClient(t)
+		a.certify(t, tableRoot(t, a.table))
 		a.stage(t)
-		a.certify(t, strings.Repeat("ab", 32))
+		a.private.Set(mithrilStakeRootKey(a.client.VerificationGeneration, a.table.Epoch), []byte(strings.Repeat("ab", 32)))
 		require.ErrorContains(t, a.activateAt(t, a.ctx.Time), "differs from the Mithril-certified distribution")
 		require.Nil(t, a.client.epochChallenge(a.table.Epoch))
 	})
@@ -252,77 +256,41 @@ func TestCertifiedStakeRejectsAnyOtherTable(t *testing.T) {
 
 // A certificate arriving three hours into the response window either proves
 // the installed table wrong or releases it after the certificate cutoff commits.
-func TestLateCertificatesCheckTheActivatedTable(t *testing.T) {
-	for _, contradicting := range []bool{true, false} {
-		t.Run("contradicting="+strconv.FormatBool(contradicting), func(t *testing.T) {
+func TestCertificatesReconcilePreviouslyAcceptedStake(t *testing.T) {
+	for _, contradicting := range []bool{false, true} {
+		t.Run(strconv.FormatBool(contradicting), func(t *testing.T) {
 			a := newAnchoredClient(t)
-			a.stage(t)
-			require.NoError(t, a.activateAt(t, a.ctx.Time))
-			deadline := a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs
-			proposal := a.proposal(t)
-			a.ctx.Time = a.ctx.Time.Add(3 * time.Hour)
-			certifiedAt := a.ctx.Time
-
-			root := tableRoot(t, a.table)
+			expected := tableRoot(t, a.table)
+			a.private.Set(acceptedStakeRootKey(a.client.VerificationGeneration, a.table.Epoch), []byte(expected))
+			require.ErrorIs(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.client.CurrentEpoch), ErrEpochContextPending)
 			if contradicting {
-				root = strings.Repeat("ab", 32)
+				expected = strings.Repeat("ab", 32)
 			}
-			msg := a.certificates(t, root)
+			msg := a.certificates(t, expected)
 			require.Equal(t, contradicting, a.client.CheckForMisbehaviour(a.ctx, a.cdc, a.private, msg))
 			if contradicting {
 				a.client.UpdateStateOnMisbehaviour(a.ctx, a.cdc, a.private, msg)
-				frozen, found := GetClientState(a.private, a.cdc)
-				require.True(t, found)
-				require.Equal(t, Frozen, frozen.Status(a.ctx, a.private, a.cdc))
-				require.Equal(t, deadline, frozen.epochChallenge(a.table.Epoch).UsableAfterUnixNs)
-				require.ErrorIs(t, frozen.VerifyEpochUsable(a.ctx, a.table.Epoch), ErrIBCClientFrozen)
 				return
 			}
-			require.Empty(t, a.client.UpdateState(a.ctx, a.cdc, a.private, msg))
-			require.Equal(t, uint64(certifiedAt.UnixNano()), a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs)
-			require.Equal(t, uint64(certifiedAt.UnixNano()), a.proposal(t).Deadline)
-			// The historical receipt remains immutable and addressable. Public
-			// state and the proof index expose the earlier authenticated cutoff.
-			receipt, err := loadVerifiedObservation(a.shared, a.client, proposal.Receipt)
-			require.NoError(t, err)
-			require.Equal(t, deadline, receipt.Deadline)
-			stored, found := GetClientState(a.private, a.cdc)
-			require.True(t, found)
-			require.Equal(t, uint64(certifiedAt.UnixNano()), stored.epochChallenge(a.table.Epoch).UsableAfterUnixNs)
-			stored.EpochContextChallenges = nil
-			require.NoError(t, stored.VerifyEpochUsable(a.ctx.WithBlockTime(certifiedAt.Add(2*time.Nanosecond)), a.table.Epoch))
-			require.ErrorContains(t, a.activateAt(t, certifiedAt), "pending")
-			require.ErrorContains(t, a.activateAt(t, certifiedAt.Add(time.Nanosecond)), "committed block")
-			require.NoError(t, a.activateAt(t, certifiedAt.Add(2*time.Nanosecond)))
-			require.NotEqual(t, a.base, a.client.CheckpointReference)
+			a.client.UpdateState(a.ctx, a.cdc, a.private, msg)
+			require.NoError(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.table.Epoch))
+			require.NoError(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.client.CurrentEpoch))
 		})
 	}
 }
 
-func TestLateCertificationDoesNotExtendAnElapsedDeadline(t *testing.T) {
+func TestCertificationDoesNotDelayCertifiedHistory(t *testing.T) {
 	a := newAnchoredClient(t)
-	a.stage(t)
-	require.NoError(t, a.activateAt(t, a.ctx.Time))
-	deadline := a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs
-	a.ctx.Time = time.Unix(0, int64(deadline)).Add(time.Second)
+	require.NoError(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.client.CurrentEpoch))
 	a.certify(t, tableRoot(t, a.table))
-	require.Equal(t, deadline, a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs)
-	require.Equal(t, deadline, a.proposal(t).Deadline)
+	require.NoError(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.client.CurrentEpoch))
 }
 
-func TestCertificationOnlyReleasesItsOwnEpoch(t *testing.T) {
+func TestCertificationOnlyAuthenticatesItsOwnEpoch(t *testing.T) {
 	a := newAnchoredClient(t)
-	a.stage(t)
-	require.NoError(t, a.activateAt(t, a.ctx.Time))
-	deadline := a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs
-	other := a.table.Epoch + 1
-	a.client.EpochContextChallenges = append(a.client.EpochContextChallenges, &EpochContextChallenge{Epoch: other, UsableAfterUnixNs: deadline})
-	require.NoError(t, writeClientState(a.ctx, a.cdc, a.private, a.client))
-	a.ctx.Time = a.ctx.Time.Add(3 * time.Hour)
 	a.certify(t, tableRoot(t, a.table))
-	require.Equal(t, uint64(a.ctx.Time.UnixNano()), a.client.epochChallenge(a.table.Epoch).UsableAfterUnixNs)
-	require.Equal(t, deadline, a.client.epochChallenge(other).UsableAfterUnixNs)
-	require.ErrorIs(t, a.client.VerifyEpochUsable(a.ctx.WithBlockTime(a.ctx.Time.Add(time.Second)), other), ErrEpochContextPending)
+	require.NoError(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.table.Epoch))
+	require.ErrorIs(t, a.client.VerifyEpochUsable(a.ctx, a.private, a.table.Epoch+1), ErrEpochContextPending)
 }
 
 func TestMithrilStakeCertificatesMustExtendTheAnchor(t *testing.T) {
@@ -348,9 +316,23 @@ func TestMithrilStakeCertificatesMustExtendTheAnchor(t *testing.T) {
 	require.ErrorContains(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, msg), "current_epoch")
 
 	require.ErrorIs(t, (&MithrilStakeCertificates{}).ValidateBasic(), ErrInvalidHeader)
-	require.ErrorIs(t, (&MithrilStakeCertificates{Certificates: []string{strings.Repeat("x", MaxMithrilCertificateBytes+1)}}).ValidateBasic(), ErrInvalidHeader)
-	oversized := strings.Repeat("x", MaxMithrilCertificateBytes)
-	require.ErrorContains(t, (&MithrilStakeCertificates{Certificates: []string{oversized, oversized}}).ValidateBasic(), "transport budget")
+}
+
+func TestMithrilStakeCertificateByteBudget(t *testing.T) {
+	const budget = MaxOperationSignedBytes - BoundedMessageEnvelopeBytes
+	a := newAnchoredClient(t)
+	msg := a.certificates(t, tableRoot(t, a.table))
+	certificate := msg.Certificates[0]
+	certificate += strings.Repeat(" ", budget-len(certificate))
+	msg.Certificates = []string{certificate}
+	require.NoError(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, msg))
+	msg.Certificates = []string{certificate + " "}
+	require.ErrorIs(t, msg.ValidateBasic(), ErrInvalidHeader)
+
+	msg.Certificates = []string{certificate[:budget/2], certificate[budget/2:]}
+	require.NoError(t, msg.ValidateBasic())
+	msg.Certificates[1] += " "
+	require.ErrorIs(t, msg.ValidateBasic(), ErrInvalidHeader)
 }
 
 func TestMithrilAnchorsAreValidated(t *testing.T) {

@@ -32,7 +32,7 @@ func TestOrderedTimeoutWithCardanoNextSequenceRecv(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			key := storetypes.NewKVStoreKey("ibc")
 			baseContext := testutil.DefaultContextWithKeys(map[string]*storetypes.KVStoreKey{"ibc": key, ModuleName: SharedStoreKey}, nil, nil)
-			ctx := withTestHostProgress(baseContext).WithChainID("cosmos-1").WithBlockHeight(100).WithBlockTime(time.Unix(1_700_000_000, 0))
+			ctx := (baseContext).WithChainID("cosmos-1").WithBlockHeight(100).WithBlockTime(time.Unix(1_700_000_000, 0))
 			cdc := newProbabilisticTestCodec()
 			storeService := runtime.NewKVStoreService(key)
 
@@ -45,7 +45,7 @@ func TestOrderedTimeoutWithCardanoNextSequenceRecv(t *testing.T) {
 			consensus.IbcStateRoot = nextSequenceRecvHex(t, vector.Root)
 			setTestPacketSnapshot(t, consensus, 10)
 			client, _ = installTestCheckpoint(t, ctx, cdc, clients.ClientStore(ctx, clientID), client, consensus)
-			ctx = ctx.WithBlockTime(ctx.BlockTime().Add(EpochContextChallengePeriod + 2*time.Nanosecond))
+			ctx = ctx.WithBlockTime(ctx.BlockTime().Add(testEpochInterval + 2*time.Nanosecond))
 
 			connections := connectionkeeper.NewKeeper(cdc, storeService, nil, clients)
 			connections.SetParams(ctx, connectiontypes.DefaultParams())

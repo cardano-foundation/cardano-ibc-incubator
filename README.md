@@ -13,12 +13,13 @@ The implementation adheres to the [inter-blockchain communication protocol](http
 > [!CAUTION]
 > *Disclaimer*
 >
-> Please be aware that this is an incubator project, and it is neither complete nor sufficiently tested at this time. The source code and software artifacts in this repository are subject to your own discretion and risk, and are not suggested as adequate for a production bridge deployment.
+> The implementation is pre-production. Production readiness depends on independent security review and validation in the host application. The source code and software artifacts in this repository are subject to your own discretion and risk, and are not suggested as adequate for a production bridge deployment.
 >
 > While we strive for high functionality and user satisfaction, unforeseen issues may arise due to the experimental nature of this project.
 
 ## Index
 
+- [Documentation](docs/README.md)
 - [Status](#status)
 - [Trust Model & Security Considerations](#trust-model--security-considerations)
 - [Overview](#overview)
@@ -70,7 +71,7 @@ The repository is organized around these main areas:
 
 - `cardano`: Cardano on-chain validators, off-chain deployment code, and the Gateway.
 - `cosmos`: The [standalone async-ICQ host](cosmos/async-icq-v10/README.md), [dormant VesselOracle module](cosmos/vesseloracle-v10/README.md), shared Cardano light-client core, and ibc-go v8 and v10 adapters. The v8 adapter targets Cosmos SDK 0.50; the async-ICQ host, VesselOracle, and v10 adapters target Cosmos SDK 0.53.
-- `proto-types`: Shared protobuf contracts and generated TypeScript bindings, including the [dormant VesselOracle integration contract](docs/vesseloracle.md).
+- `proto-types`: Shared protobuf contracts and generated TypeScript bindings, including the [dormant VesselOracle integration contract](cosmos/vesseloracle-v10/README.md#cardano-gateway-integration).
 - `relayer`: A [Hermes](https://hermes.informal.systems/) fork with a native Cardano `ChainEndpoint` implementation.
 - `caribic`: The CLI for configuring, starting, stopping, and testing the local bridge stack.
 - `chains`: Managed Cardano and counterparty-chain runtime configuration, including the [pinned ibc-go compatibility profiles](chains/cosmos/README.md).
@@ -82,7 +83,7 @@ The repository is organized around these main areas:
 
 ![Architecture: users, Hermes and the Cosmos chain on top, the Cardano Gateway and Cardano data services in the middle, and the Cardano chain with its on-chain validators at the bottom](docs/assets/mechanics/architecture.png)
 
-Gateway reads chain history directly through Yaci Store's native REST API. Yaci follows a Cardano node and keeps its database private. Indexed asset and address history locate the transactions needed for proofs. Gateway reads their raw blocks on demand to check validity and reconstruct historical state. It rechecks the requested block before returning a proof. Gateway keeps application and proof caches but does not copy Yaci's chain tables. On public networks Blockfrost supplies older epoch and pool history. See the [REST history contract](docs/yaci-rest-history.md) for provider requirements.
+Gateway reads chain history directly through Yaci Store's native REST API. Yaci follows a Cardano node and keeps its database private. Indexed asset and address history locate the transactions needed for proofs. Gateway reads their raw blocks on demand to check validity and reconstruct historical state. It rechecks the requested block before returning a proof. Gateway keeps application and proof caches but does not copy Yaci's chain tables. On public networks Blockfrost supplies older epoch and pool history. See the [REST history contract](cardano/gateway/README.md#historical-backend) for provider requirements.
 
 ![Yaci Store exposing REST while its database stays private, with Gateway reading history directly through REST](docs/assets/mechanics/yaci-store.gif)
 
@@ -94,12 +95,7 @@ A bucket witness adds `1 + 64m` bytes for `m` records before the usual 64 siblin
 
 ![A root update enforced by the HostState validator, authenticated by the light client, and used to prove a single record](docs/assets/mechanics/ibc-state-root.gif)
 
-Additional architecture diagrams:
-
-- Gateway escrow flow: `cardano/gateway/README.md#sendpacket-escrow-flow`
-- Denom trace lifecycle: `docs/denom-trace-mapping.md`
-- Probabilistic light client: `docs/probabilistic-light-client.md`
-- Diagram index: `docs/architecture-overview.md`
+See the [architecture diagrams](docs/README.md#architecture-diagrams) and the [light-client partner guide](docs/README.md#cardano-light-client-on-cosmos).
 
 ### Relayer Implementation (Hermes)
 

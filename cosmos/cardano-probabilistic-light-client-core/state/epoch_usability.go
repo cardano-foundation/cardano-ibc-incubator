@@ -12,15 +12,13 @@ type EpochUsabilityStatus string
 const (
 	EpochUsable      EpochUsabilityStatus = "usable"
 	EpochPending     EpochUsabilityStatus = "pending"
-	EpochUnproposed  EpochUsabilityStatus = "unproposed"
 	EpochFrozen      EpochUsabilityStatus = "frozen"
 	EpochExpired     EpochUsabilityStatus = "expired"
 	EpochUnsupported EpochUsabilityStatus = "unsupported"
 )
 
 // EpochUsability reports the verifier's decision at one destination height.
-// Unproposed permits submitting a following-epoch table, never committing state
-// that depends on that table before a subsequent Usable response.
+// Missing certification remains pending regardless of host time.
 type EpochUsability struct {
 	Status     EpochUsabilityStatus `json:"status"`
 	Epoch      uint64               `json:"epoch"`
@@ -49,22 +47,11 @@ func (cs ClientState) EpochUsability(ctx Context, private storetypes.KVStore, cd
 		result.Status = EpochExpired
 		return result, nil
 	}
-	if err := cs.verifyEpochUsable(ctx, epoch); err != nil {
+	if err := cs.verifyEpochUsable(ctx, private, epoch); err != nil {
 		if !errors.Is(err, ErrEpochContextPending) {
 			return nil, err
 		}
 		result.Status, result.Reason = EpochPending, err.Error()
-		// Only the next epoch can be proposed. Missing historical context must
-		// never let a proof or an activation skip the verifier's gate.
-		if !cs.BootstrapPending && epoch > cs.CurrentEpoch && epoch-cs.CurrentEpoch == 1 && cs.epochChallenge(epoch) == nil {
-			shared, err := ctx.snapshotStore()
-			if err != nil {
-				return nil, err
-			}
-			if !shared.Has(proofEpochDeadlineKey(&cs, epoch)) {
-				result.Status = EpochUnproposed
-			}
-		}
 		return result, nil
 	}
 	result.Status = EpochUsable

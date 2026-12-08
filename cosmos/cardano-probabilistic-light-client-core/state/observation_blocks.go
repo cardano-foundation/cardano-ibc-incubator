@@ -7,12 +7,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"sort"
 
+	errorsmod "cosmossdk.io/errors"
 	storetypes "cosmossdk.io/store/types"
-	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/deterministic"
 )
 
 const snapshotQualified byte = 10
@@ -25,11 +25,11 @@ func observationBlockDigest(previous [32]byte, block *ProbabilisticBlock, anchor
 	}
 	copy := *block
 	if block.Height.RevisionHeight > anchor && len(block.BlockCbor) > 0 {
-		var fields []cbor.RawMessage
-		if _, err := cbor.Decode(block.BlockCbor, &fields); err != nil || len(fields) == 0 {
-			return [32]byte{}, fmt.Errorf("cannot extract descendant's signed header")
+		envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
+		if err != nil {
+			return [32]byte{}, fmt.Errorf("cannot extract descendant's signed header: %w", err)
 		}
-		copy.HeaderCbor = bytes.Clone(fields[0])
+		copy.HeaderCbor = bytes.Clone(envelope.Header().Cbor())
 		copy.BlockCbor = nil
 	}
 	if copy.Height == nil || copy.Height.RevisionNumber != 0 {
@@ -112,34 +112,25 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 		return err
 	}
 	var decoded ledger.Block
-	var header ledger.BlockHeader
-	var rawHeader *ledger.BabbageBlockHeader
+	var envelope *core.BlockEnvelope
+	var header *ledger.BabbageBlockHeader
 	var err error
 	if len(block.BlockCbor) > 0 {
-		decoded, err = decodeLedgerBlock(block.BlockCbor)
+		envelope, err = core.DecodeBlockEnvelope(block.BlockCbor)
 		if err != nil {
 			return err
 		}
-		header = decoded
+		header = envelope.Header()
 	} else {
-		rawHeader, err = core.DecodeLedgerHeader(block.HeaderCbor)
+		header, err = core.DecodeLedgerHeader(block.HeaderCbor)
 		if err != nil {
 			return err
 		}
-		header = rawHeader
 	}
 	if header.BlockNumber() != block.Height.RevisionHeight || header.SlotNumber() != block.Slot || !equalBlockHashes(header.Hash().String(), block.Hash) {
 		return fmt.Errorf("staged block metadata disagrees with its signed header")
 	}
-	var previous string
-	if decoded != nil {
-		previous, err = blockPrevHash(decoded)
-		if err != nil {
-			return err
-		}
-	} else {
-		previous = core.HeaderPrevHash(rawHeader)
-	}
+	previous := core.HeaderPrevHash(header)
 	if !equalBlockHashes(previous, hex.EncodeToString(session.Working.BlockHash[:])) || block.Slot <= session.Working.Slot {
 		return fmt.Errorf("staged block ancestry or slot is not contiguous")
 	}
@@ -199,32 +190,40 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if session.Table.Epoch == epoch && !bytes.Equal(session.TableNonce, tracker.state.EpochNonce) {
 		return fmt.Errorf("epoch nonce hint disagrees with native checkpoint evolution")
 	}
-	if ctx.ConsumeGas != nil {
-		ctx.ConsumeGas(NativeBlockVerificationGas, "Cardano native header verification")
-	}
-	var vrf, output []byte
-	var counter uint64
-	if decoded != nil {
-		vrf, counter, output, err = cs.verifyNativeProbabilisticBlock(decoded, "staged", tracker.state.EpochNonce, stake)
-	} else {
-		vrf, counter, output, err = cs.verifyNativeProbabilisticHeader(rawHeader, "staged", tracker.state.EpochNonce, stake)
-	}
+	vrf, counter, output, err := cs.verifyNativeProbabilisticHeader(header, "staged", tracker.state.EpochNonce, stake)
 	if err != nil {
 		return err
 	}
 	if !bytes.Equal(vrf, binding.VrfKeyHash) {
 		return fmt.Errorf("verified VRF key does not match the independent registration")
 	}
-	if decoded != nil {
-		emitBlockDecodeFallback(ctx, decoded)
-	}
+
 	counterMap := NewSnapshotMap(store, session.Working.Scope, snapshotCounters)
 	saved, exists, err := counterMap.Lookup(session.Working.Counters, key)
 	if err != nil {
 		return err
 	}
-	if exists && (len(saved) != 8 || counter < binary.BigEndian.Uint64(saved)) {
-		return fmt.Errorf("operational certificate counter moved backwards")
+	// The stake lookup above establishes eligibility. An eligible issuer
+	// without a checkpoint counter starts at zero.
+	var previousCounter uint64
+	if exists {
+		if len(saved) != 8 {
+			return fmt.Errorf("stored operational certificate counter has an invalid size")
+		}
+		previousCounter = binary.BigEndian.Uint64(saved)
+	}
+	if err := validateOperationalCertificateCounter(previousCounter, counter); err != nil {
+		return err
+	}
+	if envelope != nil {
+		if err := envelope.VerifyBodyCommitment(); err != nil {
+			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
+		}
+		decoded, err = decodeLedgerBlockMetered(ctx, block.BlockCbor)
+		if err != nil {
+			return err
+		}
+		emitBlockDecodeFallback(ctx, decoded)
 	}
 	session.Working.Counters, err = counterMap.Put(session.Working.Counters, key, binary.BigEndian.AppendUint64(nil, counter))
 	if err != nil {
@@ -265,12 +264,12 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 			copy := *block
 			copy.BlockCbor = nil
 			session.PendingBlock = &copy
-			return continueObservationBody(ctx, store, cs, session)
+			return applyPendingBodyCertificates(store, cs, session, block.BlockCbor, decoded, certificates)
 		}
 		if err := applyObservationCertificates(store, session, certificates); err != nil {
 			return err
 		}
-		return finishObservationBody(store, cs, session, block, key)
+		return finishObservationBody(store, cs, session, block, decoded, key)
 	}
 	if session.Anchor == nil {
 		return fmt.Errorf("descendants cannot precede the completely processed anchor")
@@ -338,14 +337,14 @@ func applyObservationCertificates(store storetypes.KVStore, session *observation
 		records[string(key)] = record
 	}
 	var changes []SnapshotChange
-	for key, record := range records {
+	for _, key := range deterministic.SortedKeys(records) {
+		record := records[key]
 		raw, err := encodeRegistration(record)
 		if err != nil {
 			return err
 		}
 		changes = append(changes, SnapshotChange{[]byte(key), raw})
 	}
-	sort.Slice(changes, func(i, j int) bool { return bytes.Compare(changes[i].Key, changes[j].Key) < 0 })
 	var err error
 	session.Working.Registry.Records, err = registryMap.PutBatch(session.Working.Registry.Records, changes)
 	if err != nil {
@@ -362,7 +361,11 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 		return fmt.Errorf("no authenticated body is awaiting completion")
 	}
 	raw := store.Get(pendingBodyKey(session.Working.Scope, [32]byte(session.PendingBody)))
-	if len(raw) > MaxBlockCBORBytes || sha256.Sum256(raw) != [32]byte(session.PendingBody) {
+	if len(raw) > MaxBlockCBORBytes {
+		return fmt.Errorf("authenticated body buffer exceeds capacity")
+	}
+	chargeBlockDecode(ctx, raw)
+	if sha256.Sum256(raw) != [32]byte(session.PendingBody) {
 		return fmt.Errorf("authenticated body buffer is missing or changed")
 	}
 	decoded, err := decodeLedgerBlock(raw)
@@ -373,6 +376,10 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	if err != nil {
 		return err
 	}
+	return applyPendingBodyCertificates(store, cs, session, raw, decoded, certificates)
+}
+
+func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, session *observationSession, raw []byte, decoded ledger.Block, certificates []core.PoolCertificate) error {
 	from := int(session.PendingCertificate)
 	if from >= len(certificates) {
 		return fmt.Errorf("invalid body certificate cursor")
@@ -394,7 +401,7 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	if err != nil {
 		return err
 	}
-	if err := finishObservationBody(store, cs, session, &block, key); err != nil {
+	if err := finishObservationBody(store, cs, session, &block, decoded, key); err != nil {
 		return err
 	}
 	session.PendingBlock = nil
@@ -402,8 +409,8 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	session.PendingCertificate = 0
 	return nil
 }
-func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *observationSession, block *ProbabilisticBlock, pool []byte) error {
-	reference, hostRoot, err := advancePacketCheckpoint(store, session.Working.Scope, session.Working.PacketReference, block.BlockCbor, cs)
+func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *observationSession, block *ProbabilisticBlock, decoded ledger.Block, pool []byte) error {
+	reference, hostRoot, err := advancePacketCheckpoint(store, session.Working.Scope, session.Working.PacketReference, decoded, cs)
 	if err != nil {
 		return err
 	}
@@ -424,9 +431,8 @@ func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *o
 	}
 	if session.Working.Height == session.AnchorHeight {
 		if session.HostTxHash != "" {
-			header := &ProbabilisticHeader{AnchorBlock: block, HostStateTxHash: session.HostTxHash}
-			if err := verifyHostStateTxIncludedInAnchorBlock(header); err != nil {
-				return err
+			if _, err := core.ExtractHostStateTxBodyCborFromBlock(decoded, session.HostTxHash); err != nil {
+				return hostStateExtractionError(err)
 			}
 		}
 		anchor := session.Working

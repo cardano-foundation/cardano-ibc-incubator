@@ -25,6 +25,64 @@ func runObservationStep(t *testing.T, ctx Context, cdc StateCodec, private store
 	require.False(t, client.CheckForMisbehaviour(ctx, cdc, private, header))
 	client.UpdateState(ctx, cdc, private, header)
 }
+
+// The recorded Babbage header has counter 8. Vary its issuer's prior
+// counter and keep the signed header identical in every case. The expected
+// results come from doValidateKESSignature in ouroboros-consensus 4.2.1.0.
+func TestObservationPraosCounterTransition(t *testing.T) {
+	f := loadBabbageWitnessFixture(t)
+	block := *f.block
+	block.BlockCbor, block.HeaderCbor = nil, f.headerCbor
+	entry := f.epochContext.StakeDistribution[0]
+	pool := mustPoolKey(t, entry.PoolId)
+	ctx := Context{Time: time.Unix(0, int64(block.Timestamp))}
+	store := dbadapter.Store{DB: dbm.NewMemDB()}
+	base := verificationCheckpoint{
+		Height: block.Height.RevisionHeight - 1, Slot: block.Slot - 1, Timestamp: block.Timestamp - 1,
+		Epoch: block.Epoch, Nonce: testNonceState(f.epochContext.EpochNonce),
+		BlockHash: mustBlockHash(core.HeaderPrevHash(f.decodedHeader)),
+	}
+	bindings := NewSnapshotMap(store, base.Scope, snapshotBindings)
+	root, err := bindings.Put(SnapshotRoot{}, pool, binary.BigEndian.AppendUint64(bytes.Clone(entry.VrfKeyHash), 0))
+	require.NoError(t, err)
+	base.Registry = verificationRegistry{Epoch: block.Epoch, Effective: registryProjection{Root: root, Epoch: block.Epoch, Bindings: true}}
+	stakes := NewSnapshotMap(store, base.Scope, snapshotStake)
+	root, err = stakes.Put(SnapshotRoot{}, pool, binary.BigEndian.AppendUint64(nil, entry.RelativeStakeNumerator))
+	require.NoError(t, err)
+	base.Stake = stakeSnapshot{Root: root, Epoch: block.Epoch, Total: entry.RelativeStakeDenominator}
+	counters := NewSnapshotMap(store, base.Scope, snapshotCounters)
+	for _, tc := range []struct {
+		name   string
+		prior  uint64
+		accept bool
+	}{
+		{"absent", 0, false}, {"jump", 6, false}, {"increment", 7, true},
+		{"equal", 8, true}, {"decrease", 9, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := observationSession{Working: base, Anchor: &base, AnchorHeight: base.Height}
+			if tc.prior != 0 {
+				root, err := counters.Put(SnapshotRoot{}, pool, binary.BigEndian.AppendUint64(nil, tc.prior))
+				require.NoError(t, err)
+				session.Working.Counters = root
+			}
+			priorRoot := session.Working.Counters
+			err := appendObservationBlock(ctx, store, f.clientState, &session, &block)
+			if !tc.accept {
+				require.ErrorIs(t, err, ErrInvalidAcceptedBlock)
+				require.Equal(t, priorRoot, session.Working.Counters)
+				require.Equal(t, base.Height, session.Working.Height)
+				return
+			}
+			require.NoError(t, err)
+			value, found, err := counters.Lookup(session.Working.Counters, pool)
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, uint64(8), binary.BigEndian.Uint64(value))
+		})
+	}
+}
+
 func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	fixture := makeNativeBoundaryFixture(t, false, 80*1024)
 	fixture.Client.TrustingPeriod = 7 * 24 * time.Hour
@@ -37,9 +95,10 @@ func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + 2*time.Second)
+
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + 2*time.Second)
 	base := bytes.Clone(client.CheckpointReference)
+	certifyTestEpoch(t, ctx, cdc, private, client, fixture.Header.NewEpochContext)
 	plan, err := BuildObservationPlan(client, fixture.Header, nil, uint64(len(fixture.Client.EpochStakeDistribution)), 4)
 	require.NoError(t, err)
 	for _, step := range plan.Steps {
@@ -60,7 +119,7 @@ func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	require.Equal(t, base, client.CheckpointReference)
 	session, err = loadObservationSession(shared, client, plan.SessionID[:])
 	require.NoError(t, err)
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + time.Second)
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + time.Second)
 	activate.ObservationChunk.Sequence = session.Sequence + 1
 	runObservationStep(t, ctx, cdc, private, client, activate)
 	require.NotEqual(t, base, client.CheckpointReference)
@@ -162,8 +221,10 @@ func TestReceiptChallengeAndRecoveryUsePinnedHistory(t *testing.T) {
 	require.NoError(t, err)
 	substitute, _, err := initializeTrusted(t, ctx, cdc, substitutePrivate, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + 2*time.Second)
+
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + 2*time.Second)
+	certifyTestEpoch(t, ctx, cdc, subjectPrivate, subject, fixture.Header.NewEpochContext)
+	certifyTestEpoch(t, ctx, cdc, substitutePrivate, substitute, fixture.Header.NewEpochContext)
 	plan, err := BuildObservationPlan(subject, fixture.Header, nil, 13, 4)
 	require.NoError(t, err)
 	for _, step := range plan.Steps {
@@ -197,7 +258,7 @@ func TestReceiptChallengeAndRecoveryUsePinnedHistory(t *testing.T) {
 	require.NoError(t, err)
 	activation := &ProbabilisticHeader{ObservationChunk: &ObservationChunk{Operation: ObservationActivate, SessionId: honest.SessionID[:], Sequence: stable.Sequence + 1}}
 	runObservationStep(t, ctx, cdc, substitutePrivate, substitute, activation)
-	ctx.Time = ctx.Time.Add(SharedSnapshotChallengePeriod + time.Second)
+	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + time.Second)
 	activation.ObservationChunk.Sequence++
 	runObservationStep(t, ctx, cdc, substitutePrivate, substitute, activation)
 	receipt, err := loadVerifiedObservation(shared, substitute, stable.Receipt)
@@ -215,7 +276,7 @@ func TestReceiptChallengeAndRecoveryUsePinnedHistory(t *testing.T) {
 	require.Equal(t, substitute.CheckpointReference, subject.CheckpointReference)
 	require.Error(t, subject.VerifyClientMessage(ctx, cdc, subjectPrivate, evidence), "old-generation receipts cannot freeze recovered state")
 	require.False(t, subject.CheckForMisbehaviour(ctx, cdc, subjectPrivate, evidence))
-	require.Error(t, subject.verifyEpochUsable(ctx, substitute.CurrentEpoch), "recovery gives replacement roots a fresh deadline")
+	require.NoError(t, subject.verifyEpochUsable(ctx, subjectPrivate, substitute.CurrentEpoch), "recovery retains certified stake")
 	// Bounded cleanup must leave replacement pages owned by the subject even
 	// after deleting discarded sessions and pruning the substitute's old owners.
 	for i := 0; i < 20; i++ {
@@ -233,7 +294,8 @@ func TestStagingRetriesAndOrderingDoNotChangeDeadlines(t *testing.T) {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
+
+	certifyTestEpoch(t, ctx, cdc, private, client, fixture.Header.NewEpochContext)
 	plan, err := BuildObservationPlan(client, fixture.Header, nil, 13, 4)
 	require.NoError(t, err)
 	runObservationStep(t, ctx, cdc, private, client, plan.Steps[0])
@@ -330,9 +392,10 @@ func TestNativeReceiptsIgnoreDifferentTemporaryTails(t *testing.T) {
 	cdc := jsonTestCodec{}
 	client, _, err := initializeTrusted(t, ctx, cdc, private, fixture.Client, fixture.Consensus)
 	require.NoError(t, err)
-	ctx.HostProgress = testHostProgress
+
 	receipts := [][]byte{}
 	for _, header := range []*ProbabilisticHeader{&earlier, fixture.Fork} {
+		certifyTestEpoch(t, ctx, cdc, private, client, header.NewEpochContext)
 		plan, err := BuildObservationPlan(client, header, nil, 13, 4)
 		require.NoError(t, err)
 		for _, step := range plan.Steps {

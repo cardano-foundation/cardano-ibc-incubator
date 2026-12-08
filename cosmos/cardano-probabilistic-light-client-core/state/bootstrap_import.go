@@ -10,6 +10,7 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 )
 
 const ObservationBootstrapImport uint32 = 10
@@ -172,6 +173,41 @@ func (cs *ClientState) initializeClientState(ctx Context, cdc StateCodec, privat
 	setConsensusMetadata(ctx, private, cs.LatestHeight)
 	return nil
 }
+
+// Bootstrap pins only name the manifest's fixed set of roots and the frontier.
+// Descendant pages are reclaimed separately by the bounded collector.
+func (cs *ClientState) releaseBootstrapRoots(shared storetypes.KVStore, manifest bootstrapManifest) error {
+	for _, root := range checkpointRoots(manifest.Checkpoint, manifest.Packet) {
+		owner := namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerBootstrap, append([]byte{root.Kind}, root.Root.Hash[:]...))
+		if err := NewSnapshotMap(shared, manifest.Checkpoint.Scope, root.Kind).Pin(owner, SnapshotRoot{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (cs *ClientState) retireBootstrap(shared storetypes.KVStore, raw []byte) error {
+	var progress bootstrapProgress
+	if len(raw) > maxSessionBytes {
+		return fmt.Errorf("oversized bootstrap progress")
+	}
+	if err := decodeBoundedRecord(raw, &progress); err != nil {
+		return err
+	}
+	if progress.Manifest.Checkpoint == nil || progress.Manifest.Packet == nil {
+		return fmt.Errorf("bootstrap manifest is incomplete")
+	}
+	if err := cs.releaseBootstrapRoots(shared, progress.Manifest); err != nil {
+		return err
+	}
+	frontier := NewSnapshotMap(shared, progress.Manifest.Checkpoint.Scope, snapshotBootstrapFrontier)
+	if err := frontier.Pin(namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerBootstrap, nil), SnapshotRoot{}); err != nil {
+		return err
+	}
+	shared.Delete(bootstrapProgressKey(cs))
+	return nil
+}
+
 func (cs *ClientState) continueBootstrap(ctx Context, cdc StateCodec, private, shared storetypes.KVStore, chunk *ObservationChunk, digest [32]byte) error {
 	if !cs.BootstrapPending {
 		return fmt.Errorf("bootstrap already completed")
@@ -312,10 +348,8 @@ func (cs *ClientState) continueBootstrap(ctx Context, cdc StateCodec, private, s
 		if err := retainCheckpoint(shared, cs, progress.Manifest.Checkpoint, ref[:]); err != nil {
 			return err
 		}
-		for _, root := range checkpointRoots(progress.Manifest.Checkpoint, progress.Manifest.Packet) {
-			if err := NewSnapshotMap(shared, scope, root.Kind).Pin(namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerBootstrap, append([]byte{root.Kind}, root.Root.Hash[:]...)), SnapshotRoot{}); err != nil {
-				return err
-			}
+		if err := cs.releaseBootstrapRoots(shared, progress.Manifest); err != nil {
+			return err
 		}
 		if err := cs.certifyBootstrapStake(ctx, private, shared, scope, progress.Manifest.Checkpoint.Stake.Root, chunk.Objects); err != nil {
 			return err
@@ -345,6 +379,20 @@ func packetObjectDigest(scope [32]byte, raw []byte) [32]byte {
 // a relayer-selected checkpoint is true. The final step carries the Mithril
 // certificate that the stake table must match.
 func BuildBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, mithrilCertificate []byte) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
+	return buildBootstrap(store, client, consensus, mithrilCertificate, nil)
+}
+
+// PrepareBootstrap fetches the anchor and builds the Gateway plan under the
+// same certificate work limit in each verification pass.
+func PrepareBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, aggregator string, gasLimit uint64) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
+	certificate, err := anchorToMithril(client, aggregator, crypto.NewLimitedMeter(gasLimit))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return buildBootstrap(store, client, consensus, certificate, crypto.NewLimitedMeter(gasLimit))
+}
+
+func buildBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, mithrilCertificate []byte, meter *crypto.Meter) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
 	if err := client.requireBootstrapAnchor(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -360,7 +408,7 @@ func BuildBootstrap(store storetypes.KVStore, client *ClientState, consensus *Co
 		return nil, nil, nil, err
 	}
 	anchor, _ := client.mithrilAnchor()
-	if _, err := mithril.VerifyBootstrapStake(anchor, mithrilCertificate, cp.Epoch, root); err != nil {
+	if _, err := mithril.VerifyBootstrapStakeWithMeter(anchor, mithrilCertificate, cp.Epoch, root, meter); err != nil {
 		return nil, nil, nil, err
 	}
 	ref, err := saveVerificationCheckpoint(store, cp)
@@ -443,6 +491,10 @@ func BuildBootstrap(store storetypes.KVStore, client *ClientState, consensus *Co
 		chunk := steps[index].ObservationChunk
 		chunk.EvidenceDigest = bytes.Clone(commitment[:])
 		commitment = bootstrapStepCommitment(ref[:], chunk)
+	}
+	// The final step must fit with both the certificate and its bootstrap fields.
+	if _, err := operationDigest(steps[len(steps)-1]); err != nil {
+		return nil, nil, nil, err
 	}
 	thin.BootstrapObjects, err = cbor.Encode(bootstrapManifest{Checkpoint: cp, Packet: packet, ImportCommitment: commitment, ImportOperations: uint32(len(steps))})
 	if err != nil {

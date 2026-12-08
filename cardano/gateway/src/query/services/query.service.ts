@@ -167,7 +167,6 @@ import {
   loadMithrilStakeCertificates,
   MITHRIL_STAKE_CERTIFICATES_TYPE_URL,
   loadMithrilBootstrapStake,
-  MithrilStakeMismatchError,
   requireMithrilStakeAgreement,
 } from './mithril-certified-stake';
 import { loadStakeWeightedStabilityHeaderEvidence, StakeWeightedStabilityHeaderEvidence } from './stability-evidence';
@@ -222,6 +221,7 @@ type PacketEventQuery = {
 };
 
 const MAX_PROTO_UINT64 = (1n << 64n) - 1n;
+export const MAX_STAKE_ENTRIES = 5_376;
 export const TX_REDEEMER_CACHE_MAX_ENTRIES = 1024;
 export const TX_REDEEMER_CACHE_TTL_MS = 60 * 60 * 1000;
 
@@ -2443,30 +2443,18 @@ export class QueryService {
     return stabilityHeader;
   }
 
-  // Mithril is optional. Without an aggregator, every epoch table takes the
-  // response window.
+  // Epoch stake authentication requires the configured Mithril aggregator.
   private mithrilStakeSource(): MithrilService | undefined {
     return this.configService.get<string>('mithrilEndpoint') ? this.mithrilService : undefined;
   }
 
-  // An anchored client freezes if it accepts a table that a later certificate
-  // contradicts, so a table that disagrees with Mithril is never proposed.
-  // Without a certified distribution the challenge period applies.
   private async requireMithrilStakeAgreement(context: ProbabilisticEpochContext): Promise<void> {
     const mithril = this.mithrilStakeSource();
-    if (!mithril) return;
-    let agreed: boolean;
+    if (!mithril) throw new GrpcFailedPreconditionException('Mithril is required for epoch stake authentication');
     try {
-      agreed = await requireMithrilStakeAgreement(mithril, Number(context.epoch), context.stake_distribution);
+      await requireMithrilStakeAgreement(mithril, Number(context.epoch), context.stake_distribution);
     } catch (error) {
-      if (error instanceof MithrilStakeMismatchError) throw new GrpcFailedPreconditionException(error.message);
-      this.logger.warn(`Mithril stake check for epoch ${context.epoch} is unavailable: ${error.message}`);
-      return;
-    }
-    if (!agreed) {
-      this.logger.warn(
-        `Mithril has not certified the epoch ${context.epoch} stake table, so it enters the challenge period`,
-      );
+      throw new GrpcFailedPreconditionException(`Epoch ${context.epoch} is waiting for Mithril-certified stake: ${error.message}`);
     }
   }
 
@@ -2482,7 +2470,7 @@ export class QueryService {
     if (header.bridge_blocks.length > 96 || 1 + header.bridge_blocks.length + header.descendant_blocks.length > 128) {
       return 'block count exceeds the challenge capacity bound';
     }
-    if ((header.new_epoch_context?.stake_distribution.length ?? 0) > 4000) {
+    if ((header.new_epoch_context?.stake_distribution.length ?? 0) > MAX_STAKE_ENTRIES) {
       return 'stake table exceeds the challenge capacity bound';
     }
     const blocks = [...header.bridge_blocks, header.anchor_block!, ...header.descendant_blocks];

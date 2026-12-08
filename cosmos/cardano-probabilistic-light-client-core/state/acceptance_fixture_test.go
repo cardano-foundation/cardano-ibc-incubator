@@ -16,6 +16,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger"
 	"github.com/blinklabs-io/gouroboros/vrf"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	fcbor "github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/blake2b"
 )
@@ -31,6 +32,7 @@ func TestExportAcceptanceHistory(t *testing.T) {
 	var request struct {
 		Transactions                     map[uint64][]byte
 		Snapshot                         []byte
+		PoolRegistrationHeight           uint64
 		SlotLengthNs                     uint64
 		EpochLengthSlots                 uint64
 		ActiveSlotCoefficientNumerator   uint64
@@ -163,6 +165,9 @@ func TestExportAcceptanceHistory(t *testing.T) {
 				fields[2], err = cbor.Encode([]map[uint64]any{{}})
 				require.NoError(t, err)
 			}
+			if n == request.PoolRegistrationHeight {
+				addBudgetRegistrations(t, fields)
+			}
 			hashes := []byte{}
 			for _, field := range fields[1:] {
 				sum := blake2b.Sum256(field)
@@ -204,4 +209,34 @@ func TestExportAcceptanceHistory(t *testing.T) {
 	raw, err = json.Marshal(result)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(os.Getenv("CARIBIC_ACCEPTANCE_HISTORY_OUTPUT"), raw, 0600))
+}
+
+// Two complete 128-event steps and a final event exercise consecutive continuations.
+func addBudgetRegistrations(t *testing.T, fields []cbor.RawMessage) {
+	t.Helper()
+	var bodies, witnesses []cbor.RawMessage
+	_, err := cbor.Decode(fields[1], &bodies)
+	require.NoError(t, err)
+	_, err = cbor.Decode(fields[2], &witnesses)
+	require.NoError(t, err)
+	reward := make([]byte, 29)
+	reward[0] = 0xe0
+	for i := 0; i < 257; i++ {
+		seed := blake2b.Sum256([]byte(fmt.Sprintf("budget-registration-%d", i)))
+		key := ed25519.NewKeyFromSeed(seed[:])
+		public := key.Public().(ed25519.PublicKey)
+		pool := ledger.IssuerVkey(public).Hash()
+		registration := []any{3, pool.Bytes(), seed[:], 0, 0, fcbor.Tag{Number: 30, Content: []uint64{0, 1}}, reward, [][]byte{pool.Bytes()}, []any{}, nil}
+		body, err := cbor.Encode(map[uint64]any{0: []any{[]any{seed[:], 0}}, 1: []any{}, 2: 1, 4: []any{registration}})
+		require.NoError(t, err)
+		hash := blake2b.Sum256(body)
+		witness, err := cbor.Encode(map[uint64]any{0: []any{[]any{[]byte(public), ed25519.Sign(key, hash[:])}}})
+		require.NoError(t, err)
+		bodies = append(bodies, body)
+		witnesses = append(witnesses, witness)
+	}
+	fields[1], err = cbor.Encode(bodies)
+	require.NoError(t, err)
+	fields[2], err = cbor.Encode(witnesses)
+	require.NoError(t, err)
 }

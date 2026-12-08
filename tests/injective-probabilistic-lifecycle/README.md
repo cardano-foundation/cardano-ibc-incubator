@@ -32,9 +32,15 @@ The lifecycle opens a channel and receives a packet. It then commits the proposa
 
 The [single-format regression](evidence/single-format-results.json) reran the two-account scenario after removing inline storage. The honest challenge completed and froze the client 40,530 seconds before its deadline. All 131 active-session discard attempts were rejected. Expired discard and cleanup remained permissionless.
 
-Client creation has a separate native replay that consumes the actual protobuf responses from Gateway's 4,000-row initialization test. It starts with no IBC client in genesis. Every signed `MsgCreateClient` and bounded `MsgUpdateClient` passes simulation, CheckTx, ReCheckTx and committed execution. The application restarts after sixteen imports and resumes the same client from its saved cursor. The replay uses the captured destination gas limits and a controlled ABCI clock. It does not exercise a live Hermes connection or CometBFT inclusion.
+Client creation has a separate native replay that uses the client state, consensus state and import messages from Gateway's 5,376-row initialization plan. It starts with no IBC client in genesis. Every signed `MsgCreateClient` and bounded `MsgUpdateClient` passes simulation, CheckTx, ReCheckTx and committed execution. The application restarts after sixteen imports and resumes the same client from its saved cursor. The replay uses the captured destination gas limits and a controlled ABCI clock. It does not exercise a live Hermes connection or CometBFT inclusion.
 
-The [recorded creation replay](evidence/client-initialization-results.json) committed creation and all 992 imports. The signed creation transaction was 2,562 bytes. The largest transaction was 8,012 bytes and peak execution was 1,129,587 gas. The client finished with `bootstrap_pending = false` and status `Active`.
+In the [5,376-row replay](evidence/stake-table-capacity.json) the fixture retained 32,256 registered pools. The application committed all 3,915 imports and reached the Gateway checkpoint. Peak execution used 23,264,518 gas against the 36 million target.
+
+In the earlier [32 MiB input calibration at 4,608 rows](evidence/stake-table-capacity-32mib.json) the fixture retained 27,648 registered pools across six epochs. The native application resumed all 3,471 imports and reached the Gateway checkpoint. Peak execution used 23,131,885 gas.
+
+The earlier [5,000-row replay with a smaller registry](evidence/stake-table-5000-results.json) committed creation and all 1,442 imports. Its largest signed transaction was 8,427 bytes and peak execution was 16,565,232 gas. The client reached the checkpoint supplied by Gateway.
+
+The earlier [4,000-row creation replay](evidence/client-initialization-results.json) committed creation and all 992 imports. The signed creation transaction was 2,562 bytes. The largest transaction was 8,012 bytes and peak execution was 1,129,587 gas. The client finished with `bootstrap_pending = false` and status `Active`.
 
 After building the Gateway dependencies and preparing the native builder above, run:
 
@@ -49,3 +55,16 @@ python3 tests/injective-probabilistic-lifecycle/run_initialization.py \
 ```
 
 The runner creates its own Docker volume and containers. It copies the evidence to the requested fresh output directory and removes those Docker resources when it finishes.
+
+### Whole-block validator benchmark
+
+From the repository root, build the pinned `injectived` with the Cardano module and run 100 samples per workload on Linux or macOS. Both paths below must be new directories. The build uses Go 1.26.11 with portable BLST and the runner uses Python 3.11 or later.
+
+```sh
+tests/injective-probabilistic-lifecycle/block-budget/build.sh /tmp/injective-budget-build
+python3 tests/injective-probabilistic-lifecycle/block-budget/run.py /tmp/injective-budget-build /tmp/injective-budget-results
+```
+
+Injective checks each proposal during setup. Each sample starts a fresh process, reopens a copy of the same populated database and executes one signed block through `FinalizeBlock` and `Commit`. Ordinary bank transfers fill the remaining requested gas in each block. The other workloads include the mainnet epoch 661 Mithril certificate, two consecutive continuations over a signed 257-registration fixture, and an IBC packet with either a protobuf or legacy JSON proof. The runner records actual gas, execution and commit times, and the process RSS high-water mark through commit in `samples.jsonl`. It writes percentiles and host details to `summary.json`. These timings cover application execution with a controlled block clock and exclude CometBFT proposal and network time.
+
+The [local Apple M5 results](evidence/block-budget-macos-arm64/summary.json) include [all 500 samples](evidence/block-budget-macos-arm64/samples.jsonl.gz).

@@ -94,7 +94,7 @@ func newUpgradeHarness(t *testing.T) *upgradeHarness {
 	ctx := app.NewContextLegacy(false, cmtproto.Header{ChainID: "injective-1", Height: 100, Time: time.Unix(1_700_000_100, 0)})
 	// These simulated-Cardano migration tests start on a continuously running
 	// host. The live acceptance tests exercise the installed liveness hooks.
-	ctx = withTestHostProgress(ctx)
+	ctx = (ctx)
 	params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
 	params.AllowedClients = append(params.AllowedClients, ModuleName)
 	app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
@@ -128,7 +128,7 @@ func (h *upgradeHarness) installClient(id string) {
 	consensus := newProbabilisticTestConsensusState(state.LatestCheckpointBlockHash, state.LatestHeight.RevisionHeight)
 	consensus.Timestamp = state.LatestCheckpointTimestamp
 	setTestPacketSnapshot(h.t, consensus, state.LatestHeight.RevisionHeight)
-	state, _ = installTestCheckpoint(h.t, h.ctx.WithBlockTime(h.ctx.BlockTime().Add(-corestate.SharedSnapshotChallengePeriod-time.Second)), cdc, store, state, consensus)
+	state, _ = installTestCheckpoint(h.t, h.ctx.WithBlockTime(h.ctx.BlockTime().Add(-corestate.VerificationRetentionGracePeriod-time.Second)), cdc, store, state, consensus)
 	setConsensusMetadataWithValues(store, state.LatestHeight, clienttypes.NewHeight(1, 99), uint64(h.ctx.BlockTime().UnixNano()))
 }
 
@@ -215,7 +215,7 @@ func (h *upgradeHarness) commit(timestamp time.Time, clients ...string) cardanoC
 		input := newProbabilisticTestClientState()
 		input.LatestHeight = height
 		input.OperationalCertificateCounterHistoryStartHeight = height
-		installTestCheckpoint(h.t, h.ctx.WithBlockTime(h.ctx.BlockTime().Add(-corestate.SharedSnapshotChallengePeriod-time.Second)), cdc, store, input, consensus)
+		installTestCheckpoint(h.t, h.ctx.WithBlockTime(h.ctx.BlockTime().Add(-corestate.VerificationRetentionGracePeriod-time.Second)), cdc, store, input, consensus)
 		setConsensusMetadataWithValues(store, height, clienttypes.NewHeight(1, uint64(h.ctx.BlockHeight())), uint64(h.ctx.BlockTime().UnixNano()))
 	}
 	return commit

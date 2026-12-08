@@ -2,6 +2,8 @@
 ARG INJECTIVE_BUILDER_IMAGE=local/cardano-injective-release-builder
 ARG INJECTIVE_IMAGE=local/cardano-injective-release
 FROM ${INJECTIVE_BUILDER_IMAGE} AS builder
+# Distributed Go binaries must also start on amd64 CPUs without ADX.
+ENV CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOAMD64=v1
 COPY probe /injective/cmd/cardano-release-probe
 RUN --mount=type=tmpfs,target=/tmp \
     --mount=type=cache,target=/root/.cache/go-build \

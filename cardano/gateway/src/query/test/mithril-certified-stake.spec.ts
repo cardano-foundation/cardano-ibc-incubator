@@ -68,6 +68,19 @@ describe('Mithril-certified stake', () => {
     expect(await loadMithrilStakeCertificates(source({ 8: stake, 9: stake, 10: stake }), 9, 2)).toHaveLength(2);
   });
 
+  it.each([879_999, 880_000])('fits a %i-byte certificate and leaves the next one for a later update', async (size) => {
+    const large = certificate(9).padEnd(size);
+    const mithril = source({ 8: stake, 9: stake }, { 'certificate-8': large });
+    await expect(loadMithrilStakeCertificates(mithril, 9)).resolves.toEqual([large]);
+    await expect(loadMithrilStakeCertificates(mithril, 10)).resolves.toEqual([certificate(10)]);
+  });
+
+  it('rejects a single certificate over the UTF-8 byte budget', async () => {
+    const large = certificate(9).replace('key-9', 'clé-9').padEnd(880_000);
+    const mithril = source({ 8: stake }, { 'certificate-8': large });
+    await expect(loadMithrilStakeCertificates(mithril, 9)).rejects.toThrow('exceeds the 880000-byte update budget');
+  });
+
   it('stops at a certificate its predecessor did not hand over to', async () => {
     const forked = JSON.parse(certificate(10));
     forked.aggregate_verification_key = 'key-other';
@@ -76,7 +89,7 @@ describe('Mithril-certified stake', () => {
   });
 
   it('checks a proposed table only once Mithril certifies its epoch', async () => {
-    await expect(requireMithrilStakeAgreement(source({}), 9, table)).resolves.toBe(false);
+    await expect(requireMithrilStakeAgreement(source({}), 9, table)).rejects.toThrow("Mithril-certified stake is unavailable");
     await expect(requireMithrilStakeAgreement(source({ 7: stake }), 9, table)).resolves.toBe(true);
     await expect(requireMithrilStakeAgreement(source({ 7: { pool1a: 301, pool1b: 700 } }), 9, table)).rejects.toThrow(
       MithrilStakeMismatchError,

@@ -6,10 +6,10 @@ import (
 
 var _ exported.ClientMessage = (*MithrilStakeCertificates)(nil)
 
-func (MithrilStakeCertificates) ClientType() string {
+func (*MithrilStakeCertificates) ClientType() string {
 	return ModuleName
 }
 
-func (certificates MithrilStakeCertificates) ValidateBasic() error {
-	return adapterError(toCoreMithrilStakeCertificates(&certificates).ValidateBasic())
+func (certificates *MithrilStakeCertificates) ValidateBasic() error {
+	return adapterError(toCoreMithrilStakeCertificates(certificates).ValidateBasic())
 }

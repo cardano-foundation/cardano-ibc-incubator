@@ -12,6 +12,7 @@ import (
 	"os"
 
 	"cosmossdk.io/store/dbadapter"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	lc "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8"
 	dbm "github.com/cosmos/cosmos-db"
 )
@@ -20,7 +21,11 @@ func run() error {
 	input := flag.String("input", "", "trusted JSON containing client and consensus records")
 	output := flag.String("output", "", "output bootstrap bundle for Hermes")
 	aggregator := flag.String("mithril-aggregator", "", "Mithril aggregator URL that certifies the bootstrap stake table, ending in /aggregator")
+	gasLimit := flag.Uint64("mithril-gas-limit", crypto.VerificationGasLimit, "maximum gas per Mithril certificate verification pass")
 	flag.Parse()
+	if *gasLimit == 0 {
+		return fmt.Errorf("-mithril-gas-limit must be positive")
+	}
 	if *input == "" || *output == "" || *aggregator == "" {
 		return fmt.Errorf("-input, -output and -mithril-aggregator are required")
 	}
@@ -38,11 +43,7 @@ func run() error {
 	if trusted.Client == nil || trusted.Consensus == nil {
 		return fmt.Errorf("trusted client and consensus are required")
 	}
-	certificate, err := lc.AnchorToMithril(trusted.Client, *aggregator)
-	if err != nil {
-		return err
-	}
-	client, consensus, steps, err := lc.BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, trusted.Client, trusted.Consensus, certificate)
+	client, consensus, steps, err := lc.PrepareBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, trusted.Client, trusted.Consensus, *aggregator, *gasLimit)
 	if err != nil {
 		return err
 	}

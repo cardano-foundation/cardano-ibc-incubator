@@ -18,6 +18,7 @@ import {
 } from "./migrationRuntime";
 
 
+export { normalizeWalletLookup } from './walletLookup';
 export { AsyncMutex } from './asyncMutex';
 export { transferEscrowShardTokenName } from './transferEscrowIdentity';
 

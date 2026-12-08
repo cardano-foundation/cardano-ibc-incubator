@@ -14,19 +14,17 @@ change with corresponding test updates.
 | `injective-777`             | Injective mainnet          |   4,194,304 | 150,000,000 |                 45 |  75,000,000 |                1,000,000 |
 | `v8-classic`, `v10-classic` | Injective mainnet envelope |   4,194,304 | 150,000,000 |                 45 |  75,000,000 |                1,000,000 |
 | `v10-v2`                    | Injective mainnet envelope |   4,194,304 | 150,000,000 |                 45 |         N/A |                      N/A |
-| `localosmosis`              | Osmosis mainnet            |   3,000,000 | 300,000,000 |                 70 | 300,000,000 |                1,000,000 |
 | `cheqd-local`               | cheqd mainnet              |   3,000,000 |  30,000,000 |                125 |  30,000,000 |                1,000,000 |
 
 | Modeled network | Evidence age in blocks | Evidence age | Evidence bytes |  Unbonding period | Historical entries |
 | --------------- | ---------------------: | -----------: | -------------: | ----------------: | -----------------: |
 | Injective       |                100,000 |     48 hours |      1,048,576 |           21 days |             10,000 |
-| Osmosis         |                100,000 |     48 hours |      1,048,576 |           14 days |             10,000 |
 | cheqd           |                 25,920 |     72 hours |          5,000 | 1,210,000 seconds |             10,000 |
 
 Injective separately limits requested gas per transaction to 75,000,000, so
 Hermes uses that value rather than the 150,000,000 block limit. The local
-Osmosis and cheqd profiles model no lower per-transaction cap, so their Hermes
-caps follow their block limits. All configured Hermes profiles retain a
+cheqd profile models no lower per-transaction cap, so its Hermes cap follows
+its block limit. All configured Hermes profiles retain a
 conservative 1,000,000 byte limit, and every local Cosmos node uses a 1,048,576
 byte mempool limit. Local RPC request bodies allow 4,000,000 bytes so JSON and
 base64 framing around a one-megabyte binary transaction does not become the
@@ -64,7 +62,7 @@ Fast governance periods, deterministic clocks, local token balances, and fee
 prices remain test settings. They are not transaction or validator capacity
 limits. Cardano preprod/preview and other public profiles connect to live
 networks, so Caribic does not rewrite their node or consensus configuration.
-The public Injective and Osmosis Hermes profiles use the corresponding caps
+The public Injective Hermes profile uses the corresponding cap
 listed above.
 
 Genesis and generated-home changes apply only to a newly generated local
@@ -106,7 +104,5 @@ Sources:
 - Injective consensus parameters at height 180448981: <https://sentry.tm.injective.network/consensus_params?height=180448981>
 - Injective staking parameters: <https://sentry.lcd.injective.network/cosmos/staking/v1beta1/params>
 - Injective transaction-fee parameters: <https://sentry.lcd.injective.network/injective/txfees/v1beta1/params>
-- Osmosis consensus parameters at height 69370437: <https://rpc.osmosis.zone/consensus_params?height=69370437>
-- Osmosis staking parameters: <https://lcd.osmosis.zone/cosmos/staking/v1beta1/params>
 - cheqd consensus parameters at height 25972518: <https://rpc.cheqd.net/consensus_params?height=25972518>
 - cheqd staking parameters: <https://api.cheqd.net/cosmos/staking/v1beta1/params>

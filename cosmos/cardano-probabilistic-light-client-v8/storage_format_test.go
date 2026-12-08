@@ -5,9 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"testing"
-	"time"
-
-	storetypes "cosmossdk.io/store/types"
 
 	"cosmossdk.io/store/dbadapter"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -71,50 +68,6 @@ func TestOnlySnapshotStorageCanCreateAClient(t *testing.T) {
 	require.ErrorContains(t, fixture.Header.ValidateBasic(), "bounded observation operations")
 	require.Error(t, (&Misbehaviour{ClientId: ModuleName + "-0", ProbabilisticHeader1: fixture.Header, ProbabilisticHeader2: fixture.Fork}).ValidateBasic())
 }
-
-// A host tracker replacement starts an observation clock. It does not impose
-// a response window on already usable state.
-func TestSnapshotHostReplacementDoesNotStartChallengeWindow(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	app, ctx, _ := newBoundaryTestApp(t, now)
-	key := app.GetKey("ibc")
-	store := ctx.KVStore(key)
-	previous := &state.HostProgress{Height: ctx.BlockHeight() - 1, TimeUnixNs: uint64(now.Add(-time.Second).UnixNano()), ClockID: 1}
-	store.Set([]byte("probabilisticHost/continuity"), encodeHostProgress(previous))
-	host := &formatTestHost{key: key, ante: func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) { return ctx, nil }}
-	InstallHostLiveness(host)
-	_, err := host.begin(ctx)
-	require.NoError(t, err)
-	progress := decodeHostProgress(ctx.KVStore(SharedStoreKey).Get(hostProgressKey))
-	require.NotNil(t, progress)
-	require.Equal(t, uint64(now.UnixNano()), progress.ClockID)
-	require.Zero(t, progress.ObservationTime)
-	// The host clock is part of the same module export as pending stake targets.
-	raw, err := state.ExportSnapshotGenesis(ctx.KVStore(SharedStoreKey))
-	require.NoError(t, err)
-	restored := dbadapter.Store{DB: dbm.NewMemDB()}
-	require.NoError(t, state.ImportSnapshotGenesis(restored, raw))
-	require.Equal(t, progress, decodeHostProgress(restored.Get(hostProgressKey)))
-	require.Equal(t, encodeHostProgress(previous), store.Get([]byte("probabilisticHost/continuity")))
-	later := coreContext(ctx.WithBlockTime(now.Add(3*time.Minute + time.Second)))
-	progress.TimeUnixNs = uint64(later.BlockTime().UnixNano())
-	progress.PreviousTimeUnixNs = progress.TimeUnixNs - 1
-	require.NoError(t, state.VerifyHostWindow(later, 1, progress))
-}
-
-type formatTestHost struct {
-	key   *storetypes.KVStoreKey
-	begin sdk.BeginBlocker
-	ante  sdk.AnteHandler
-}
-
-func (h *formatTestHost) GetKey(string) *storetypes.KVStoreKey { return h.key }
-func (h *formatTestHost) BeginBlocker(sdk.Context) (sdk.BeginBlock, error) {
-	return sdk.BeginBlock{}, nil
-}
-func (h *formatTestHost) SetBeginBlocker(begin sdk.BeginBlocker) { h.begin = begin }
-func (h *formatTestHost) AnteHandler() sdk.AnteHandler           { return h.ante }
-func (h *formatTestHost) SetAnteHandler(ante sdk.AnteHandler)    { h.ante = ante }
 
 func TestInitialRegistryCanRetainZeroStakePoolsBeyondElectionCapacity(t *testing.T) {
 	fixture := capacityEvidence(t, "control")

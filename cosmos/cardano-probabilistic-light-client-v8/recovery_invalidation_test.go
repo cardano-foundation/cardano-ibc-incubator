@@ -49,7 +49,7 @@ func TestAppStagedRecoveryRechecksSubstituteInvalidation(t *testing.T) {
 			}
 			ms.MountStoreWithDB(SharedStoreKey, storetypes.StoreTypeIAVL, nil)
 			require.NoError(t, ms.LoadLatestVersion())
-			ctx := withTestHostProgress(sdk.NewContext(ms, cmtproto.Header{ChainID: "recovery-invalidation-1", Height: 100, Time: time.Unix(0, int64(history.Consensus.Timestamp))}, false, log.NewNopLogger()))
+			ctx := (sdk.NewContext(ms, cmtproto.Header{ChainID: "recovery-invalidation-1", Height: 100, Time: time.Unix(0, int64(history.Consensus.Timestamp))}, false, log.NewNopLogger()))
 			cdc := app.AppCodec()
 			app.IBCKeeper.ClientKeeper.SetParams(ctx, clienttypes.NewParams(ModuleName))
 			subjectID, substituteID := ModuleName+"-0", ModuleName+"-1"

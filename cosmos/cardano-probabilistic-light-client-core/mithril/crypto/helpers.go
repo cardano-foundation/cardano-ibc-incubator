@@ -4,8 +4,6 @@ import (
 	"encoding/binary"
 	"math"
 	"math/big"
-	"sync"
-	"sync/atomic"
 
 	blst "github.com/supranational/blst/bindings/go"
 )
@@ -43,6 +41,24 @@ func toByteSlice(indices []uint64) []byte {
 // machineEpsilon is f64::EPSILON, the tolerance mithril-stm uses for phi_f = 1.
 const machineEpsilon = 2.220446049250313e-16
 
+// Lottery holds the immutable part of Mithril's lottery calculation shared by all
+// signers and indices using the same phi_f.
+type Lottery struct {
+	alwaysWins     bool
+	logOneMinusPhi *big.Rat
+}
+
+// NewLottery prepares the logarithm once for all draws under phiF.
+func NewLottery(phiF float64) Lottery {
+	if math.Abs(phiF-1) < machineEpsilon {
+		return Lottery{alwaysWins: true}
+	}
+	if !(phiF > 0 && phiF < 1) {
+		return Lottery{}
+	}
+	return Lottery{logOneMinusPhi: new(big.Rat).SetFloat64(correctlyRoundedLog(1 - phiF))}
+}
+
 // EvLtPhi reports whether the lottery value ev wins for a party holding stake
 // of totalStake, that is whether ev/2^512 < 1 - (1 - phiF)^(stake/totalStake).
 // It follows mithril-stm's default num-integer backend: ev is read
@@ -50,13 +66,23 @@ const machineEpsilon = 2.220446049250313e-16
 // by an exact Taylor expansion with an early stop. The logarithm is correctly
 // rounded with exact arithmetic, so every processor reaches the same result.
 func EvLtPhi(phiF float64, ev []byte, stake Stake, totalStake Stake) bool {
+	return EvLtPhiWithMeter(phiF, ev, stake, totalStake, nil)
+}
+
+func EvLtPhiWithMeter(phiF float64, ev []byte, stake Stake, totalStake Stake, meter *Meter) bool {
+	return NewLottery(phiF).Wins(ev, stake, totalStake, meter)
+}
+
+// Wins checks a single lottery draw and charges the work to meter when supplied.
+func (lottery Lottery) Wins(ev []byte, stake Stake, totalStake Stake, meter *Meter) bool {
+	meter.Charge(LotteryGas)
 	if totalStake == 0 || len(ev) != 64 {
 		return false
 	}
-	if math.Abs(phiF-1.0) < machineEpsilon {
+	if lottery.alwaysWins {
 		return true
 	}
-	if !(phiF > 0 && phiF <= 1) {
+	if lottery.logOneMinusPhi == nil {
 		return false
 	}
 	littleEndian := make([]byte, len(ev))
@@ -65,36 +91,9 @@ func EvLtPhi(phiF float64, ev []byte, stake Stake, totalStake Stake) bool {
 	}
 	evMax := new(big.Int).Lsh(big.NewInt(1), 512)
 	q := new(big.Rat).SetFrac(evMax, new(big.Int).Sub(evMax, new(big.Int).SetBytes(littleEndian)))
-	c := lotteryLog(phiF)
-	if c == nil {
-		return false
-	}
 	w := new(big.Rat).SetFrac(new(big.Int).SetUint64(uint64(stake)), new(big.Int).SetUint64(uint64(totalStake)))
-	x := new(big.Rat).Neg(new(big.Rat).Mul(w, c))
-	return taylorComparison(1000, q, x)
-}
-
-// lotteryLogs caches c = ln(1 - phiF) per phiF. Only authenticated
-// parameters reach the lottery, so there are only a few distinct values.
-var lotteryLogs sync.Map
-
-const maxLotteryLogs = 64
-
-var lotteryLogCount atomic.Int64
-
-// lotteryLog returns c as an exact rational. Callers must not modify it.
-func lotteryLog(phiF float64) *big.Rat {
-	key := math.Float64bits(phiF)
-	if cached, ok := lotteryLogs.Load(key); ok {
-		return cached.(*big.Rat)
-	}
-	c := new(big.Rat).SetFloat64(correctlyRoundedLog(1.0 - phiF))
-	if c != nil && lotteryLogCount.Load() < maxLotteryLogs {
-		if _, loaded := lotteryLogs.LoadOrStore(key, c); !loaded {
-			lotteryLogCount.Add(1)
-		}
-	}
-	return c
+	x := new(big.Rat).Neg(new(big.Rat).Mul(w, lottery.logOneMinusPhi))
+	return taylorComparisonWithMeter(1000, q, x, meter)
 }
 
 // correctlyRoundedLog returns ln(x) for x in (0, 1) rounded to the nearest
@@ -132,11 +131,16 @@ func atanhSeriesLog(m *big.Float, precision uint) *big.Float {
 }
 
 func taylorComparison(bound int, cmp, x *big.Rat) bool {
+	return taylorComparisonWithMeter(bound, cmp, x, nil)
+}
+
+func taylorComparisonWithMeter(bound int, cmp, x *big.Rat, meter *Meter) bool {
 	newX := new(big.Rat).Set(x)
 	phi := new(big.Rat).SetInt64(1)
 	divisor := new(big.Rat).SetInt64(1)
 
 	for i := 0; i < bound; i++ {
+		meter.TaylorStep(cmp, x, newX, phi, divisor)
 		phi.Add(phi, newX)
 
 		divisor.Add(divisor, big.NewRat(1, 1))

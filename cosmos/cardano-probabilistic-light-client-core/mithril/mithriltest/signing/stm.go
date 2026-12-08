@@ -126,12 +126,13 @@ func (s *StmSigner) CoreSign(msg []byte, totalStake Stake) (*StmSig, error) {
 // Collects and returns the winning indices.
 func (s *StmSigner) CheckLottery(msg []byte, sigma *Signature, totalStake Stake) ([]Index, error) {
 	var indexes []Index
+	lottery := crypto.NewLottery(s.Params.PhiF)
 	for index := uint64(0); index < s.Params.M; index++ {
 		ev, err := sigma.Eval(msg, Index(index))
 		if err != nil {
 			return nil, err
 		}
-		if crypto.EvLtPhi(s.Params.PhiF, ev, s.Stake, totalStake) {
+		if lottery.Wins(ev, s.Stake, totalStake, nil) {
 			indexes = append(indexes, Index(index))
 		}
 	}

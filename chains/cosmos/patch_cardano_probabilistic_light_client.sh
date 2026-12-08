@@ -64,15 +64,6 @@ if [ -z "${SOURCE_MODULE_PATH}" ]; then
 fi
 
 case "${MODULE_PATH}" in
-  github.com/osmosis-labs/osmosis/*)
-    if [ "${IBC_GO_MAJOR}" != "8" ]; then
-      echo "[cardano-light-client-patch] Osmosis patching currently supports ibc-go/v8 only" >&2
-      exit 1
-    fi
-    CLIENT_REL_DIR="x/cardano-probabilistic-light-client"
-    APP_FILE="${CHAIN_DIR}/app/keepers/modules.go"
-    APP_KIND="osmosis"
-    ;;
   github.com/InjectiveLabs/injective-core)
     if [ "${IBC_GO_MAJOR}" != "8" ]; then
       echo "[cardano-light-client-patch] Injective patching currently supports ibc-go/v8 only" >&2
@@ -141,14 +132,7 @@ find "${CLIENT_DIR}" -type f -name '*.go' -exec perl -pi -e \
   "s#${SOURCE_MODULE_PATH}#${CLIENT_IMPORT}#g;
    s#${SOURCE_CORE_MODULE_PATH}#${CLIENT_IMPORT}/internal/core#g" {} +
 
-if [ "${APP_KIND}" = "osmosis" ]; then
-  if ! grep -q "${CLIENT_IMPORT}" "${APP_FILE}"; then
-    perl -0pi -e "s#(tendermint \"github.com/cosmos/ibc-go/v8/modules/light-clients/07-tendermint\"\\n)#\$1\tcardanoprobabilistic \"${CLIENT_IMPORT}\"\\n#" "${APP_FILE}"
-  fi
-  if ! grep -q 'cardanoprobabilistic.AppModuleBasic{}' "${APP_FILE}"; then
-    perl -0pi -e 's#(\ttendermint\.AppModuleBasic\{\},\n)#${1}\tcardanoprobabilistic.AppModuleBasic{},\n#' "${APP_FILE}"
-  fi
-elif [ "${APP_KIND}" = "injective" ]; then
+if [ "${APP_KIND}" = "injective" ]; then
   if ! grep -q "${CLIENT_IMPORT}" "${APP_FILE}"; then
     perl -0pi -e "s#(ibctm \"github.com/cosmos/ibc-go/v8/modules/light-clients/07-tendermint\"\\n)#\$1\tcardanoprobabilistic \"${CLIENT_IMPORT}\"\\n#" "${APP_FILE}"
   fi
@@ -159,13 +143,6 @@ elif [ "${APP_KIND}" = "injective" ]; then
     perl -0pi -e 's#(\t\tibctm\.NewAppModule\(\),\n)#${1}\t\tcardanoprobabilistic.NewAppModule(),\n#' "${APP_FILE}"
   fi
 elif [ "${APP_KIND}" = "ibc-go-simapp" ]; then
-  if ! grep -q 'cardanoprobabilistic.InstallHostLiveness(app)' "${APP_FILE}"; then
-    perl -0pi -e 's#(app.SetAnteHandler\(anteHandler\))#${1}\n\tcardanoprobabilistic.InstallHostLiveness(app)#' "${APP_FILE}"
-  fi
-  if ! grep -q 'cardanoprobabilistic.InstallHostLiveness(app)' "${APP_FILE}"; then
-    echo "[cardano-light-client-patch] failed to install host continuity hooks" >&2
-    exit 1
-  fi
   if ! grep -q "${CLIENT_IMPORT}" "${APP_FILE}"; then
     perl -0pi -e "s#(ibctm \"github.com/cosmos/ibc-go/v${IBC_GO_MAJOR}/modules/light-clients/07-tendermint\"\n)#\$1\tcardanoprobabilistic \"${CLIENT_IMPORT}\"\n#" "${APP_FILE}"
   fi
@@ -224,11 +201,8 @@ from pathlib import Path
 path = Path(sys.argv[1])
 kind, major = sys.argv[2:]
 source = path.read_text()
-if kind == "injective" and "cardanoprobabilistic.InstallHostLiveness(app)" not in source:
-    ante = "app.SetAnteHandler(anteHandler)"
-    if ante not in source:
-        raise SystemExit("Cannot identify the Injective host continuity hook")
-    source = source.replace(ante, ante + "\n\t\tcardanoprobabilistic.InstallHostLiveness(app)", 1)
+# Earlier patchers installed this call in both host apps.
+source = re.sub(r"(?m)^[ \t]*cardanoprobabilistic\.InstallHostLiveness\(app\)[ \t]*\n", "", source)
 if kind in ("injective", "ibc-go-simapp"):
     mounted = re.search(r"\bapp\.MountKVStores\((app\.keys|keys)\)", source)
     if mounted is None:
@@ -239,13 +213,16 @@ if kind in ("injective", "ibc-go-simapp"):
     if major == "8":
         source = source.replace("cardanoprobabilistic.NewAppModule(),", "cardanoprobabilistic.NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper),")
     source = source.replace(".WithStorage(appCodec,", ".WithStorage(app.AppCodec(),")
+    module = ("cardanoprobabilistic.NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper)"
+              if major == "8" else "cardanoprobabilistic.NewAppModule(cardanoLightClientModule)")
+    source = source.replace(module + ",", module + '.WithGenesisStores(' + mounted.group(1) + '["ibc"], func() storetypes.Iterator {\n'
+                            'return app.CommitMultiStore().GetCommitKVStore(cardanoprobabilistic.SharedStoreKey).Iterator(nil, nil)\n}),')
     # Both applications specify the initialization order explicitly.
     if kind == "injective":
-        start = source.index("func initGenesisOrder()")
-        prefix, order = source[:start], source[start:]
-        if "cardanoprobabilistic.ModuleName," not in order:
-            order = order.replace("ibcexported.ModuleName,", "cardanoprobabilistic.ModuleName,\n\t\tibcexported.ModuleName,", 1)
-        source = prefix + order
+        declaration = re.search(r"func initGenesisOrder\(\) \[\]string\s*\{[^}]*?return \[\]string\{([^}]*)\}", source)
+        if declaration is None:
+            raise SystemExit("Cannot identify the destination genesis order declaration")
+        start, end = declaration.span(1)
     else:
         call = re.search(r"\.SetOrderInitGenesis\(([^()]*)\)", source)
         if call is None:
@@ -261,13 +238,14 @@ if kind in ("injective", "ibc-go-simapp"):
             if declaration is None:
                 raise SystemExit("Cannot identify the destination genesis order declaration")
             start, end = declaration.span(1)
-        order = source[start:end]
-        if "cardanoprobabilistic.ModuleName" not in order:
-            match = re.search(r"(ibcexported|ibctypes)\.ModuleName,", order)
-            if match is None:
-                raise SystemExit("Cannot identify IBC in the destination genesis order")
-            order = order[:match.start()] + "cardanoprobabilistic.ModuleName,\n\t\t" + order[match.start():]
-            source = source[:start] + order + source[end:]
+    order = source[start:end]
+    order = re.sub(r"cardanoprobabilistic\.ModuleName,\s*(?=(?:ibcexported|ibctypes)\.ModuleName,)", "", order, count=1)
+    if "cardanoprobabilistic.ModuleName" not in order:
+        match = re.search(r"(ibcexported|ibctypes)\.ModuleName,", order)
+        if match is None:
+            raise SystemExit("Cannot identify IBC in the destination genesis order")
+        order = order[:match.end()] + "\n\t\tcardanoprobabilistic.ModuleName," + order[match.end():]
+    source = source[:start] + order + source[end:]
 path.write_text(source)
 PY_SHARED_STORE
 
@@ -275,25 +253,10 @@ if command -v gofmt >/dev/null 2>&1; then
   gofmt -w "${CLIENT_DIR}" "${APP_FILE}"
 fi
 
-if command -v go >/dev/null 2>&1; then
-  (
-    cd "${CHAIN_DIR}"
-    GOWORK=off go mod edit \
-      -require=github.com/blinklabs-io/gouroboros@v0.220.1 \
-      -require=github.com/fxamacker/cbor/v2@v2.7.0 \
-      -require=github.com/utxorpc/go-codegen@v0.5.1
-  )
-else
-  if ! grep -q '^[[:space:]]*github.com/blinklabs-io/gouroboros[[:space:]]' "${CHAIN_DIR}/go.mod"; then
-    printf '\nrequire github.com/blinklabs-io/gouroboros v0.220.1\n' >> "${CHAIN_DIR}/go.mod"
-  fi
-  if ! grep -q '^[[:space:]]*github.com/fxamacker/cbor/v2[[:space:]]' "${CHAIN_DIR}/go.mod"; then
-    printf 'require github.com/fxamacker/cbor/v2 v2.7.0\n' >> "${CHAIN_DIR}/go.mod"
-  fi
-  if ! grep -q '^[[:space:]]*github.com/utxorpc/go-codegen[[:space:]]' "${CHAIN_DIR}/go.mod"; then
-    printf 'require github.com/utxorpc/go-codegen v0.5.1\n' >> "${CHAIN_DIR}/go.mod"
-  fi
-fi
+set -- \
+  -require=github.com/blinklabs-io/gouroboros@v0.224.3 \
+  -require=github.com/fxamacker/cbor/v2@v2.7.0 \
+  -require=github.com/utxorpc/go-codegen@v0.5.1
 
 # Match the execution and transport dependencies measured by the adapter's
 # destination tests. Upstream simapp otherwise keeps older SDK/CometBFT
@@ -302,43 +265,89 @@ fi
 if [ "${APP_KIND}" = "ibc-go-simapp" ]; then
   PROFILE_GO_VERSION="$(awk '$1 == "go" { print $2; exit }' "${SOURCE_CLIENT_DIR}/go.mod")"
   test -n "${PROFILE_GO_VERSION}"
-  (
-    cd "${CHAIN_DIR}"
-    set -- "-go=${PROFILE_GO_VERSION}"
-    for profile_dependency in \
-      cosmossdk.io/core \
-      cosmossdk.io/api \
-      cosmossdk.io/math \
-      cosmossdk.io/store \
-      cosmossdk.io/x/tx \
-      github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream \
-      github.com/aws/aws-sdk-go-v2/service/s3 \
-      github.com/cosmos/cosmos-sdk \
-      github.com/cometbft/cometbft \
-      github.com/cosmos/cosmos-db \
-      github.com/cosmos/gogoproto \
-      github.com/ethereum/go-ethereum \
-      github.com/fxamacker/cbor/v2 \
-      github.com/hashicorp/go-getter \
-      github.com/klauspost/compress \
-      github.com/ulikunitz/xz \
-      go.opentelemetry.io/otel \
-      go.opentelemetry.io/otel/metric \
-      go.opentelemetry.io/otel/sdk \
-      go.opentelemetry.io/otel/sdk/metric \
-      go.opentelemetry.io/otel/trace \
-      golang.org/x/net \
-      google.golang.org/grpc \
-      google.golang.org/protobuf \
-      github.com/bytedance/sonic \
-      github.com/bytedance/sonic/loader; do
-      profile_version="$(awk -v dependency="${profile_dependency}" '$1 == dependency { print $2; exit }' "${SOURCE_CLIENT_DIR}/go.mod")"
-      if [ -n "${profile_version}" ]; then
-        set -- "$@" "-require=${profile_dependency}@${profile_version}"
-      fi
-    done
-    GOWORK=off go mod edit "$@"
-  )
+  set -- "$@" "-go=${PROFILE_GO_VERSION}"
+  for profile_dependency in \
+    cosmossdk.io/core \
+    cosmossdk.io/api \
+    cosmossdk.io/math \
+    cosmossdk.io/store \
+    cosmossdk.io/x/tx \
+    github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream \
+    github.com/aws/aws-sdk-go-v2/service/s3 \
+    github.com/cosmos/cosmos-sdk \
+    github.com/cometbft/cometbft \
+    github.com/cosmos/cosmos-db \
+    github.com/cosmos/gogoproto \
+    github.com/ethereum/go-ethereum \
+    github.com/fxamacker/cbor/v2 \
+    github.com/hashicorp/go-getter \
+    github.com/klauspost/compress \
+    github.com/ulikunitz/xz \
+    go.opentelemetry.io/otel \
+    go.opentelemetry.io/otel/metric \
+    go.opentelemetry.io/otel/sdk \
+    go.opentelemetry.io/otel/sdk/metric \
+    go.opentelemetry.io/otel/trace \
+    golang.org/x/net \
+    google.golang.org/grpc \
+    google.golang.org/protobuf \
+    github.com/bytedance/sonic \
+    github.com/bytedance/sonic/loader; do
+    profile_version="$(awk -v dependency="${profile_dependency}" '$1 == dependency { print $2; exit }' "${SOURCE_CLIENT_DIR}/go.mod")"
+    if [ -n "${profile_version}" ]; then
+      set -- "$@" "-require=${profile_dependency}@${profile_version}"
+    fi
+  done
+fi
+
+if command -v go >/dev/null 2>&1; then
+  (cd "${CHAIN_DIR}" && GOWORK=off go mod edit "$@")
+else
+  python3 - "${CHAIN_DIR}/go.mod" "$@" <<'PY_GO_MOD'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+pins = {}
+go_version = None
+for arg in sys.argv[2:]:
+    flag, value = arg.split("=", 1)
+    if flag == "-go":
+        go_version = value
+    else:
+        module, version = value.rsplit("@", 1)
+        pins[module] = version
+
+lines = []
+seen = set()
+in_require = False
+for line in path.read_text().splitlines():
+    code = line.partition("//")[0]
+    if re.fullmatch(r"\s*require\s*\(\s*", code):
+        in_require = True
+    elif code.strip() == ")":
+        in_require = False
+    elif go_version and re.fullmatch(r"\s*go\s+\S+\s*", code):
+        line = re.sub(r"(go\s+)\S+", lambda m: m[1] + go_version, line, count=1)
+        go_version = None
+    else:
+        prefix = r"\s*" if in_require else r"\s*require\s+"
+        pin = re.fullmatch(prefix + r'(\S+)\s+(\S+)\s*', code)
+        if pin and (module := pin[1].strip('"')) in pins:
+            if module in seen:
+                continue
+            seen.add(module)
+            line = line[:pin.start(2)] + pins[module] + line[pin.end(2):]
+    lines.append(line)
+
+if go_version:
+    lines.append(f"go {go_version}")
+for module, version in pins.items():
+    if module not in seen:
+        lines.append(f"require {module} {version}")
+path.write_text("\n".join(lines) + "\n")
+PY_GO_MOD
 fi
 
 echo "[cardano-light-client-patch] patched ${APP_KIND} local app with ${CLIENT_IMPORT}"

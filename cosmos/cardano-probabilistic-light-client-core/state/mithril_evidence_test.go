@@ -62,17 +62,13 @@ func TestLateCertificatesCheckAcceptedStakeAfterCleanup(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			a := newAnchoredClient(t)
 			epoch := a.table.Epoch
-			a.stage(t)
 			proposedAt := a.ctx.Time
-			require.NoError(t, a.activateAt(t, proposedAt))
-			require.NoError(t, a.activateAt(t, proposedAt.Add(SharedSnapshotChallengePeriod+time.Second)))
-			require.Equal(t, epoch, a.client.CurrentEpoch)
 			generation := a.client.VerificationGeneration
-			require.Equal(t, tableRoot(t, a.table), string(a.private.Get(acceptedStakeRootKey(generation, epoch))))
+			a.private.Set(acceptedStakeRootKey(generation, epoch), []byte(tableRoot(t, a.table)))
 			// The fixture crosses one epoch boundary. Later tables accepted under
 			// the response window are recorded as their activations record them.
 			for offset, root := range later {
-				require.NoError(t, recordAcceptedStake(a.private, generation, epoch+uint64(offset)+1, root))
+				a.private.Set(acceptedStakeRootKey(generation, epoch+uint64(offset)+1), []byte(root))
 			}
 
 			a.ctx.Time = time.Unix(0, int64(retentionDeadline(a.client, uint64(proposedAt.UnixNano())))).Add(time.Hour)
@@ -120,49 +116,24 @@ func TestLateCertificatesCheckAcceptedStakeAfterCleanup(t *testing.T) {
 
 // An alternative that relies on a table Mithril later disproves cannot
 // freeze a client whose installed table Mithril certified.
-func TestDisprovedAlternativeCannotFreezeTheClient(t *testing.T) {
+func TestOldUncertifiedReceiptCannotFreezeTheClient(t *testing.T) {
 	a := newAnchoredClient(t)
-	session := a.stage(t)
-	require.NoError(t, a.activateAt(t, a.ctx.Time))
-	alternative, id := a.stageAlternative(t, withAnotherTable(t, a.fixture.Fork), session.Receipt)
-	require.Equal(t, a.table.Epoch, alternative.Table.Epoch)
-	require.NotEqual(t, tableRoot(t, a.table), alternative.TableMithrilRoot)
-	evidence := &Misbehaviour{VerifiedObservation_1: session.Receipt, VerifiedObservation_2: id}
-	// Before Mithril speaks, the conflicting histories are misbehaviour.
-	require.NoError(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, evidence))
-	require.True(t, a.client.CheckForMisbehaviour(a.ctx, a.cdc, a.private, evidence))
-
 	a.certify(t, tableRoot(t, a.table))
-	require.ErrorIs(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, evidence), ErrIBCInvalidMisbehaviour)
-	require.ErrorContains(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, evidence), "differs from the Mithril-certified distribution")
-	require.False(t, a.client.CheckForMisbehaviour(a.ctx, a.cdc, a.private, evidence))
-	require.False(t, a.client.CheckForMisbehaviour(a.ctx, a.cdc, a.private, &Misbehaviour{VerifiedObservation_1: evidence.VerifiedObservation_2, VerifiedObservation_2: evidence.VerifiedObservation_1}))
-	current, _ := GetClientState(a.private, a.cdc)
-	require.Equal(t, Active, current.Status(a.ctx, a.private, a.cdc))
-}
-
-// If Mithril certifies the alternative's table, the client's installed table
-// is the wrong one, and the certificate itself freezes the client.
-func TestCertificateExposesAnIncorrectInstalledTable(t *testing.T) {
-	a := newAnchoredClient(t)
 	session := a.stage(t)
-	require.NoError(t, a.activateAt(t, a.ctx.Time))
-	alternative, _ := a.stageAlternative(t, withAnotherTable(t, a.fixture.Fork), session.Receipt)
-	msg := a.certificates(t, alternative.TableMithrilRoot)
-	require.True(t, a.client.CheckForMisbehaviour(a.ctx, a.cdc, a.private, msg))
-	a.client.UpdateStateOnMisbehaviour(a.ctx, a.cdc, a.private, msg)
-	frozen, found := GetClientState(a.private, a.cdc)
-	require.True(t, found)
-	require.Equal(t, Frozen, frozen.Status(a.ctx, a.private, a.cdc))
+	_, id := a.stageAlternative(t, a.fixture.Fork, session.Receipt)
+	a.private.Delete(mithrilStakeRootKey(a.client.VerificationGeneration, a.table.Epoch))
+	evidence := &Misbehaviour{VerifiedObservation_1: session.Receipt, VerifiedObservation_2: id}
+	require.Error(t, a.client.VerifyClientMessage(a.ctx, a.cdc, a.private, evidence))
+	require.False(t, a.client.CheckForMisbehaviour(a.ctx, a.cdc, a.private, evidence))
 }
 
 // Once Mithril has certified an epoch, no observation can seal a different
 // table for it, so no such receipt exists.
 func TestTablesContradictingACertifiedRootDoNotSeal(t *testing.T) {
 	a := newAnchoredClient(t)
+	a.certify(t, tableRoot(t, a.table))
 	session := a.stage(t)
 	require.NoError(t, a.activateAt(t, a.ctx.Time))
-	a.certify(t, tableRoot(t, a.table))
 	plan, err := BuildObservationPlan(a.client, withAnotherTable(t, a.fixture.Fork), session.Receipt, uint64(len(a.fixture.Client.EpochStakeDistribution)), 1)
 	require.NoError(t, err)
 	require.ErrorContains(t, a.sealingError(t, plan), "differs from the Mithril-certified distribution")

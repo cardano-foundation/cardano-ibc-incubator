@@ -370,15 +370,8 @@ func advanceOperationalCertificateCounter(counters map[string]uint64, poolID []b
 		)
 	}
 	poolKey := hex.EncodeToString(poolID)
-	previousSequenceNumber := counters[poolKey]
-	if sequenceNumber < previousSequenceNumber {
-		return errorsmod.Wrapf(
-			ErrInvalidAcceptedBlock,
-			"operational certificate sequence number %d for pool %s is older than authenticated counter %d",
-			sequenceNumber,
-			poolKey,
-			previousSequenceNumber,
-		)
+	if err := validateOperationalCertificateCounter(counters[poolKey], sequenceNumber); err != nil {
+		return err
 	}
 	counters[poolKey] = sequenceNumber
 	return nil

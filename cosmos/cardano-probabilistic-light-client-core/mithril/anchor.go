@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"io"
 	"net/http"
 	"strconv"
@@ -53,10 +54,14 @@ func StakeAnchor(certificate []byte, epoch uint64) (Anchor, error) {
 // certify the distribution that elects epoch's leaders, whose Merkle root
 // must be root. It returns the anchor for epoch.
 func VerifyBootstrapStake(anchor Anchor, certificate []byte, epoch uint64, root string) (Anchor, error) {
+	return VerifyBootstrapStakeWithMeter(anchor, certificate, epoch, root, nil)
+}
+
+func VerifyBootstrapStakeWithMeter(anchor Anchor, certificate []byte, epoch uint64, root string, meter *crypto.Meter) (Anchor, error) {
 	if anchor.Epoch+1 != epoch {
 		return Anchor{}, fmt.Errorf("a client bootstrapped in epoch %d needs the Mithril anchor for epoch %d, not %d", epoch, epoch-1, anchor.Epoch)
 	}
-	next, distribution, err := VerifyCertificate(anchor, certificate)
+	next, distribution, err := VerifyCertificateWithMeter(anchor, certificate, meter)
 	if err != nil {
 		return Anchor{}, err
 	}
@@ -75,6 +80,10 @@ func VerifyBootstrapStake(anchor Anchor, certificate []byte, epoch uint64, root 
 // certificate that sealed epoch-3's distribution names the anchor for
 // epoch-1. The one that sealed epoch-2's distribution certifies the table.
 func FetchBootstrapStake(aggregator string, epoch uint64, table []StakeEntry) (BootstrapStake, error) {
+	return FetchBootstrapStakeWithMeter(aggregator, epoch, table, nil)
+}
+
+func FetchBootstrapStakeWithMeter(aggregator string, epoch uint64, table []StakeEntry, meter *crypto.Meter) (BootstrapStake, error) {
 	if epoch < 3 {
 		return BootstrapStake{}, fmt.Errorf("a Mithril bootstrap needs an epoch of at least 3")
 	}
@@ -95,7 +104,7 @@ func FetchBootstrapStake(aggregator string, epoch uint64, table []StakeEntry) (B
 	if err != nil {
 		return BootstrapStake{}, err
 	}
-	if _, err := VerifyBootstrapStake(anchor, certificate, epoch, root); err != nil {
+	if _, err := VerifyBootstrapStakeWithMeter(anchor, certificate, epoch, root, meter); err != nil {
 		if errors.Is(err, errBootstrapStakeMismatch) {
 			return BootstrapStake{}, stakeDifference(epoch-2, distribution, table)
 		}

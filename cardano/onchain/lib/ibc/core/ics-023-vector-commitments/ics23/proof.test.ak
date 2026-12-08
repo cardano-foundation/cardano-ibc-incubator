@@ -211,7 +211,8 @@ const right_step =
     suffix: #[],
   }
 
-// Test-only model of the ICS-23 root-to-leaf comparison using last/take pops.
+// Reference implementation used by tests to check the ICS-23 neighbor comparison.
+// Walks from root to leaf by repeatedly reading and removing the last path step.
 // None represents exhaustion before finding a divergent step.
 fn reference_neighbors(
   left: List<InnerOp>,

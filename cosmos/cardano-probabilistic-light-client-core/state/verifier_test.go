@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"encoding/hex"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -55,9 +56,18 @@ func TestOperationalCertificateCountersAcceptEqualAndIncreasingSequences(t *test
 	}
 
 	require.NoError(t, advanceOperationalCertificateCounter(counters, poolA, 4))
-	require.NoError(t, advanceOperationalCertificateCounter(counters, poolA, 7))
-	require.Equal(t, uint64(7), counters[hex.EncodeToString(poolA)])
+	require.NoError(t, advanceOperationalCertificateCounter(counters, poolA, 5))
+	require.Equal(t, uint64(5), counters[hex.EncodeToString(poolA)])
 	require.Equal(t, uint64(9), counters[hex.EncodeToString(poolB)])
+}
+
+func TestPraosCounterWord64Bounds(t *testing.T) {
+	require.NoError(t, validateOperationalCertificateCounter(0, 0))
+	require.NoError(t, validateOperationalCertificateCounter(0, 1))
+	require.ErrorIs(t, validateOperationalCertificateCounter(0, 2), ErrInvalidAcceptedBlock)
+	require.NoError(t, validateOperationalCertificateCounter(math.MaxUint64-1, math.MaxUint64))
+	require.ErrorIs(t, validateOperationalCertificateCounter(math.MaxUint64, math.MaxUint64), ErrInvalidAcceptedBlock)
+	require.ErrorIs(t, validateOperationalCertificateCounter(math.MaxUint64, 0), ErrInvalidAcceptedBlock)
 }
 
 func TestOperationalCertificateCountersRejectDecreasingSequence(t *testing.T) {
@@ -73,7 +83,7 @@ func TestOperationalCertificateCountersRejectDecreasingSequence(t *testing.T) {
 func TestOperationalCertificateCounterSnapshotStopsAtAnchor(t *testing.T) {
 	poolA := bytes.Repeat([]byte{0x0d}, 28)
 	poolB := bytes.Repeat([]byte{0x0e}, 28)
-	counters := map[string]uint64{}
+	counters := map[string]uint64{hex.EncodeToString(poolA): 1, hex.EncodeToString(poolB): 2}
 
 	// Bridge blocks are applied before the accepted anchor.
 	require.NoError(t, advanceOperationalCertificateCounter(counters, poolA, 2))
@@ -81,11 +91,11 @@ func TestOperationalCertificateCounterSnapshotStopsAtAnchor(t *testing.T) {
 	anchorSnapshot := operationalCertificateCountersFromMap(counters)
 
 	// Descendants authenticate stability, but the persisted cursor remains the anchor.
-	require.NoError(t, advanceOperationalCertificateCounter(counters, poolA, 4))
+	require.NoError(t, advanceOperationalCertificateCounter(counters, poolA, 3))
 	anchorCounters, err := operationalCertificateCounterMap(anchorSnapshot)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), anchorCounters[hex.EncodeToString(poolA)])
-	require.Equal(t, uint64(4), counters[hex.EncodeToString(poolA)])
+	require.Equal(t, uint64(3), counters[hex.EncodeToString(poolA)])
 }
 
 func TestOperationalCertificateCounterStateIsCanonicalAndSparse(t *testing.T) {
@@ -264,7 +274,7 @@ func TestValidateProbabilisticBlockWitnessEnforcesRoles(t *testing.T) {
 func TestAuthenticateBabbageHeaderWitnessMatchesLegacyFullBlock(t *testing.T) {
 	fixture := loadBabbageWitnessFixture(t)
 	poolKey := hex.EncodeToString(fixture.decodedHeader.IssuerVkey().Hash().Bytes())
-	fullCounters := map[string]uint64{}
+	fullCounters := map[string]uint64{poolKey: 7}
 
 	full, err := fixture.clientState.authenticateProbabilisticBlock(
 		fixture.block,
@@ -280,7 +290,7 @@ func TestAuthenticateBabbageHeaderWitnessMatchesLegacyFullBlock(t *testing.T) {
 	compactBlock := cloneTestProbabilisticBlock(fixture.block)
 	compactBlock.BlockCbor = nil
 	compactBlock.HeaderCbor = bytes.Clone(fixture.headerCbor)
-	compactCounters := map[string]uint64{}
+	compactCounters := map[string]uint64{poolKey: 7}
 	compact, err := fixture.clientState.authenticateProbabilisticBlock(
 		compactBlock,
 		"bridge",
@@ -928,16 +938,8 @@ func newProbabilisticTestClientStore(t *testing.T, keyName string) (Context, sto
 
 	ctx := Context{Time: time.Unix(1_700_000_000, 0), Height: 100, SelfHeight: NewHostHeight(0, 100)}
 	// Unit tests model an uninterrupted host. Native acceptance records real blocks.
-	ctx.HostProgress = testHostProgress
 
 	return ctx, stateStore.GetKVStore(key)
-}
-
-func testHostProgress(current Context) *HostProgress {
-	return &HostProgress{
-		Height: current.Height, TimeUnixNs: uint64(current.Time.UnixNano()),
-		PreviousTimeUnixNs: uint64(current.Time.UnixNano() - 1), ClockID: 1, ObservationTime: uint64(current.Time.UnixNano()), PreviousObservationTime: uint64(current.Time.UnixNano() - 1),
-	}
 }
 
 func newProbabilisticTestClientState() *ClientState {

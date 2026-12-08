@@ -35,26 +35,42 @@ For chains that still use `ibc-go/v8.7`, use the sibling module at `cosmos/carda
 
 The state machine lives in `cosmos/cardano-probabilistic-light-client-core/state`. This module keeps the `ibc-go/v10` interfaces, registered protobufs, codecs, proof-value conversions, and events. Put changes to verification, checkpoints, time rules, or recovery in the shared core. See the [core README](../cardano-probabilistic-light-client-core/README.md) for regeneration and testing instructions.
 
-## Integration
+## Test v1.0.0
 
-For an `ibc-go/v10` app, import the module and register it with the IBC client keeper:
+The ibc-go v10 adapter and shared core are both targeting `v1.0.0`, which requires Mithril-certified stake for every epoch. Until those tags are published, test the reviewed revision from your chain application's Go module with Go 1.26.11.
 
-```go
-import (
-	probabilistic "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10"
-)
-
-clientKeeper := app.IBCKeeper.ClientKeeper
-storeProvider := clientKeeper.GetStoreProvider()
-probabilisticLightClientModule := probabilistic.NewLightClientModule(appCodec, storeProvider)
-
-clientKeeper.AddRoute(probabilistic.ModuleName, &probabilisticLightClientModule)
-app.RegisterModules(probabilistic.NewAppModule(probabilisticLightClientModule))
+```sh
+GOWORK=off go get \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@1ce39ef47cf5 \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@1ce39ef47cf5
 ```
 
-The app must also register the concrete client types in its interface registry. `NewAppModule` calls `RegisterInterfaces`, so registering the app module is the usual path.
+Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses. Build the host with cgo enabled. [Host build and upgrade instructions](PORTING.md)
 
-The chain's IBC client params must allow `08-cardano-probabilistic`. If the params are restricted to only `06-solomachine` and `07-tendermint`, `MsgCreateClient` will still fail even if the Go code is compiled into the binary.
+## Integration
+
+Import `github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10` as `probabilistic`. Add the exported key to the host’s existing store map before mounting it.
+
+```go
+keys[probabilistic.ModuleName] = probabilistic.SharedStoreKey
+app.MountKVStores(keys)
+```
+
+At genesis this creates the shared store. For first installation on a running chain, schedule a host upgrade and include `probabilistic.ModuleName` in `storetypes.StoreUpgrades.Added` for that plan. Configure `UpgradeStoreLoader` for the plan height before the new binary loads the existing database. Later upgrades reuse the store. [First-install upgrade example](../../tests/injective-probabilistic-lifecycle/devnet-upgrade/cardano_rehearsal.go)
+
+Register the protobuf types with the host’s interface registry. Use the same light client for the IBC route and the app module so both have the host codec and store provider.
+
+```go
+probabilistic.RegisterInterfaces(interfaceRegistry)
+keeper := app.IBCKeeper.ClientKeeper
+lightClient := probabilistic.NewLightClientModule(appCodec, keeper.GetStoreProvider())
+keeper.AddRoute(probabilistic.ModuleName, &lightClient)
+cardano := probabilistic.NewAppModule(lightClient).WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+	return app.CommitMultiStore().GetCommitKVStore(probabilistic.SharedStoreKey).Iterator(nil, nil)
+})
+```
+
+Include `cardano` in the host’s `module.NewManager(...)` before it calls `RegisterServices`. If the host builds its basic manager separately, include `probabilistic.AppModuleBasic{}` there for the default genesis state. Put `probabilistic.ModuleName` after IBC in `SetOrderInitGenesis` so restore can check the clients’ snapshot references. Include it in `SetOrderExportGenesis`. The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateClient` to succeed.
 
 ## Commitment Paths
 
@@ -69,27 +85,6 @@ After validating the full path, the adapter removes the namespace because
 the existing translation from `consensusStates/<revisionNumber>-<revisionHeight>`
 to Cardano's `consensusStates/<revisionHeight>` format.
 
-## Release Tags
+## Certified stake
 
-Because this is a nested Go module, release tags must be prefixed with the module directory:
-
-```text
-cosmos/cardano-probabilistic-light-client-v10/v0.1.6
-cosmos/cardano-probabilistic-light-client-core/v0.1.7
-```
-
-Consumers can then require it with:
-
-```sh
-go get github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@v0.1.6
-```
-
-## Epoch challenge deployment
-
-Only an uncertified stake distribution starts a six-hour challenge window.
-A matching Mithril certificate removes that wait. Host interruptions pause an
-unfinished window without restarting elapsed time or re-locking usable roots.
-Bootstrap requires Mithril certification. Authorized recovery adopts a usable
-substitute without a new stake challenge. Dependent updates and proof use still
-require a completed host block after their own cutoff. See [operation, migration and remaining trust
-assumptions](../../docs/probabilistic-light-client.md#epoch-context-challenge-window).
+Every epoch requires Mithril-certified stake before updates or proofs can use it. Missing certificates leave the epoch pending. Elapsed time and host downtime never authenticate stake. No global ante handler or block hook is installed. See `PORTING.md` for the coordinated binary upgrade and existing-client requirements.

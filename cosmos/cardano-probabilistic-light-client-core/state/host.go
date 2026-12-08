@@ -8,20 +8,43 @@ import (
 	"time"
 
 	storetypes "cosmossdk.io/store/types"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
 )
 
 // Context contains only the host values used by the state machine. SelfHeight
 // retains the host chain revision for processed metadata.
 type Context struct {
-	Time         time.Time
-	Height       int64
-	SelfHeight   HostHeight
-	EmitEvent    func(string, ...EventAttribute)
-	ConsumeGas   func(uint64, string)
-	GasConsumed  func() uint64
-	HostProgress func(Context) *HostProgress
+	// MithrilVerification is an optional message-local cache supplied by the adapter.
+	MithrilVerification       *mithril.VerificationCache
+	Time                      time.Time
+	Height                    int64
+	SelfHeight                HostHeight
+	EmitEvent                 func(string, ...EventAttribute)
+	ConsumeGas                func(uint64, string)
+	GasConsumed               func() uint64
+	MithrilSimulationGasLimit uint64
 	// The host resolves destination snapshot storage lazily for versioned clients.
 	Snapshots func() (storetypes.KVStore, error)
+}
+
+// MithrilGasConsumer charges the host in every SDK mode. When simulation has
+// an infinite meter, count prior transaction work against its finite ceiling.
+func (c Context) MithrilGasConsumer() func(uint64, string) {
+	if c.MithrilSimulationGasLimit == 0 {
+		return c.ConsumeGas
+	}
+	return func(amount uint64, descriptor string) {
+		c.ConsumeGas(amount, descriptor)
+		c.checkMithrilSimulationGas(descriptor)
+	}
+}
+
+// Store reads and writes charge the SDK meter directly, including after the
+// last certificate or cache lookup. Check their cost before returning success.
+func (c Context) checkMithrilSimulationGas(descriptor string) {
+	if c.MithrilSimulationGasLimit != 0 && c.GasConsumed() > c.MithrilSimulationGasLimit {
+		panic(storetypes.ErrorOutOfGas{Descriptor: descriptor})
+	}
 }
 
 func (c Context) BlockTime() time.Time              { return c.Time }
@@ -56,6 +79,7 @@ const (
 	Active  Status = "Active"
 	Frozen  Status = "Frozen"
 	Expired Status = "Expired"
+	Unknown Status = "Unknown"
 )
 
 // HeightValue accepts both Cardano heights and host revision heights.

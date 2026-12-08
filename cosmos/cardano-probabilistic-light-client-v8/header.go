@@ -29,8 +29,6 @@ func (h ProbabilisticHeader) GetTime() time.Time {
 	return time.Unix(int64(h.GetTimestamp()/uint64(time.Second)), int64(h.GetTimestamp()%uint64(time.Second)))
 }
 
-
-
 func (h ProbabilisticHeader) ValidateBasic() error {
 	if h.Size() > state.MaxOperationSignedBytes-state.BoundedMessageEnvelopeBytes {
 		return fmt.Errorf("bounded client message exceeds the transport budget")

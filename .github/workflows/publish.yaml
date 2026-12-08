@@ -42,7 +42,9 @@ jobs:
         run: python3 -m pip install PyYAML==6.0.2
 
       - name: Test image metadata checks
-        run: python3 scripts/ci/image-metadata.test.py
+        run: |
+          python3 scripts/ci/image-metadata.test.py
+          python3 scripts/ci/test_blst_image_gate.py
 
       - name: Check pinned action and rehearse releases without publishing
         run: python3 scripts/ci/image-metadata.py

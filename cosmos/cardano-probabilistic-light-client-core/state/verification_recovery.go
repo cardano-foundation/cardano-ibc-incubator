@@ -63,7 +63,7 @@ func (cs *ClientState) beginRecovery(ctx Context, cdc StateCodec, private, subst
 		return fmt.Errorf("substitute proof state is missing or quarantined")
 	}
 	for _, epoch := range []uint64{substitute.CurrentEpoch, consensus.AcceptedEpoch} {
-		if err := substitute.verifyEpochUsable(ctx, epoch); err != nil {
+		if err := substitute.verifyEpochUsable(ctx, substitutePrivate, epoch); err != nil {
 			return err
 		}
 	}
@@ -90,6 +90,13 @@ func (cs *ClientState) beginRecovery(ctx Context, cdc StateCodec, private, subst
 	mithrilRoots, acceptedRoots, err := recoveredMithrilRoots(cs, private, substitute, substitutePrivate, replacement.Epoch)
 	if err != nil {
 		return err
+	}
+	if consensus.AcceptedEpoch != replacement.Epoch {
+		root := substitutePrivate.Get(mithrilStakeRootKey(substitute.VerificationGeneration, consensus.AcceptedEpoch))
+		if len(root) == 0 {
+			return fmt.Errorf("substitute proof epoch lacks Mithril certification")
+		}
+		mithrilRoots = append(mithrilRoots, certifiedStakeRoot{Epoch: consensus.AcceptedEpoch, Root: string(root)})
 	}
 	recovery := &recoveryPreparation{Generation: cs.VerificationGeneration, Subject: subject, Replacement: substitute, Checkpoint: replacement, ProofCheckpoint: proof, Consensus: consensus, MithrilRoots: mithrilRoots, AcceptedRoots: acceptedRoots}
 	raw, err := cbor.Encode(recovery)
@@ -186,9 +193,26 @@ func (cs *ClientState) activateRecovery(ctx Context, cdc StateCodec, private, sh
 	if recovery.Replacement.IsExpired(recovery.Checkpoint.Timestamp, ctx.BlockTime()) {
 		return ErrTrustingPeriodExpired
 	}
-	for _, epoch := range []uint64{recovery.Replacement.CurrentEpoch, recovery.Consensus.AcceptedEpoch} {
-		if err := recovery.Replacement.verifyEpochUsable(ctx, epoch); err != nil {
-			return err
+	if len(recovery.AcceptedRoots) != 0 {
+		return fmt.Errorf("recovery containing uncertified stake must be authorized again after certification")
+	}
+	var expected string
+	for _, checkpoint := range []*verificationCheckpoint{recovery.Checkpoint, recovery.ProofCheckpoint} {
+		if expected == "" || checkpoint.Scope != recovery.Checkpoint.Scope || checkpoint.Stake.Root != recovery.Checkpoint.Stake.Root {
+			root, err := stakeTableMithrilRoot(shared, checkpoint.Scope, checkpoint.Stake.Root)
+			if err != nil {
+				return err
+			}
+			expected = root
+		}
+		certified := false
+		for _, root := range recovery.MithrilRoots {
+			if root.Epoch == checkpoint.Epoch && root.Root == expected {
+				certified = true
+			}
+		}
+		if !certified {
+			return fmt.Errorf("recovery checkpoint lacks matching Mithril-certified stake")
 		}
 	}
 	replacement := *recovery.Replacement
@@ -264,6 +288,12 @@ func (cs *ClientState) ContinueMaintenance(ctx Context, cdc StateCodec, private 
 	case ObservationContinueRecovery:
 		err = cs.continueRecovery(ctx, cdc, private, shared)
 	case ObservationCleanup:
+		if cs.BootstrapPending && cs.IsExpired(cs.LatestCheckpointTimestamp, ctx.BlockTime()) {
+			if progress := shared.Get(bootstrapProgressKey(cs)); progress != nil {
+				err = cs.retireBootstrap(shared, progress)
+				break
+			}
+		}
 		if err := cleanupRetainedVerification(ctx, cdc, shared, private, cs); err != nil {
 			return err
 		}

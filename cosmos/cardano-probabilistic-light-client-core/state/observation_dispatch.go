@@ -46,6 +46,15 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 	if cs.FrozenHeight != nil && !cs.FrozenHeight.IsZero() {
 		return ErrIBCClientFrozen
 	}
+	before := uint64(0)
+	if ctx.GasConsumed != nil {
+		before = ctx.GasConsumed()
+	}
+	// Prepay the existing native-verification allowance before transcript CBOR
+	// extraction. Rejected inputs and exact retries also consume parsing work.
+	if header.ObservationChunk.Operation == ObservationAppendBlocks {
+		prepayBlockWitnesses(ctx, header.ObservationChunk.Blocks)
+	}
 	digest, err := operationDigest(header)
 	if err != nil {
 		return err
@@ -53,10 +62,6 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 	shared, err := ctx.snapshotStore()
 	if err != nil {
 		return err
-	}
-	before := uint64(0)
-	if ctx.GasConsumed != nil {
-		before = ctx.GasConsumed()
 	}
 	chunk := header.ObservationChunk
 	var heights []HeightValue
@@ -182,7 +187,12 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 		return err
 	}
 	private.Set(operationResultKey, raw)
-	if ctx.GasConsumed != nil && ctx.GasConsumed()-before > MaxVerificationWorkGas {
+	// The final bootstrap transaction verifies Mithril stake under the host
+	// gas meter. Page imports and other observations keep their work limit.
+	hostMeteredBootstrap := chunk.Operation == ObservationBootstrapComplete && ctx.ConsumeGas != nil
+	if hostMeteredBootstrap {
+		ctx.checkMithrilSimulationGas("Mithril bootstrap completion")
+	} else if ctx.GasConsumed != nil && ctx.GasConsumed()-before > MaxVerificationWorkGas {
 		return fmt.Errorf("bounded verification operation exceeded its metered gas envelope")
 	}
 	return nil

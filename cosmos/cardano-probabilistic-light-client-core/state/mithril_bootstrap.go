@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"strconv"
 
 	errorsmod "cosmossdk.io/errors"
@@ -38,15 +39,12 @@ func (cs *ClientState) certifyBootstrapStake(ctx Context, private, shared storet
 	if err := validateBootstrapCertificate(certificate); err != nil {
 		return err
 	}
-	if ctx.ConsumeGas != nil {
-		ctx.ConsumeGas(MithrilCertificateVerificationGas, "Mithril certificate verification")
-	}
 	root, err := stakeTableMithrilRoot(shared, scope, stake)
 	if err != nil {
 		return err
 	}
 	anchor, _ := cs.mithrilAnchor()
-	next, err := mithril.VerifyBootstrapStake(anchor, certificate, cs.CurrentEpoch, root)
+	next, err := mithril.VerifyBootstrapStakeWithMeter(anchor, certificate, cs.CurrentEpoch, root, crypto.NewMeter(ctx.MithrilGasConsumer()))
 	if err != nil {
 		return errorsmod.Wrap(ErrInvalidHeader, err.Error())
 	}
@@ -125,11 +123,15 @@ func BootstrapStakeTable(client *ClientState) ([]mithril.StakeEntry, error) {
 // the certificate that completes its bootstrap, after checking Mithril's
 // distribution against the client's stake table.
 func AnchorToMithril(client *ClientState, aggregator string) ([]byte, error) {
+	return anchorToMithril(client, aggregator, nil)
+}
+
+func anchorToMithril(client *ClientState, aggregator string, meter *crypto.Meter) ([]byte, error) {
 	entries, err := BootstrapStakeTable(client)
 	if err != nil {
 		return nil, err
 	}
-	bootstrap, err := mithril.FetchBootstrapStake(aggregator, client.CurrentEpoch, entries)
+	bootstrap, err := mithril.FetchBootstrapStakeWithMeter(aggregator, client.CurrentEpoch, entries, meter)
 	if err != nil {
 		return nil, err
 	}

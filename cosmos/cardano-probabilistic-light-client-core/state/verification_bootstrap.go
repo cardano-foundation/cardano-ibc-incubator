@@ -210,7 +210,7 @@ func savePacketObject(store storetypes.KVStore, scope [32]byte, raw []byte) ([32
 	}
 	return hash, nil
 }
-func loadPacketObject(store storetypes.KVStore, scope, hash [32]byte) ([]byte, error) {
+func loadPacketObject(store snapshotReader, scope, hash [32]byte) ([]byte, error) {
 	raw := store.Get(packetObjectKey(scope, hash))
 	expected := sha256.Sum256(append(append([]byte("cardano-ibc.packet-snapshot/v2\x00"), scope[:]...), raw...))
 	if len(raw) == 0 || len(raw) > SnapshotPageBytes || expected != hash {

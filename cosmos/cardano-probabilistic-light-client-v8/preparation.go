@@ -15,6 +15,11 @@ func BuildBootstrap(store storetypes.KVStore, client *ClientState, consensus *Co
 	return fromCoreClientState(compact), fromCoreConsensusState(initial), mapCoreSlice(steps, fromCoreProbabilisticHeader), err
 }
 
+func PrepareBootstrap(store storetypes.KVStore, client *ClientState, consensus *ConsensusState, aggregator string, gasLimit uint64) (*ClientState, *ConsensusState, []*ProbabilisticHeader, error) {
+	compact, initial, steps, err := state.PrepareBootstrap(store, toCoreClientState(client), toCoreConsensusState(consensus), aggregator, gasLimit)
+	return fromCoreClientState(compact), fromCoreConsensusState(initial), mapCoreSlice(steps, fromCoreProbabilisticHeader), err
+}
+
 // AnchorToMithril sets a trusted client's Mithril anchor from an aggregator
 // and returns the certificate that completes its bootstrap.
 func AnchorToMithril(client *ClientState, aggregator string) ([]byte, error) {

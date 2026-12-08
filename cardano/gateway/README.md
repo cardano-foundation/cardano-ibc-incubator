@@ -5,6 +5,10 @@ building APIs for Cardano. It queries chain data, prepares proofs and unsigned
 transactions with Lucid Evolution, and tracks confirmed IBC state updates. Hermes
 validates and signs relayer transactions before submitting them to Ogmios.
 
+Transfer `signer` values must be a Cardano payment-key address in bech32 or hex
+form or a 28-byte payment key hash. Wallet lookups reject malformed addresses and
+Kupo query patterns before making provider requests.
+
 Packet deployments retain `packet-lanes-v1` and require `receipt_storage: "merkle-history-v1"` in their manifest. Receipts and acknowledgement hashes remain in the lane's Merkle tree while their datum fields stay empty. The Gateway rebuilds proofs from canonical raw transactions retained by Yaci and checks every continuation root. Keep that history available when restarting or moving the Gateway. This requires fresh Cardano scripts and deployment artifacts. Changing a manifest marker does not migrate existing contracts. The Go light-client modules and packet proof format are unchanged. ICS-20 lanes retain receipts and acknowledgements permanently and cannot be pruned. The separate legacy channel format still supports authenticated cleanup for other application ports.
 
 Packet trees adapt the existing incremental SQLite tree to share immutable nodes between lane versions. Clones copy root pointers. A changed leaf updates its 64 ancestors and a separate numeric sequence index. Historical queries preserve the latest checkpoint and concurrent requests for the same version share reconstruction. Packet lists paginate through the sequence index. Snapshot queries read canonical lane metadata without building Merkle trees.
@@ -75,7 +79,13 @@ sequenceDiagram
 Related diagrams:
 
 - [System architecture](../../README.md#architecture)
-- Denom trace lifecycle: `../../docs/denom-trace-mapping.md`
+- [Voucher trace registry and worked example](../../docs/cardano-trace-registry.md#worked-example)
+
+### Packet settlement and escrow consolidation
+
+A return or refund can spend at most five authenticated escrow deposits. If enough backing is available but the five largest deposits fall short, the Gateway combines them. Hermes authorizes the consolidation against the original packet, waits for confirmation and requests settlement again. The Gateway excludes deposits reserved by another transaction. It only consolidates when the available backing covers the packet.
+
+Consolidation keeps the principal and the surviving deposit’s reserve in escrow. Each removed deposit’s reserve goes back to its owner. The relayer pays the fee from its wallet. After eight consolidations Hermes asks the caller to resume the request. Confirmed consolidations carry over, and the packet remains pending until settlement succeeds.
 
 ## Bridge Discovery Manifest
 
@@ -89,15 +99,30 @@ The strict ICS-20 Classic JSON codec also changes the transfer-module and vouche
 
 ## Historical Backend
 
-The Gateway reads historical Cardano data directly through Yaci REST. Historical proof reconstruction uses indexed asset and address transaction history and raw block CBOR on demand. It does not copy chain tables into PostgreSQL or run a history import worker. Gateway's existing database continues to hold application state and derived caches.
+Set `YACI_STORE_ENDPOINT` to the native Yaci Store REST URL. The provider must retain outputs, spends and raw blocks from the manifest checkpoint. Enable `store.assets.enabled=true`, `store.blocks.save-cbor=true` and `store.cardano.return-block-cbor=true`. Disable spent-output pruning with `store.utxo.pruning-enabled=false`. If the asset index was disabled at deployment, replay from before deployment to populate it.
 
-`YACI_STORE_ENDPOINT` selects the native REST base URL. `GATEWAY_DB_*` configures application storage. The provider must retain the manifest checkpoint and subsequent historical outputs, spends and raw blocks. [Provider requirements and query mapping](../../docs/yaci-rest-history.md) describe the API contract.
+The Gateway uses asset history to find outputs and address history to find spends, including burns in the same block. It checks transaction validity in the raw block. These routes were checked on Yaci Store `v2.0.2.1` and `v2.0.3`. For a standalone Gateway using hosted services, set `CARDANO_DOCKER_NETWORK_EXTERNAL=false` and configure the hosted Kupo, Ogmios and epoch providers. `GATEWAY_DB_*` configures the Gateway’s own application database.
+
+| Gateway read | Native Yaci REST endpoint |
+| --- | --- |
+| Latest block and block by height | `/api/v1/blocks/latest` and `/api/v1/blocks/{height}` |
+| Blocks in an epoch | `/api/v1/blocks/epoch/{epoch}` |
+| Transaction location | `/api/v1/txs/{hash}` |
+| Original transaction bodies, witnesses and validity | `/api/v1/blocks/{hash}/cbor` for the transaction's block |
+| Historical NFT outputs | `/api/v1/assets/{unit}/transactions` |
+| Tokens minted under a deployment policy | `/api/v1/assets/policy/{policy}/history` |
+| Historical spends including burns with no replacement NFT | `/api/v1/addresses/{address}/transactions` |
+| Pool registration candidates when no external provider is configured | `/api/v1/pools/registrations` with certificates checked in raw blocks |
+
+### Consensus history cache
 
 Proof-backed consensus history requires Node.js 22.13 or newer and retained Yaci REST history and raw block CBOR. `CONSENSUS_HISTORY_CACHE_DIR` selects the writable, disposable per-client SQLite cache directory (default `.consensus-history`); deleting it triggers authenticated chain replay, not loss of on-chain history. `CONSENSUS_HISTORY_MAX_OPEN_INDEXES` bounds open caches (default `64`), and `CONSENSUS_HISTORY_TIMEOUT_MS` bounds bootstrap discovery and live-provider waits (default `30000`).
 
 The Docker image sets `CONSENSUS_HISTORY_CACHE_DIR` to `/var/lib/cardano-ibc/consensus-history` and creates that directory for the unprivileged `node` user. Docker Compose mounts the `consensus-history` named volume there, so the SQLite indexes survive Gateway container replacement. SQLite runs inside the Gateway; it does not need a separate service.
 
 For deployments outside this Compose file, mount a persistent volume at the same path. A new Docker named volume inherits the directory's ownership from the image. An existing volume or host bind mount must be writable by the image's `node` user (UID/GID `1000:1000`). Removing the volume, including with `docker compose down --volumes`, discards the caches and requires replay from retained Yaci REST history.
+
+### Historical IBC proofs
 
 The public IBC tree has a separate cache: in-memory trees and compressed snapshots in the Gateway PostgreSQL table `ibc_state_tree_cache`. If a proof query requests a past height whose snapshot is missing or invalid, the Gateway reconstructs the tree from retained Yaci outputs and spends at that block. It includes historical client consensus leaves, connections, channels, packet state and port registrations, then verifies the result against the historical HostState root before serving the proof. The verified snapshot is cached by root and HostState output reference; rebuilding it does not replace the live transaction-building tree. This uses the existing databases and needs no additional container or volume.
 
@@ -251,3 +276,8 @@ The Cardano Gateway is part of the Cardano IBC Incubator and is licensed under
 Connection and channel transactions use a two-minute validity window by default. Set `CARDANO_HANDSHAKE_TX_TTL_MS=300000` when sparse public-network blocks need a five-minute window. The setting accepts positive integer milliseconds up to `900000` and remains anchored to node ledger time and capped by its forecast safe zone. Choose a window supported by the deployed validators and relayer signing policy. Heartbeat, client-update and packet validity windows are unchanged.
 
 Authoritative Ogmios UTxO queries can take longer on public networks. `OGMIOS_REQUEST_TIMEOUT_MS` controls their request deadline and defaults to `20000`. For a deployment where those queries take about a minute, `OGMIOS_REQUEST_TIMEOUT_MS=180000` provides a bounded three-minute deadline. Keep it below the calling relayer RPC deadline with enough time left for transaction construction. This changes query waiting time, not transaction validity.
+
+The transfer planning API requires `COUNTERPARTY_CHAIN_ID` and
+`COUNTERPARTY_REST_ENDPOINT` in the Gateway environment for the selected Cosmos
+or Injective chain. These settings identify the destination chain and its Cosmos
+REST API.

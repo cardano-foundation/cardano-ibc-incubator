@@ -54,8 +54,8 @@ func compactTrustedFixture(t *testing.T, count int) (*ClientState, *ConsensusSta
 	return cs, fixture.Consensus
 }
 
-func TestSnapshotPublicStateAndFreezeWith4000Pools(t *testing.T) {
-	client, consensus := compactTrustedFixture(t, 4000)
+func TestSnapshotPublicStateAndFreezeWith5376Pools(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5376)
 	meter := storetypes.NewInfiniteGasMeter()
 	shared := gaskv.NewStore(dbadapter.Store{DB: dbm.NewMemDB()}, meter, storetypes.KVGasConfig())
 	private := gaskv.NewStore(dbadapter.Store{DB: dbm.NewMemDB()}, meter, storetypes.KVGasConfig())
@@ -135,8 +135,8 @@ func TestLazyProductionProjectionMatchesLegacyRules(t *testing.T) {
 	}
 }
 
-func TestBoundedTrustedBootstrapImport4000Pools(t *testing.T) {
-	client, consensus := compactTrustedFixture(t, 4000)
+func TestBoundedTrustedBootstrapImport5376Pools(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5376)
 	temporary := dbadapter.Store{DB: dbm.NewMemDB()}
 	compact, initial, steps, err := buildTrustedBootstrap(t, temporary, client, consensus)
 	require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestBoundedTrustedBootstrapImport4000Pools(t *testing.T) {
 	require.False(t, fresh.BootstrapPending)
 	cp, _, err := currentVerificationCheckpoint(ctx, fresh)
 	require.NoError(t, err)
-	require.Equal(t, uint64(4000), cp.Stake.Root.Rows)
+	require.Equal(t, uint64(5376), cp.Stake.Root.Rows)
 	require.Equal(t, compact.CheckpointReference, fresh.CheckpointReference)
 }
 
@@ -217,4 +217,65 @@ func TestBootstrapImportsSharedChildrenAfterAllParents(t *testing.T) {
 	checkpoint, _, err := currentVerificationCheckpoint(ctx, fresh)
 	require.NoError(t, err)
 	require.Equal(t, manifest.Checkpoint.Registry, checkpoint.Registry)
+}
+
+func TestCleanupRetiresOnlyExpiredPendingBootstraps(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 256)
+	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
+	require.NoError(t, err)
+	require.Greater(t, len(steps), 3)
+
+	for _, sharedPages := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shared=%t", sharedPages), func(t *testing.T) {
+			shared := dbadapter.Store{DB: dbm.NewMemDB()}
+			ctx := bootstrapContext(consensus, shared)
+			cdc := jsonTestCodec{}
+			start := func(period time.Duration) (*ClientState, storetypes.KVStore) {
+				candidate := *compact
+				candidate.TrustingPeriod = period
+				private := dbadapter.Store{DB: dbm.NewMemDB()}
+				require.NoError(t, candidate.Initialize(ctx, cdc, private, initial))
+				pending, found := GetClientState(private, cdc)
+				require.True(t, found)
+				runObservationStep(t, ctx, cdc, private, pending, steps[0])
+				return pending, private
+			}
+			subject, private := start(time.Hour)
+			var other *ClientState
+			var otherPrivate storetypes.KVStore
+			if sharedPages {
+				other, otherPrivate = start(2 * time.Hour)
+			}
+			key := bootstrapProgressKey(subject)
+			before := bytes.Clone(shared.Get(key))
+			ctx.Time = ctx.Time.Add(time.Hour - time.Nanosecond)
+			require.NoError(t, subject.ContinueMaintenance(ctx, cdc, private, ObservationCleanup))
+			require.Equal(t, before, shared.Get(key))
+			runObservationStep(t, ctx, cdc, private, subject, steps[1])
+
+			ctx.Time = ctx.Time.Add(time.Nanosecond)
+			require.Equal(t, Expired, subject.Status(ctx, private, cdc))
+			require.NoError(t, subject.ContinueMaintenance(ctx, cdc, private, ObservationCleanup))
+			require.False(t, shared.Has(key))
+			require.ErrorContains(t, subject.VerifyClientMessage(ctx, cdc, private, steps[2]), "bootstrap progress is missing")
+
+			for range 32 {
+				require.NoError(t, subject.ContinueMaintenance(ctx, cdc, private, ObservationCleanup))
+			}
+			if sharedPages {
+				require.Equal(t, Active, other.Status(ctx, otherPrivate, cdc))
+				for _, step := range steps[1:] {
+					runObservationStep(t, ctx, cdc, otherPrivate, other, step)
+				}
+				require.False(t, other.BootstrapPending)
+			} else {
+				for _, prefix := range []string{"pages/", "pins/", "garbage/", "references/"} {
+					it := storetypes.KVStorePrefixIterator(shared, []byte("snapshots/v2/"+prefix))
+					remaining := it.Valid()
+					require.NoError(t, it.Close())
+					require.False(t, remaining, "retired bootstrap retained %s", prefix)
+				}
+			}
+		})
+	}
 }

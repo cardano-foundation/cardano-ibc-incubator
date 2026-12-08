@@ -31,7 +31,7 @@ To migrate or reset, run `caribic stop` followed by `caribic start --clean`. Rec
 Use `caribic devkit status` to inspect the network and `caribic devkit test` to check payments and block proofs. The diagnostic requires Node 22+.
 Set port overrides in `chains/cardano/devkit/.env` using [`.env.example`](../chains/cardano/devkit/.env.example). Exported endpoints and reports live in `.caribic/devkit/`.
 
-Local pairing currently supports Cosmos `v8-classic`. Other profiles need clock integration and the Osmosis UI is skipped. Full IBC round-trip validation is still pending.
+Local pairing currently supports Cosmos `v8-classic`. Other profiles need clock integration. Full IBC round-trip validation is still pending.
 
 ### `caribic check`
 
@@ -62,7 +62,6 @@ caribic start
 caribic start --clean
 caribic start bridge
 caribic start dapp
-caribic chain start --chain osmosis
 caribic chain start --chain injective --network local
 caribic chain start --chain injective --network testnet
 caribic chain start --chain cosmos --network v8-classic
@@ -99,7 +98,6 @@ Cosmos compatibility-profile note:
 Hermes config note:
 - Hermes reads `~/.hermes/config.toml` when the process starts. Editing that file while Hermes is already running does not apply live.
 - If you change Hermes config manually, restart Hermes (`caribic stop relayer` then `caribic start relayer`).
-- `caribic` writes Hermes config during setup and, for `caribic demo token-swap`, augments it with the `localosmosis` chain block before Hermes is used for channel creation.
 - Starting the relayer for either Cardano preprod or preview adds `injective-888`; Hermes refuses to start a public Cardano route if that counterparty block is missing.
 
 ### `caribic stop [target]`
@@ -114,7 +112,6 @@ Examples:
 caribic stop
 caribic stop bridge
 caribic stop dapp
-caribic chain stop --chain osmosis
 caribic chain stop --chain injective --network local
 caribic chain stop --chain injective --network testnet
 caribic chain stop --chain cosmos --network v8-classic
@@ -122,10 +119,9 @@ caribic chain stop --chain cosmos --network v8-classic
 
 ### `caribic chain <start|stop|health> --chain <id>`
 
-Manages optional chains through the adapter registry. This is the canonical interface for non-core chains such as the pinned Cosmos compatibility profiles, Osmosis, cheqd, and Injective.
+Manages optional chains through the adapter registry. This is the canonical interface for non-core chains such as the pinned Cosmos compatibility profiles, cheqd, and Injective.
 
 ```bash
-caribic chain start --chain osmosis
 caribic chain start --chain injective --network testnet --chain-flag stateful=false
 caribic chain start --chain cosmos --network v10-classic
 caribic chain health --chain cosmos --network v10-v2
@@ -135,7 +131,7 @@ caribic chain stop --chain injective --network local
 
 ### `caribic health-check [--service <name>]`
 
-Checks whether key services appear to be up (gateway, cardano, postgres, Yaci, Kupo, Ogmios, Hermes, Osmosis, Redis, cheqd, and Injective). `caribic devkit test` checks the local Mithril aggregator and signers. Use this before running tests if you are unsure about your current state.
+Checks whether key services appear to be up (gateway, cardano, postgres, Yaci, Kupo, Ogmios, Hermes, cheqd, and Injective). `caribic devkit test` checks the local Mithril aggregator and signers. Use this before running tests if you are unsure about your current state.
 
 ```bash
 caribic health-check
@@ -155,9 +151,9 @@ Convenience wrapper around Hermes keyring operations.
 
 ```bash
 caribic keys list
-caribic keys add --chain localosmosis --mnemonic-file ./my-mnemonic.txt --overwrite
+caribic keys add --chain v8-classic-1 --mnemonic-file ./my-mnemonic.txt --overwrite
 caribic keys add --chain injective-888 --mnemonic-file ./injective.txt --key-name injective-888-relayer --hd-path "m/44'/60'/0'/0/0" --overwrite
-caribic keys delete --chain localosmosis --key-name relayer
+caribic keys delete --chain v8-classic-1 --key-name relayer
 ```
 
 ### `caribic create-client`, `caribic create-connection`, `caribic create-channel`
@@ -165,9 +161,9 @@ caribic keys delete --chain localosmosis --key-name relayer
 Thin wrappers that run the corresponding Hermes IBC actions using the local Hermes binary/config.
 
 ```bash
-caribic create-client --host-chain cardano-devnet --reference-chain localosmosis
-caribic create-connection --a-chain cardano-devnet --b-chain localosmosis
-caribic create-channel --a-chain cardano-devnet --b-chain localosmosis --a-port transfer --b-port transfer
+caribic create-client --host-chain cardano-devnet --reference-chain v8-classic-1
+caribic create-connection --a-chain cardano-devnet --b-chain v8-classic-1
+caribic create-channel --a-chain cardano-devnet --b-chain v8-classic-1 --a-port transfer --b-port transfer
 ```
 
 ### `caribic demo token-transfer`
@@ -189,10 +185,6 @@ error until the Cardano/Hermes IBC v2 workflow is implemented and ready to
 exercise.
 
 `CARIBIC_TOKEN_TRANSFER_AMOUNT` sets the outgoing Cardano token amount in base units. It defaults to `12345`.
-
-### `caribic demo token-swap`
-
-`caribic demo token-swap --chain osmosis --network local` creates an Osmosis pool and swap contracts, exchanges the bridged Cardano token for OSMO and transfers the result to Cardano. It requires a compatible Cardano runtime. The current local DevKit fixture supports only the Cosmos `v8-classic` transfer demo.
 
 If your machine is slower, tune retry windows in `caribic/config/default-config.json` (or whichever file you pass via `--config`).
 
@@ -223,7 +215,7 @@ cd ..
 caribic check
 caribic install
 caribic start --clean
-caribic chain start --chain osmosis --network local
+caribic chain start --chain cosmos --network v8-classic
 ```
 
 then wait for services to boot up, then 
@@ -287,7 +279,7 @@ and run `caribic start relayer --network local` before continuing.
 
 ### Local v8 staged verification checks
 
-Run `caribic test --light-client challenge-recovery --chain cosmos --network v8-classic` for signed receipt-backed challenges, two-account upload interference and authorized recovery. Run `caribic test --light-client deadline-ordering --chain cosmos --network v8-classic` for committed activation/challenge ordering and host interruption.
+Run `caribic test --light-client challenge-recovery --chain cosmos --network v8-classic` for signed receipt-backed challenges, two-account upload interference and authorized recovery.
 
 These tests use isolated SDK applications with a controlled host clock. They exercise the only supported snapshot format. The former inline-format process and software-upgrade fixtures have been removed. These checks do not certify host software upgrades or public-chain inclusion timing.
 
@@ -439,7 +431,7 @@ This creates the `08-cardano-probabilistic` client on Injective testnet and the 
 caribic demo token-transfer --chain injective --network testnet
 ```
 
-This sends a Cardano mock token to Injective and independently sends funded INJ to Cardano. Use `token-swap` only for the Osmosis workflow that executes an exchange.
+This sends a Cardano mock token to Injective and independently sends funded INJ to Cardano.
 
 ### 8. Run the swap dapp against preprod + Injective testnet
 
@@ -497,9 +489,11 @@ Channels and denom traces are discovered at runtime through the planner and the 
 
 ### Keeping the route alive
 
-This guidance applies to the October 16, 2026 release: [cardano-probabilistic-light-client-v8 `v0.1.8`](../cosmos/cardano-probabilistic-light-client-v8/README.md) or [cardano-probabilistic-light-client-v10 `v0.1.5`](../cosmos/cardano-probabilistic-light-client-v10/README.md), both using [cardano-probabilistic-light-client-core `v0.1.6`](../cosmos/cardano-probabilistic-light-client-core/README.md). The destination chain's application must include the matching adapter and core. Build Caribic, Gateway and Hermes from the same release checkout, including its pinned `relayer` submodule. Updating a Gateway or Hermes image does not update the destination application or migrate existing client state. See the adapter's [v8 porting notes](../cosmos/cardano-probabilistic-light-client-v8/PORTING.md) or [v10 porting notes](../cosmos/cardano-probabilistic-light-client-v10/PORTING.md) before upgrading an existing deployment.
+This guidance applies to the planned `v1.0.0` releases of the Cardano light client core and both ibc-go adapters. To test it before tags are published, build the destination application with the adapter and core from the same reviewed revision. Follow the [ibc-go v8 installation instructions](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) or the [ibc-go v10 installation instructions](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100).
 
-For this release, the Hermes daemon automatically advances verified Cardano checkpoints before the client expires. Keep `mode.clients.enabled = true` and `mode.clients.refresh = true` in the Hermes configuration. The [tracked configuration](config/hermes-config.example.toml) already enables both. The old twenty-minute `hermes update client` shell loop is no longer required. Older application and relayer versions do not gain this behavior from a configuration change alone.
+Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. Existing deployments also need a coordinated destination-chain binary upgrade. See the [v8 porting notes](../cosmos/cardano-probabilistic-light-client-v8/PORTING.md) or the [v10 porting notes](../cosmos/cardano-probabilistic-light-client-v10/PORTING.md).
+
+The Hermes daemon automatically advances verified Cardano checkpoints before the client expires. Keep `mode.clients.enabled = true` and `mode.clients.refresh = true` in the Hermes configuration. The [tracked configuration](config/hermes-config.example.toml) already enables both. The old twenty-minute `hermes update client` shell loop is no longer required. Older application and relayer versions do not gain this behavior from a configuration change alone.
 
 Client expiry uses `latest_checkpoint_timestamp`, the authenticated Cardano block time of the latest committed checkpoint. A rootless checkpoint advances verified history without requiring a HostState transaction or creating a new IBC proof root. An old HostState transaction therefore does not by itself expire the client. Checkpoint maintenance uses bounded observation transactions rather than one transaction containing the entire update gap. See the [checkpoint rules](../docs/probabilistic-light-client.md#header).
 
@@ -520,4 +514,4 @@ After downtime, run `caribic start --network preprod` and wait until `/health/re
 - Hermes errors like `unknown header type: /ibc.lightclients.probabilistic.v1.ProbabilisticHeader` mean the compiled relayer binary is older than the `relayer/` submodule checkout — rebuild it with `cd relayer && cargo build --release --bin hermes`. (Hermes reports errors on stdout, so caribic may show such failures with an empty message.)
 - If client creation on Injective fails with an unsupported client type, re-check the `allowed_clients` query at the top of this section.
 
-`caribic test --light-client deadline-ordering --chain cosmos --network v8-classic` checks activation and challenge ordering against committed blocks in isolated SDK applications. The host clock is controlled so the full six-hour window and interruption rules are exercised without a six-hour wall-clock run. The old inline-format process fixture has been removed.
+If a rollover stays pending, check whether the relayer submitted the Mithril certificate for the incoming epoch. Waiting longer cannot certify its stake table. [Epoch certification](../docs/probabilistic-light-client.md#epoch-certification)

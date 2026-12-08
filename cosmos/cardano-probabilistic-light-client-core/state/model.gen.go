@@ -160,10 +160,6 @@ type Misbehaviour struct {
 	VerifiedObservation_2 []byte               `protobuf:"bytes,5,opt,name=verified_observation_2,json=verifiedObservation2,proto3" json:"verified_observation_2,omitempty"`
 }
 
-type MithrilStakeCertificates struct {
-	Certificates []string `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
-}
-
 type ProbabilisticBlock struct {
 	Height     *Height `protobuf:"bytes,1,opt,name=height,proto3" json:"height,omitempty"`
 	Slot       uint64  `protobuf:"varint,2,opt,name=slot,proto3" json:"slot,omitempty"`
@@ -232,4 +228,8 @@ type MsgContinueClient struct {
 }
 
 type MsgContinueClientResponse struct {
+}
+
+type MithrilStakeCertificates struct {
+	Certificates []string `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
 }

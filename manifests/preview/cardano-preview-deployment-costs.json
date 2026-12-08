@@ -1,134 +1,134 @@
 {
-  "generatedAt": "2026-11-20T20:28:07.190Z",
-  "updatedAt": "2026-11-20T20:45:35.298Z",
+  "generatedAt": "2026-12-01T12:46:08.326Z",
+  "updatedAt": "2026-12-01T13:04:50.381Z",
   "mode": "kupmios",
   "networkMagic": "2",
   "deployerAddress": "addr_test1vq2570zgrghfxrk3lasnxeeqxt62k6mvsrqg3mc0ck7wwygj6ve9r",
   "txCount": 77,
-  "totalFeesLovelace": "51280914",
-  "totalOutputLovelace": "97116960337",
-  "totalNonWalletOutputLovelace": "2540788100",
-  "totalReferenceScriptOutputLovelace": "2499028510",
+  "totalFeesLovelace": "51314907",
+  "totalOutputLovelace": "61110126518",
+  "totalNonWalletOutputLovelace": "2543399960",
+  "totalReferenceScriptOutputLovelace": "2501640370",
   "transactions": [
     {
       "txName": "SplitNonceUtxos",
-      "txHash": "f45a0f31eea8bea1bce602bdf6f13b78f5771832f98f95f569296ed4349b7a12",
-      "feeLovelace": "315365",
-      "unsignedSizeBytes": 3530,
-      "signedSizeBytes": 3636,
+      "txHash": "847fe2fc1f27e6b0d806d26ec085e0043586d4dc598caba2074befc78e7ce735",
+      "feeLovelace": "347661",
+      "unsignedSizeBytes": 4264,
+      "signedSizeBytes": 4370,
       "outputCount": 39,
-      "totalOutputLovelace": "16791158766",
+      "totalOutputLovelace": "10790020079",
       "nonWalletOutputLovelace": "0",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:29:07.944Z"
+      "observedAt": "2026-12-01T12:46:40.599Z"
     },
     {
       "txName": "RegisterClientVerifiers",
-      "txHash": "a67944d323ed8a0074c100e2a6e5f215d48cf8d0de73529dbc1704bc03a0060c",
+      "txHash": "ec7a91e415958b0d2c9a3c238403bf5a232e32e5d1f76e5652f63fb090509cca",
       "feeLovelace": "174037",
       "unsignedSizeBytes": 318,
       "signedSizeBytes": 424,
       "outputCount": 1,
-      "totalOutputLovelace": "16020984729",
+      "totalOutputLovelace": "10019846042",
       "nonWalletOutputLovelace": "0",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:30:37.687Z"
+      "observedAt": "2026-12-01T12:48:38.590Z"
     },
     {
       "txName": "RegisterGovernanceAuthority",
-      "txHash": "3060599e6b560cb6f4f0bc207e10ab3d0e437a856729cca2722c81672be4107a",
+      "txHash": "87684fbda2cd1f13b45c35b335747d0b54d76aa0b8c3dc7caa6b1dd08abcf395",
       "feeLovelace": "168009",
       "unsignedSizeBytes": 181,
       "signedSizeBytes": 287,
       "outputCount": 1,
-      "totalOutputLovelace": "16018816720",
+      "totalOutputLovelace": "10017678033",
       "nonWalletOutputLovelace": "0",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:30:45.037Z"
+      "observedAt": "2026-12-01T12:49:36.526Z"
     },
     {
       "txName": "MintHostStateNFT",
-      "txHash": "e8921358c0cea696d5603991300144d4f45d30514ebd36f86fb710c503161239",
-      "feeLovelace": "825802",
+      "txHash": "558b5ba744cf2db312c12e670a20fc88071bc8c32b1b5590c0a8d63b09b46670",
+      "feeLovelace": "826429",
       "unsignedSizeBytes": 14588,
       "signedSizeBytes": 14694,
       "outputCount": 4,
-      "totalOutputLovelace": "19174198",
+      "totalOutputLovelace": "19173571",
       "nonWalletOutputLovelace": "4555670",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:31:07.675Z"
+      "observedAt": "2026-12-01T12:49:54.058Z"
     },
     {
       "txName": "Prepare reference funding 1-4",
-      "txHash": "69f178f2346c3345a6a19ff3b1b4d1095b69ba285c3d08b03044eb10b47f0a63",
+      "txHash": "9eaa59e15266cc2091c74ad567f27c20729feccddf368ddaf8a58566ed12225b",
       "feeLovelace": "172805",
       "unsignedSizeBytes": 290,
       "signedSizeBytes": 396,
       "outputCount": 5,
-      "totalOutputLovelace": "16018643915",
+      "totalOutputLovelace": "10017505228",
       "nonWalletOutputLovelace": "0",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:31:31.393Z"
+      "observedAt": "2026-12-01T12:50:15.795Z"
     },
     {
       "txName": "Reference validators 1-1",
-      "txHash": "b5da81413a4e301f4a6980bfd7ce4f16593250371ce18dd770b710fe6a9708a9",
+      "txHash": "c8ab92bcfa72bc75cb15a6d50742728614308d961894fa1bc504117b6a9ea2be",
       "feeLovelace": "405521",
       "signedSizeBytes": 5681,
       "outputCount": 2,
       "totalOutputLovelace": "26920119",
       "nonWalletOutputLovelace": "24325640",
       "referenceScriptOutputLovelace": "24325640",
-      "observedAt": "2026-11-20T20:31:32.266Z"
+      "observedAt": "2026-12-01T12:50:16.830Z"
     },
     {
       "txName": "Reference validators 2-2",
-      "txHash": "064192a05504a6958a56aab3f5bc982956ca265c070789f2425b186d73e57c53",
+      "txHash": "d43785813482806f400ae444e4bfb6a706af1b6c3cbbee24ea02175ba0077f72",
       "feeLovelace": "572061",
       "signedSizeBytes": 9466,
       "outputCount": 2,
       "totalOutputLovelace": "43066929",
       "nonWalletOutputLovelace": "40638990",
       "referenceScriptOutputLovelace": "40638990",
-      "observedAt": "2026-11-20T20:31:33.110Z"
+      "observedAt": "2026-12-01T12:50:17.768Z"
     },
     {
       "txName": "Reference validators 3-3",
-      "txHash": "651c7c1f52daf73c0340bab7a0fd4a2c0c0e5eaaed73f6f334e9f364445a9675",
+      "txHash": "966e3fabe7020245ea804a856e2f4ef6aca6c784af9f486619d9bd300fc7ad3c",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15771,
       "outputCount": 1,
       "totalOutputLovelace": "67973010",
       "nonWalletOutputLovelace": "67973010",
       "referenceScriptOutputLovelace": "67973010",
-      "observedAt": "2026-11-20T20:31:33.950Z"
+      "observedAt": "2026-12-01T12:50:18.668Z"
     },
     {
       "txName": "Reference validators 4-4",
-      "txHash": "7830006ea62c1b70fafa3c394e70247eb41e1748d547448adf0414d5b83fd1c8",
+      "txHash": "714afb833f6d3fc6d64cb960d7ab0d52ab4e009f2dbf3b5074ef73fd4fbfc774",
       "feeLovelace": "187633",
       "signedSizeBytes": 729,
       "outputCount": 2,
       "totalOutputLovelace": "5794887",
       "nonWalletOutputLovelace": "2982520",
       "referenceScriptOutputLovelace": "2982520",
-      "observedAt": "2026-11-20T20:31:34.811Z"
+      "observedAt": "2026-12-01T12:50:19.730Z"
     },
     {
       "txName": "Mint Transfer Module",
-      "txHash": "4d664eb3cb041fcf1ff7fd63e07fda80455707fabc51c0bf278c1e516b415fca",
-      "feeLovelace": "1022993",
+      "txHash": "d25c8570eb3660f13f6ed6eb8878618f0c8ebadec1d5796893a31bcd032bbe48",
+      "feeLovelace": "1022915",
       "unsignedSizeBytes": 3802,
       "signedSizeBytes": 3908,
       "outputCount": 3,
-      "totalOutputLovelace": "20614807",
+      "totalOutputLovelace": "20614885",
       "nonWalletOutputLovelace": "4029850",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:31:59.269Z"
+      "observedAt": "2026-12-01T12:50:51.670Z"
     },
     {
       "txName": "Mint Trace Registry Shard 0",
-      "txHash": "33ecd760e4f49f760bfae13585e9c1999f0c9b153e753010ee04388eff8abc0b",
+      "txHash": "34c29a7f974755d259ed4fda52956884c6d162617d879335cca14af7dff98c5e",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -136,11 +136,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:50.550Z"
+      "observedAt": "2026-12-01T12:52:46.560Z"
     },
     {
       "txName": "Mint Trace Registry Shard 1",
-      "txHash": "a82b6d68b43cf3b6609dd292a09c8dde497d3a74e1a302f366381e01cb1dbebb",
+      "txHash": "7b0be77f4190b8bcacec5d73b86b92efd67c8d19e9a5bfc891125ad1e55fc2bc",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -148,11 +148,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:51.391Z"
+      "observedAt": "2026-12-01T12:52:47.583Z"
     },
     {
       "txName": "Mint Trace Registry Shard 2",
-      "txHash": "6a8b8b25963ff360e89fc36d915e7a6686bd9c94b6461163534b9f6e8696146b",
+      "txHash": "48ba57279cde8de6df150934c660f5dc8d7c03f6de0d55fcceb89a1141ff6208",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -160,11 +160,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:52.215Z"
+      "observedAt": "2026-12-01T12:52:48.575Z"
     },
     {
       "txName": "Mint Trace Registry Shard 3",
-      "txHash": "327fb894ce2d64865b94bcf2303d3af5fe7cfd69dc71fbb6bcad40525a782f3e",
+      "txHash": "58b089fe8c54fc5bee26353d4360270ae9c31c3b5eb7d7aba34ec47d201a9bc5",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -172,11 +172,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:53.033Z"
+      "observedAt": "2026-12-01T12:52:49.443Z"
     },
     {
       "txName": "Mint Trace Registry Shard 4",
-      "txHash": "60b9e5e2857776735ae15f11303f8cafe51d5c763b9e7b8855650b4965b374fa",
+      "txHash": "c7157f30330514a4980e620d3294dd1e5478ff9d3b744b2670291ba70e2c032d",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -184,11 +184,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:53.863Z"
+      "observedAt": "2026-12-01T12:52:50.490Z"
     },
     {
       "txName": "Mint Trace Registry Shard 5",
-      "txHash": "c4e1be358b666ec98d4c4efcd5b42059242d5cd348919e0feb4a15eaeec4f416",
+      "txHash": "bd4b83e44276c1b0624edbebbdd73f73cfae24a2ff08564a2009d2045295ca04",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -196,11 +196,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:54.719Z"
+      "observedAt": "2026-12-01T12:52:51.489Z"
     },
     {
       "txName": "Mint Trace Registry Shard 6",
-      "txHash": "016178a35fffd0895c57e08d5487af6360649284862003ca6a3532b34d202ef0",
+      "txHash": "40da71e263b9ff6ce3d152a28e0533829cc577fb7c59143827038219c79d87c9",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -208,11 +208,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:55.576Z"
+      "observedAt": "2026-12-01T12:52:52.464Z"
     },
     {
       "txName": "Mint Trace Registry Shard 7",
-      "txHash": "f6caf8717783d1c673439c8220cba362a5919486c2e8d0280797540ef0e65c57",
+      "txHash": "2bfeae69887cb707e75c2b46c5ca27c05c812cad25b3b031d4262e73bd135d8e",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -220,11 +220,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:56.478Z"
+      "observedAt": "2026-12-01T12:52:53.399Z"
     },
     {
       "txName": "Mint Trace Registry Shard 8",
-      "txHash": "453e20e1d336c097ea4af39f7a915302fe9f377f9b7e1e01ac6dabdc089cc379",
+      "txHash": "8258870a929a2484e1a7a4362fe82e0bb11df2393c10bc53451632f3b55789b2",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -232,11 +232,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:57.305Z"
+      "observedAt": "2026-12-01T12:52:54.394Z"
     },
     {
       "txName": "Mint Trace Registry Shard 9",
-      "txHash": "57c965caa30c154f3729fe515bd513a9b3fd14fa5ff36f80a11e3ca7f257cf6c",
+      "txHash": "e5748400567a6c46f5913e27e034726045bd4c0684e62ee0e7859f539850dd5c",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -244,11 +244,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:58.155Z"
+      "observedAt": "2026-12-01T12:52:55.389Z"
     },
     {
       "txName": "Mint Trace Registry Shard 10",
-      "txHash": "d494726e53de155c9bf3eee9caa7ade6c2daa311ebbfa8a208eb2ebc81c32d34",
+      "txHash": "b513d6cd5349366be01683edf416e5e980bab3ed4222be9feabeb56f40868c64",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -256,11 +256,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:59.012Z"
+      "observedAt": "2026-12-01T12:52:56.265Z"
     },
     {
       "txName": "Mint Trace Registry Shard 11",
-      "txHash": "805147cc51ccfe842c28b7dc13715a916f950ffcb23b7e6c6c57501436913f98",
+      "txHash": "310bd84a040d8707b611ed9983ba0795c0cd5b1632d335381f52b56fa757c994",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -268,11 +268,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:33:59.894Z"
+      "observedAt": "2026-12-01T12:52:57.246Z"
     },
     {
       "txName": "Mint Trace Registry Shard 12",
-      "txHash": "d54473aab02c26d641a12c440278e7ae15f50a46d49bbbae91c0b2202a16b33f",
+      "txHash": "f08b38658503b590ed363c6aa25f869b374e7695fa0ff9c76635234e2b167107",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -280,11 +280,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:34:00.747Z"
+      "observedAt": "2026-12-01T12:52:58.210Z"
     },
     {
       "txName": "Mint Trace Registry Shard 13",
-      "txHash": "9cd9cb5cc22ab15a0af7edf86cb15f442e510897e9a70e13dddf8ddcb1cf4e71",
+      "txHash": "d6aaa1dfad512fb8a671db8d0ea222798dadd02504c59ffea22b39851f58e927",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -292,11 +292,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:35:43.086Z"
+      "observedAt": "2026-12-01T12:52:59.110Z"
     },
     {
       "txName": "Mint Trace Registry Shard 14",
-      "txHash": "7317bc93d2e089302cfd18802995128fcd7cfa97ca01cb4641435a7e94ff7d8c",
+      "txHash": "5c0dfc6e800444e2653fb2023ac9262676d134de2bd340854e4c0df88779ce3b",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -304,11 +304,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:35:43.936Z"
+      "observedAt": "2026-12-01T12:53:00.166Z"
     },
     {
       "txName": "Mint Trace Registry Shard 15",
-      "txHash": "ef30f9b6ec6f54cb0e10815e490f10fb6047630acf0b9374b9c1037c07acca48",
+      "txHash": "c7853469e5e321c08696c49cff1dd52bd6378cc88f40a548d24a40a9e03e3c47",
       "feeLovelace": "208875",
       "unsignedSizeBytes": 994,
       "signedSizeBytes": 1100,
@@ -316,11 +316,11 @@
       "totalOutputLovelace": "19791125",
       "nonWalletOutputLovelace": "1211110",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:35:44.771Z"
+      "observedAt": "2026-12-01T12:53:01.163Z"
     },
     {
       "txName": "Mint Trace Registry Directory",
-      "txHash": "346f755cbad1b96d1617a7dfe22308393e258381319d717cda2b53dee4e00290",
+      "txHash": "92cfc97be91e850d84cd5bc684a8a452a1583282f266dd4433d0b23d4d5bc9ce",
       "feeLovelace": "236375",
       "unsignedSizeBytes": 1619,
       "signedSizeBytes": 1725,
@@ -328,561 +328,561 @@
       "totalOutputLovelace": "19763625",
       "nonWalletOutputLovelace": "3904860",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:35:45.630Z"
+      "observedAt": "2026-12-01T12:53:02.235Z"
     },
     {
       "txName": "Mint mock Module",
-      "txHash": "cbf640d9779a274d655f39eda622557058388a3ef84026a314aa068a5a32b120",
-      "feeLovelace": "1027057",
+      "txHash": "8100e49c6dd15cf8ec7d6e686cce3625fa2ea6637427853aa6a2702021736eeb",
+      "feeLovelace": "1028283",
       "unsignedSizeBytes": 3919,
       "signedSizeBytes": 4025,
       "outputCount": 3,
-      "totalOutputLovelace": "21373613",
+      "totalOutputLovelace": "21372387",
       "nonWalletOutputLovelace": "4568600",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:36:13.054Z"
+      "observedAt": "2026-12-01T12:53:17.946Z"
     },
     {
       "txName": "Mint icqhost Module",
-      "txHash": "8e4f395a30f8c7dac3924832fb8d9c8a5010f78808fa521388415862fab72dfd",
-      "feeLovelace": "1042205",
+      "txHash": "c2433dd0bf540b491aecbc09d9b69f7e77527e3a7b2f2de7a65d8d09e5833aaa",
+      "feeLovelace": "1042127",
       "unsignedSizeBytes": 4100,
       "signedSizeBytes": 4206,
       "outputCount": 3,
-      "totalOutputLovelace": "22099785",
+      "totalOutputLovelace": "22099863",
       "nonWalletOutputLovelace": "5322850",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:37:36.521Z"
+      "observedAt": "2026-12-01T12:53:39.482Z"
     },
     {
       "txName": "Prepare reference funding 1-48",
-      "txHash": "31a4c6a53b4240deade1096a5203ad3896e997dc80b5ccd6b8563a10eae39223",
+      "txHash": "bfd492a5b9da60a5af6eb4ab769a72b9127a3b09332cd4b8031b2ab40c126a9d",
       "feeLovelace": "241225",
       "unsignedSizeBytes": 1845,
       "signedSizeBytes": 1951,
       "outputCount": 47,
-      "totalOutputLovelace": "15871982530",
+      "totalOutputLovelace": "9870843843",
       "nonWalletOutputLovelace": "0",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:38:04.409Z"
+      "observedAt": "2026-12-01T12:54:49.139Z"
     },
     {
       "txName": "Reference validators 1-1",
-      "txHash": "cf71b93f679068b38a90cfe0cd29ec05792bf342bea1ae4e4e3a4d69b8977609",
+      "txHash": "9fbd12a681c224084f2d6881b3ca62cb84a07c04462b79e900294afd2c760601",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15489,
       "outputCount": 1,
       "totalOutputLovelace": "66757590",
       "nonWalletOutputLovelace": "66757590",
       "referenceScriptOutputLovelace": "66757590",
-      "observedAt": "2026-11-20T20:38:05.399Z"
+      "observedAt": "2026-12-01T12:54:50.273Z"
     },
     {
       "txName": "Reference validators 2-2",
-      "txHash": "37c6db965942958ef45c52c1aca8132f1caacb64126eb3834dbee4ae3f1e675b",
+      "txHash": "29f22ef400ab0314502c3f229b1683d598d6dc0982161fe1217efdc2ad90db73",
       "feeLovelace": "463733",
       "signedSizeBytes": 7004,
       "outputCount": 2,
       "totalOutputLovelace": "32564037",
       "nonWalletOutputLovelace": "30027770",
       "referenceScriptOutputLovelace": "30027770",
-      "observedAt": "2026-11-20T20:38:06.320Z"
+      "observedAt": "2026-12-01T12:54:51.320Z"
     },
     {
       "txName": "Reference validators 3-3",
-      "txHash": "333fff02dd3de574158f350c8482590f0483605f66f5c815f72165f8ec918e86",
+      "txHash": "bc96fc69869abbb3bdb5b6b601747cb3cbb0f7f14ff93aebf8da246a417fb7d0",
       "feeLovelace": "1500000",
-      "signedSizeBytes": 15052,
+      "signedSizeBytes": 15658,
       "outputCount": 1,
-      "totalOutputLovelace": "64874120",
-      "nonWalletOutputLovelace": "64874120",
-      "referenceScriptOutputLovelace": "64874120",
-      "observedAt": "2026-11-20T20:38:07.220Z"
+      "totalOutputLovelace": "67485980",
+      "nonWalletOutputLovelace": "67485980",
+      "referenceScriptOutputLovelace": "67485980",
+      "observedAt": "2026-12-01T12:54:52.350Z"
     },
     {
       "txName": "Reference validators 4-4",
-      "txHash": "f3cc7ba34cef770ab9d6815f5b1011404919b2ef33d710937babc71fac7b88d7",
+      "txHash": "84eaf99136b46f32caae407747c494d9166c82b73a6c7306147b7a9d517398c2",
       "feeLovelace": "691433",
       "signedSizeBytes": 12179,
       "outputCount": 2,
       "totalOutputLovelace": "54640587",
       "nonWalletOutputLovelace": "52332020",
       "referenceScriptOutputLovelace": "52332020",
-      "observedAt": "2026-11-20T20:38:08.091Z"
+      "observedAt": "2026-12-01T12:54:53.193Z"
     },
     {
       "txName": "Reference validators 5-7",
-      "txHash": "19e1b9639949971faab3e98f55b073139daa03f3cfc726fa4995c268810432b3",
+      "txHash": "d8989316d95e5f64ece64b3314a63f7bb47c1c6f94d24e01281c624116790df2",
       "feeLovelace": "641449",
       "signedSizeBytes": 11043,
       "outputCount": 4,
       "totalOutputLovelace": "51173611",
       "nonWalletOutputLovelace": "48815060",
       "referenceScriptOutputLovelace": "48815060",
-      "observedAt": "2026-11-20T20:38:08.945Z"
+      "observedAt": "2026-12-01T12:54:54.176Z"
     },
     {
       "txName": "Reference validators 8-8",
-      "txHash": "2cede4e7d1754d45a40c7856f6d3f8ce872659899a96fc0c014a352e942dc918",
+      "txHash": "4a55791870468080df3af6f7e8dcad5e0cdacff116f1bed814c3d726a2122fdf",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15789,
       "outputCount": 1,
       "totalOutputLovelace": "68050590",
       "nonWalletOutputLovelace": "68050590",
       "referenceScriptOutputLovelace": "68050590",
-      "observedAt": "2026-11-20T20:38:09.809Z"
+      "observedAt": "2026-12-01T12:54:55.140Z"
     },
     {
       "txName": "Reference validators 9-9",
-      "txHash": "e97840f7f1b472d4bbb821a1d5d9bf7581185e45cb2827c7aacdf8d89f724b74",
+      "txHash": "cda1c30f0a40e881b683eb2d90b0831cb8dc91d1a67950618c7c353d838e8475",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15192,
       "outputCount": 1,
       "totalOutputLovelace": "65477520",
       "nonWalletOutputLovelace": "65477520",
       "referenceScriptOutputLovelace": "65477520",
-      "observedAt": "2026-11-20T20:38:58.928Z"
+      "observedAt": "2026-12-01T12:55:08.928Z"
     },
     {
       "txName": "Reference validators 10-10",
-      "txHash": "5a2b171dfee0c1d5141d6cdeaa3d1e0459d6c8cee2a4f41f700e6600981eeebe",
+      "txHash": "94ff33cd3f685aaa001c8032fbdcb139afc333f6c94463429bd73dce7d51cdb0",
       "feeLovelace": "661073",
       "signedSizeBytes": 11489,
       "outputCount": 2,
       "totalOutputLovelace": "51697047",
       "nonWalletOutputLovelace": "49358120",
       "referenceScriptOutputLovelace": "49358120",
-      "observedAt": "2026-11-20T20:38:59.898Z"
+      "observedAt": "2026-12-01T12:55:09.907Z"
     },
     {
       "txName": "Reference validators 11-11",
-      "txHash": "3e25fa1427ba9c7f14697eed0404c581bd9bd1e9c7074b1cfdc7a0585e409137",
+      "txHash": "cf82d923a7b155995748f2005118e913c0fe051b8cda94f73247a89cf2229927",
       "feeLovelace": "491409",
       "signedSizeBytes": 7633,
       "outputCount": 2,
       "totalOutputLovelace": "35247351",
       "nonWalletOutputLovelace": "32738760",
       "referenceScriptOutputLovelace": "32738760",
-      "observedAt": "2026-11-20T20:39:00.848Z"
+      "observedAt": "2026-12-01T12:55:10.854Z"
     },
     {
       "txName": "Reference validators 12-12",
-      "txHash": "acde9c0d6eb00e61e8e1f13caa0c1d1cb65f8c1c7c48f91cbb580fa2bf11014d",
+      "txHash": "27056897e09e4fd15d0601ebb226a48647a4246e9b521cfe3b2eb74a45dee8a8",
       "feeLovelace": "756377",
       "signedSizeBytes": 13655,
       "outputCount": 2,
       "totalOutputLovelace": "60937203",
       "nonWalletOutputLovelace": "58693580",
       "referenceScriptOutputLovelace": "58693580",
-      "observedAt": "2026-11-20T20:39:01.747Z"
+      "observedAt": "2026-12-01T12:55:11.735Z"
     },
     {
       "txName": "Reference validators 13-13",
-      "txHash": "f615ca8b5c2656d8e6631ff6146f0138693792c88a1a07523d9f54bce374a548",
+      "txHash": "29953efd70efdefed57057ba00866b0883361bbdd5bc6437c3dd67016de565bd",
       "feeLovelace": "329533",
       "signedSizeBytes": 3954,
       "outputCount": 2,
       "totalOutputLovelace": "19552737",
       "nonWalletOutputLovelace": "16882270",
       "referenceScriptOutputLovelace": "16882270",
-      "observedAt": "2026-11-20T20:39:02.613Z"
+      "observedAt": "2026-12-01T12:55:19.373Z"
     },
     {
       "txName": "Reference validators 14-14",
-      "txHash": "48438c8bf3ad8db2f0940e74553d964f3c23a8ca30a63526a7707d626a59133c",
+      "txHash": "389d2f68853e424e2c70a1da22d2fe652c7c0fe9ae021a0047627206ec53dd34",
       "feeLovelace": "641493",
       "signedSizeBytes": 11044,
       "outputCount": 2,
       "totalOutputLovelace": "49798677",
       "nonWalletOutputLovelace": "47440170",
       "referenceScriptOutputLovelace": "47440170",
-      "observedAt": "2026-11-20T20:39:03.472Z"
+      "observedAt": "2026-12-01T12:55:20.393Z"
     },
     {
       "txName": "Reference validators 15-15",
-      "txHash": "125d13e0b788fa69f2395181bcb5db29bb60e171412028aea00efec1cae5765b",
+      "txHash": "e24315c07e0d4720e4c272261db9ac932ca736b2d39fc4a40b64cea341d8cb15",
       "feeLovelace": "703489",
       "signedSizeBytes": 12453,
       "outputCount": 2,
       "totalOutputLovelace": "55809471",
       "nonWalletOutputLovelace": "53512960",
       "referenceScriptOutputLovelace": "53512960",
-      "observedAt": "2026-11-20T20:39:04.328Z"
+      "observedAt": "2026-12-01T12:55:21.343Z"
     },
     {
       "txName": "Reference validators 16-16",
-      "txHash": "61f473b638792316f1c3e323925fa6a9d72287c979847484b146e1964d4e0a5e",
+      "txHash": "75a9ee1660d0c8a50415e10b4ccdf8c14c4309eb0181e05ed7d6d8c76d3e85b7",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15777,
       "outputCount": 1,
       "totalOutputLovelace": "67998870",
       "nonWalletOutputLovelace": "67998870",
       "referenceScriptOutputLovelace": "67998870",
-      "observedAt": "2026-11-20T20:39:33.499Z"
+      "observedAt": "2026-12-01T12:57:07.925Z"
     },
     {
       "txName": "Reference validators 17-17",
-      "txHash": "88250c11e47afd3fe5925734c99d4d670f5c119af471618b2b4d02c8609e957e",
+      "txHash": "9bf323d819116f116623e7f390d76e4437172574b554180d71e6dd20599e6260",
       "feeLovelace": "732089",
       "signedSizeBytes": 13103,
       "outputCount": 2,
       "totalOutputLovelace": "58582371",
       "nonWalletOutputLovelace": "56314460",
       "referenceScriptOutputLovelace": "56314460",
-      "observedAt": "2026-11-20T20:39:34.371Z"
+      "observedAt": "2026-12-01T12:57:08.944Z"
     },
     {
       "txName": "Reference validators 18-18",
-      "txHash": "b754458ab8c170ebf61a0f8d33eb7644b9a98f6764e0c5d571f1203caccd8756",
+      "txHash": "eb3e59325503ebf506a8c1532d097ea8674eaf14e51be179d338215d658623a1",
       "feeLovelace": "713477",
       "signedSizeBytes": 12680,
       "outputCount": 2,
       "totalOutputLovelace": "56777853",
       "nonWalletOutputLovelace": "54491330",
       "referenceScriptOutputLovelace": "54491330",
-      "observedAt": "2026-11-20T20:39:35.222Z"
+      "observedAt": "2026-12-01T12:57:09.866Z"
     },
     {
       "txName": "Reference validators 19-19",
-      "txHash": "e9733227c6b1dc9a8b36586c6b78975d450af49bd395a9ada4f1f42c7277ad8f",
+      "txHash": "141f72863dc8bdcdb883311d8ee7b3e6acb6f0994214a430e525bf24d0cfa58a",
       "feeLovelace": "604269",
       "signedSizeBytes": 10198,
       "outputCount": 2,
       "totalOutputLovelace": "46189641",
       "nonWalletOutputLovelace": "43793910",
       "referenceScriptOutputLovelace": "43793910",
-      "observedAt": "2026-11-20T20:39:36.053Z"
+      "observedAt": "2026-12-01T12:57:10.762Z"
     },
     {
       "txName": "Reference validators 20-20",
-      "txHash": "aaefa1738c607c0c42ca149b9cbe13eff62d2543aaa46cb21a0dbef69c0ee648",
+      "txHash": "cf37e801b63c21f2899ceb6bc6f14cf1e0581735b6df94b247835e26abcaf12a",
       "feeLovelace": "706129",
       "signedSizeBytes": 12513,
       "outputCount": 2,
       "totalOutputLovelace": "56065431",
       "nonWalletOutputLovelace": "53771560",
       "referenceScriptOutputLovelace": "53771560",
-      "observedAt": "2026-11-20T20:39:36.892Z"
+      "observedAt": "2026-12-01T12:57:11.778Z"
     },
     {
       "txName": "Reference validators 21-21",
-      "txHash": "42a0e346684f51c0cce95b06fc97874cc7c568109ecf4beea2a502353b7f183a",
+      "txHash": "737232b4f710ed8c68fe0fd1b299580985651874366d16c9e99f8ac5cc14b438",
       "feeLovelace": "759061",
       "signedSizeBytes": 13716,
       "outputCount": 2,
       "totalOutputLovelace": "61197429",
       "nonWalletOutputLovelace": "58956490",
       "referenceScriptOutputLovelace": "58956490",
-      "observedAt": "2026-11-20T20:39:37.747Z"
+      "observedAt": "2026-12-01T12:57:12.649Z"
     },
     {
       "txName": "Reference validators 22-22",
-      "txHash": "41d5a769f0828e3adaf2b74f0c8ba8ed34d162e63e89eddd86fd5e26377b7a59",
+      "txHash": "24689c5899376e8fc9ee886a98804d0ea1baafadcd06641e1630521c67eebc48",
       "feeLovelace": "680081",
       "signedSizeBytes": 11921,
       "outputCount": 2,
       "totalOutputLovelace": "53539959",
       "nonWalletOutputLovelace": "51220040",
       "referenceScriptOutputLovelace": "51220040",
-      "observedAt": "2026-11-20T20:39:48.791Z"
+      "observedAt": "2026-12-01T12:57:43.615Z"
     },
     {
       "txName": "Reference validators 23-23",
-      "txHash": "be2e6fe34d93d6f7ba4473a3b67cb6b083cc4d0c02797cb81057bdc79b892c0a",
+      "txHash": "b8262c2f96e34f9eaa52c64fdb6e1fc3e2a8d14c2dce4ea8ac9167a02bfb2db0",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15396,
       "outputCount": 1,
       "totalOutputLovelace": "66356760",
       "nonWalletOutputLovelace": "66356760",
       "referenceScriptOutputLovelace": "66356760",
-      "observedAt": "2026-11-20T20:39:49.723Z"
+      "observedAt": "2026-12-01T12:57:44.558Z"
     },
     {
       "txName": "Reference validators 24-24",
-      "txHash": "7da2b330691ecc84e6933342ab8330c32fa3ac31b7d0874c5caeab9f4563b9fd",
+      "txHash": "e3c63fed6ea4558788cc0233dffeff8bb1e53d26d8e871b743fcbfba2ac378f9",
       "feeLovelace": "710353",
       "signedSizeBytes": 12609,
       "outputCount": 2,
       "totalOutputLovelace": "56474967",
       "nonWalletOutputLovelace": "54185320",
       "referenceScriptOutputLovelace": "54185320",
-      "observedAt": "2026-11-20T20:39:50.627Z"
+      "observedAt": "2026-12-01T12:57:45.426Z"
     },
     {
       "txName": "Reference validators 25-25",
-      "txHash": "6c95bef225f1e65677fa2669dcba8e359abcf728a3926cbd074d6d41d44c4dea",
+      "txHash": "e6e8a0948e75d161e6dded86d5f44e62c12a912357d9103d29d97e46e1795193",
       "feeLovelace": "595865",
       "signedSizeBytes": 10007,
       "outputCount": 2,
       "totalOutputLovelace": "45374835",
       "nonWalletOutputLovelace": "42970700",
       "referenceScriptOutputLovelace": "42970700",
-      "observedAt": "2026-11-20T20:39:51.599Z"
+      "observedAt": "2026-12-01T12:57:46.410Z"
     },
     {
       "txName": "Reference validators 26-26",
-      "txHash": "4f919319db0b6f224b0f256d7e6e84aa7cad7cf459cf09cbbf11b23fc63d7a7d",
+      "txHash": "a7dceae360412fde3656974f86731f89b12b50c2439919f6c01ecdc4e957cbbe",
       "feeLovelace": "687825",
       "signedSizeBytes": 12097,
       "outputCount": 2,
       "totalOutputLovelace": "54290775",
       "nonWalletOutputLovelace": "51978600",
       "referenceScriptOutputLovelace": "51978600",
-      "observedAt": "2026-11-20T20:39:52.447Z"
+      "observedAt": "2026-12-01T12:57:47.436Z"
     },
     {
       "txName": "Reference validators 27-27",
-      "txHash": "d2a08c9f2b900e43f1d03885c88925ea23e507d30df0ba761dc3e8a3ad776850",
+      "txHash": "b7d5073907a490a09d5a3ee5a9670a50c14ae6857948bdd019c93c9afe868557",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15858,
       "outputCount": 1,
       "totalOutputLovelace": "68343670",
       "nonWalletOutputLovelace": "68343670",
       "referenceScriptOutputLovelace": "68343670",
-      "observedAt": "2026-11-20T20:39:53.280Z"
+      "observedAt": "2026-12-01T12:57:48.335Z"
     },
     {
       "txName": "Reference validators 28-28",
-      "txHash": "29629767252394ca9dc5e0cd9d0349aa1409d8ac3f8fd1b66bc77d4fc1b78f32",
+      "txHash": "3670a8aab5050406bf84971914714a8c558b430a26cea3db76a2e0e61e425d61",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15286,
       "outputCount": 1,
       "totalOutputLovelace": "65878350",
       "nonWalletOutputLovelace": "65878350",
       "referenceScriptOutputLovelace": "65878350",
-      "observedAt": "2026-11-20T20:40:42.155Z"
+      "observedAt": "2026-12-01T12:58:01.639Z"
     },
     {
       "txName": "Reference validators 29-29",
-      "txHash": "9fe9e8f31ffcee4da2262ffad1cc9e718f6fea6a26fe009a94fb666be1f66770",
+      "txHash": "c5fd51235db562574223850b8c2c6743a1fcbc3fa1280e9ea8b4167464af3fd2",
       "feeLovelace": "522825",
       "signedSizeBytes": 8347,
       "outputCount": 2,
       "totalOutputLovelace": "38288965",
       "nonWalletOutputLovelace": "35811790",
       "referenceScriptOutputLovelace": "35811790",
-      "observedAt": "2026-11-20T20:40:43.090Z"
+      "observedAt": "2026-12-01T12:58:02.628Z"
     },
     {
       "txName": "Reference validators 30-30",
-      "txHash": "5eff683ecec30daeb98adcb377a7c6ea1177f7360f05022798c2ee236c72ca2c",
+      "txHash": "f7efb9d3497cb2fe005609a2bcb486ddb14c8829a6bdf5688f87d6d87de95ef1",
       "feeLovelace": "1500000",
       "signedSizeBytes": 16153,
       "outputCount": 1,
       "totalOutputLovelace": "69615120",
       "nonWalletOutputLovelace": "69615120",
       "referenceScriptOutputLovelace": "69615120",
-      "observedAt": "2026-11-20T20:40:43.950Z"
+      "observedAt": "2026-12-01T12:58:03.498Z"
     },
     {
       "txName": "Reference validators 31-31",
-      "txHash": "71cebdb4f35dd8248ca88770416672953846b017d0a6ebb59dbbe694c84c44f7",
+      "txHash": "3b039f4ddeaab07a2e2a36edadd6fe9bbd9edbe7e5f077f778496aab01a29414",
       "feeLovelace": "537389",
       "signedSizeBytes": 8678,
       "outputCount": 2,
       "totalOutputLovelace": "39701011",
       "nonWalletOutputLovelace": "37238400",
       "referenceScriptOutputLovelace": "37238400",
-      "observedAt": "2026-11-20T20:40:44.861Z"
+      "observedAt": "2026-12-01T12:58:04.484Z"
     },
     {
       "txName": "Reference validators 32-32",
-      "txHash": "cbda5bc8e62d3dd9d9c396e108256d396c5a036819c92b7b78906642f14bfcd4",
+      "txHash": "f74a40a7331d601d209d6039ece45aeb654b03065ac162775e10d4c1f0dd6f44",
       "feeLovelace": "300273",
       "signedSizeBytes": 3289,
       "outputCount": 2,
       "totalOutputLovelace": "16711537",
       "nonWalletOutputLovelace": "14011810",
       "referenceScriptOutputLovelace": "14011810",
-      "observedAt": "2026-11-20T20:40:45.775Z"
+      "observedAt": "2026-12-01T13:00:46.221Z"
     },
     {
       "txName": "Reference validators 33-33",
-      "txHash": "b4e6e01e3425bca1606001090bb87221ce41827ae836320ec7dfd846a845daee",
+      "txHash": "b505c6a4f83b92cff0c57eb83015d2dd78c8530367315d7dd676cbac71640d89",
       "feeLovelace": "594105",
       "signedSizeBytes": 9967,
       "outputCount": 2,
       "totalOutputLovelace": "45199885",
       "nonWalletOutputLovelace": "42793990",
       "referenceScriptOutputLovelace": "42793990",
-      "observedAt": "2026-11-20T20:40:48.442Z"
+      "observedAt": "2026-12-01T13:00:47.098Z"
     },
     {
       "txName": "Reference validators 34-34",
-      "txHash": "65b6f7ae2ba256a627daf001765f574de4922c75f87c69358860cffee24e2d82",
+      "txHash": "b92c501ff2c5f9d62078d4d7f312ba1bf77fad38f4b525ac334aae3cd9908b4d",
       "feeLovelace": "780533",
       "signedSizeBytes": 14204,
       "outputCount": 2,
       "totalOutputLovelace": "63274927",
       "nonWalletOutputLovelace": "61055460",
       "referenceScriptOutputLovelace": "61055460",
-      "observedAt": "2026-11-20T20:40:49.412Z"
+      "observedAt": "2026-12-01T13:00:48.034Z"
     },
     {
       "txName": "Reference validators 35-35",
-      "txHash": "c7c05735d73e139a2c49f06ef94b5451893817dc7f859c828a223bb0b98f59f3",
+      "txHash": "bb1fcfda860203bf967212ffb83bb4dad06b5609501edb65d30d4a93e32b7c43",
       "feeLovelace": "719813",
       "signedSizeBytes": 12824,
       "outputCount": 2,
       "totalOutputLovelace": "57387847",
       "nonWalletOutputLovelace": "55107660",
       "referenceScriptOutputLovelace": "55107660",
-      "observedAt": "2026-11-20T20:42:22.354Z"
+      "observedAt": "2026-12-01T13:01:19.229Z"
     },
     {
       "txName": "Reference validators 36-36",
-      "txHash": "255de642b4ce0c53e8f81e449a8e2483bf6a41be94a14734bf2d643918ea24e6",
+      "txHash": "947261958ea6688b782eb5ac1ebf8bfa67713d099496bf2679b039782d8d24cc",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15605,
       "outputCount": 1,
       "totalOutputLovelace": "67253240",
       "nonWalletOutputLovelace": "67253240",
       "referenceScriptOutputLovelace": "67253240",
-      "observedAt": "2026-11-20T20:42:23.201Z"
+      "observedAt": "2026-12-01T13:01:20.121Z"
     },
     {
       "txName": "Reference validators 37-37",
-      "txHash": "82d30bb0aafaac9242a67857890053885b54d7a6f9901383d9295eca1ccee35a",
+      "txHash": "ff53b76fd29eb9608c97f55d43604be2c8b4f55fedb00044d8420cb8afe964e7",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15644,
       "outputCount": 1,
       "totalOutputLovelace": "67421330",
       "nonWalletOutputLovelace": "67421330",
       "referenceScriptOutputLovelace": "67421330",
-      "observedAt": "2026-11-20T20:42:24.057Z"
+      "observedAt": "2026-12-01T13:01:21.074Z"
     },
     {
       "txName": "Reference validators 38-38",
-      "txHash": "a354a21c02a7e67c7317196148e2fda86e40653e68e68e523ebe3eacb0a7ffc0",
+      "txHash": "291249319f2ed40b43efce644e4a8081f82cfd4b7f27c68aab71b077f4e0dce2",
       "feeLovelace": "766057",
       "signedSizeBytes": 13875,
       "outputCount": 2,
       "totalOutputLovelace": "61871413",
       "nonWalletOutputLovelace": "59637470",
       "referenceScriptOutputLovelace": "59637470",
-      "observedAt": "2026-11-20T20:42:24.994Z"
+      "observedAt": "2026-12-01T13:01:21.972Z"
     },
     {
       "txName": "Reference validators 39-39",
-      "txHash": "1910966ec1a8128e28d70caf5f3b8b0daaced5378c72d677bf5431d8966f08b2",
+      "txHash": "9245c9410319d01894634d15b1a6d7f4f4203f5a2aaa72a5d019329f8ffd22fd",
       "feeLovelace": "1500000",
       "signedSizeBytes": 15664,
       "outputCount": 1,
       "totalOutputLovelace": "67507530",
       "nonWalletOutputLovelace": "67507530",
       "referenceScriptOutputLovelace": "67507530",
-      "observedAt": "2026-11-20T20:42:25.864Z"
+      "observedAt": "2026-12-01T13:01:22.890Z"
     },
     {
       "txName": "Reference validators 40-40",
-      "txHash": "6edf626143d10e3c831e2be49b22f6d59af7b15a4aa54c2ae83b3da5958e5ac8",
+      "txHash": "fd318c33a5003efdacf94a3e2988b2fba1371cb708df2fa282dba31cff288cf7",
       "feeLovelace": "670093",
       "signedSizeBytes": 11694,
       "outputCount": 2,
       "totalOutputLovelace": "52567267",
       "nonWalletOutputLovelace": "50237360",
       "referenceScriptOutputLovelace": "50237360",
-      "observedAt": "2026-11-20T20:42:53.285Z"
+      "observedAt": "2026-12-01T13:01:57.380Z"
     },
     {
       "txName": "Reference validators 41-41",
-      "txHash": "1660dc22548eb1fc99aa26b57dbf76f7cc536dc5889bc058201e38e448528d20",
+      "txHash": "3c7ec4acf1dd5c8dadf0c7f3cd21e7c2c6713c26c19baf821e98260d966b8dfd",
       "feeLovelace": "770325",
       "signedSizeBytes": 13972,
       "outputCount": 2,
       "totalOutputLovelace": "62285215",
       "nonWalletOutputLovelace": "60055540",
       "referenceScriptOutputLovelace": "60055540",
-      "observedAt": "2026-11-20T20:42:54.163Z"
+      "observedAt": "2026-12-01T13:01:58.322Z"
     },
     {
       "txName": "Reference validators 42-42",
-      "txHash": "9696044f3e14f3ee30c5efecfed47d3c2b0084e38111e1fdd061479aeb38ec3b",
+      "txHash": "ab469f90c9d619b66a95d8e810b5329634d14641c2d97301bd1c605bdeeac47d",
       "feeLovelace": "605985",
       "signedSizeBytes": 10237,
       "outputCount": 2,
       "totalOutputLovelace": "46351705",
       "nonWalletOutputLovelace": "43957690",
       "referenceScriptOutputLovelace": "43957690",
-      "observedAt": "2026-11-20T20:42:55.067Z"
+      "observedAt": "2026-12-01T13:01:59.218Z"
     },
     {
       "txName": "Reference validators 43-43",
-      "txHash": "c707f5db0b95e28f9e1755447e13b8a8524d8164a2a54482cbf4e5e5d970923e",
+      "txHash": "6c2f674c23628de8827210caab1dcbd9190483faad0c694172baded1bc0cbcbd",
       "feeLovelace": "316729",
       "signedSizeBytes": 3663,
       "outputCount": 2,
       "totalOutputLovelace": "18307021",
       "nonWalletOutputLovelace": "15623750",
       "referenceScriptOutputLovelace": "15623750",
-      "observedAt": "2026-11-20T20:42:55.905Z"
+      "observedAt": "2026-12-01T13:02:00.175Z"
     },
     {
       "txName": "Reference validators 44-44",
-      "txHash": "025e8f0b21be5e513d043c7e5ea3adc83f207af814903a55f7ff3b805d552b09",
+      "txHash": "63740dc1eb2a957288c2d0a16982079330d21b8031a1298c47db6ee6cd0c2680",
       "feeLovelace": "770853",
       "signedSizeBytes": 13984,
       "outputCount": 2,
       "totalOutputLovelace": "62336407",
       "nonWalletOutputLovelace": "60107260",
       "referenceScriptOutputLovelace": "60107260",
-      "observedAt": "2026-11-20T20:42:56.776Z"
+      "observedAt": "2026-12-01T13:02:01.068Z"
     },
     {
       "txName": "Reference validators 45-45",
-      "txHash": "051becca9af4d8308f55726767dcfbbec02cf1b0ed49d111ac898b7198e74c6a",
+      "txHash": "962240843159c97bfaa77ee84bd992c46c69d3420b2f7f89ff98b46c44a204a2",
       "feeLovelace": "535365",
       "signedSizeBytes": 8632,
       "outputCount": 2,
       "totalOutputLovelace": "39504775",
       "nonWalletOutputLovelace": "37040140",
       "referenceScriptOutputLovelace": "37040140",
-      "observedAt": "2026-11-20T20:42:57.679Z"
+      "observedAt": "2026-12-01T13:02:02.034Z"
     },
     {
       "txName": "Reference validators 46-46",
-      "txHash": "d71c6ed17e695d129bb01691e375f3aca951313da53c7f3c1a6ef97f4588f715",
+      "txHash": "32fb6832e7ea34ac02b2e42a2dca669e74e5bab667a244641f0d5bc4e01e8196",
       "feeLovelace": "1500000",
       "signedSizeBytes": 16180,
       "outputCount": 1,
       "totalOutputLovelace": "69731490",
       "nonWalletOutputLovelace": "69731490",
       "referenceScriptOutputLovelace": "69731490",
-      "observedAt": "2026-11-20T20:42:58.549Z"
+      "observedAt": "2026-12-01T13:02:02.895Z"
     },
     {
       "txName": "Reference validators 47-47",
-      "txHash": "fd2cbdbee315aea7d7bbc651039c922c0802cd4b95005d4efb3b51e10ded5d11",
+      "txHash": "e9fe3dff2aec7f1301f04455be74e402a035929c9fdc6de84368ee1ec7c05e39",
       "feeLovelace": "559961",
       "signedSizeBytes": 9191,
       "outputCount": 2,
       "totalOutputLovelace": "41889469",
       "nonWalletOutputLovelace": "39449430",
       "referenceScriptOutputLovelace": "39449430",
-      "observedAt": "2026-11-20T20:43:14.693Z"
+      "observedAt": "2026-12-01T13:02:14.563Z"
     },
     {
       "txName": "Reference validators 48-48",
-      "txHash": "0b8be004c6fbb4015eb06a0e0ef8234235cfef4a31450e6e568df517b46eb408",
+      "txHash": "7dc99a6e75baa65ffd314f58178c82c46dc0a3a512eb9cf5426a299dbd99c3eb",
       "feeLovelace": "343349",
       "signedSizeBytes": 4268,
       "outputCount": 2,
       "totalOutputLovelace": "20887951",
       "nonWalletOutputLovelace": "18231300",
       "referenceScriptOutputLovelace": "18231300",
-      "observedAt": "2026-11-20T20:43:15.540Z"
+      "observedAt": "2026-12-01T13:02:15.463Z"
     },
     {
       "txName": "Mint mock token",
-      "txHash": "1e7e7a71e8ab3a44b5d05a628fbac04e33bb41724ddf50a1166f42160ddbe002",
+      "txHash": "4202d3276e3ef2c5b7ed997e8cba5c8ee99f22171c13b2453577be440f71c9c5",
       "feeLovelace": "185033",
       "unsignedSizeBytes": 552,
       "signedSizeBytes": 658,
       "outputCount": 2,
-      "totalOutputLovelace": "13390189147",
+      "totalOutputLovelace": "7386438600",
       "nonWalletOutputLovelace": "0",
       "referenceScriptOutputLovelace": "0",
-      "observedAt": "2026-11-20T20:45:35.296Z"
+      "observedAt": "2026-12-01T13:04:50.380Z"
     }
   ]
 }

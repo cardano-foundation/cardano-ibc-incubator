@@ -43,6 +43,11 @@
 !chains/cosmos/
 !chains/cosmos/**
 
+!tests/
+!tests/injective-probabilistic-lifecycle/
+!tests/injective-probabilistic-lifecycle/devnet-upgrade/
+!tests/injective-probabilistic-lifecycle/devnet-upgrade/cardano_rehearsal.go
+
 # Never send local state, credentials, override configs, or build products to
 # the Docker daemon, even if a broader source directory is included above.
 **/.git

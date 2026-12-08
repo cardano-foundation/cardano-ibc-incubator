@@ -1,6 +1,8 @@
 package state
 
 import (
+	"encoding/binary"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +65,30 @@ func buildTrustedBootstrap(t testing.TB, store storetypes.KVStore, client *Clien
 
 func bootstrapContext(consensus *ConsensusState, shared storetypes.KVStore) Context {
 	return Context{Time: time.Unix(0, int64(consensus.Timestamp)), Height: 1, SelfHeight: NewHostHeight(0, 1), Snapshots: func() (storetypes.KVStore, error) { return shared, nil }}
+}
+
+func TestBootstrapPreservesIssuerCounterBaseline(t *testing.T) {
+	fixture := savedNativeBoundary(t, "size")
+	recorded := mustPoolKey(t, fixture.Client.EpochStakeDistribution[0].PoolId)
+	unrecorded := mustPoolKey(t, fixture.Client.EpochStakeDistribution[1].PoolId)
+	fixture.Client.LatestCheckpointOperationalCertificateCounters = []*OperationalCertificateCounter{
+		{PoolId: recorded, SequenceNumber: 7},
+	}
+	store := dbadapter.Store{DB: dbm.NewMemDB()}
+	private := dbadapter.Store{DB: dbm.NewMemDB()}
+	ctx := bootstrapContext(fixture.Consensus, store)
+	client, _, err := initializeTrusted(t, ctx, jsonTestCodec{}, private, fixture.Client, fixture.Consensus)
+	require.NoError(t, err)
+	checkpoint, _, err := currentVerificationCheckpoint(ctx, client)
+	require.NoError(t, err)
+	counters := NewSnapshotMap(store, checkpoint.Scope, snapshotCounters)
+	raw, found, err := counters.Lookup(checkpoint.Counters, recorded)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, binary.BigEndian.AppendUint64(nil, 7), raw)
+	_, found, err = counters.Lookup(checkpoint.Counters, unrecorded)
+	require.NoError(t, err)
+	require.False(t, found)
 }
 
 // A client is created only with the anchor for the epoch before its
@@ -140,7 +166,12 @@ func TestBootstrapStakeIsUsableAtOnce(t *testing.T) {
 // client accepts no stake certificates.
 func TestRuntimeBootstrapCompletesWithItsCertificate(t *testing.T) {
 	client, consensus := compactTrustedFixture(t, 5)
-	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
+	certificate := string(certifyBootstrap(t, client, testMithril(t)))
+	const budget = MaxOperationSignedBytes - BoundedMessageEnvelopeBytes
+	padded := certificate + strings.Repeat(" ", budget-len(certificate))
+	_, _, _, err := BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus, []byte(padded))
+	require.ErrorContains(t, err, "transport allowance")
+	compact, initial, steps, err := BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus, []byte(padded[:527*1024]))
 	require.NoError(t, err)
 	final := steps[len(steps)-1].ObservationChunk
 	require.Equal(t, ObservationBootstrapComplete, final.Operation)
@@ -176,8 +207,50 @@ func TestRuntimeBootstrapCompletesWithItsCertificate(t *testing.T) {
 
 // The bootstrap certificate's root is computed from the imported table at a
 // bounded cost, even with the largest table.
-func TestBootstrapCertificationOf4000PoolsFitsOneOperation(t *testing.T) {
-	client, consensus := compactTrustedFixture(t, 4000)
+// Price a private-store write above the observation work limit to exercise
+// the boundary with a small, valid checkpoint and certificate.
+func TestBootstrapCompletionUsesHostGasLimit(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5)
+	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
+	require.NoError(t, err)
+	shared := dbadapter.Store{DB: dbm.NewMemDB()}
+	private := dbadapter.Store{DB: dbm.NewMemDB()}
+	ctx := bootstrapContext(consensus, shared)
+	cdc := jsonTestCodec{}
+	require.NoError(t, compact.Initialize(ctx, cdc, private, initial))
+	verify := func(step *ProbabilisticHeader, meter storetypes.GasMeter, simulationLimit uint64) error {
+		prices := storetypes.KVGasConfig()
+		prices.WriteCostFlat = MaxVerificationWorkGas + 1
+		txPrivate := gaskv.NewStore(private.CacheWrap().(storetypes.CacheKVStore), meter, prices)
+		txShared := gaskv.NewStore(shared.CacheWrap().(storetypes.CacheKVStore), meter, storetypes.KVGasConfig())
+		txCtx := bootstrapContext(consensus, txShared)
+		txCtx.ConsumeGas, txCtx.GasConsumed = meter.ConsumeGas, meter.GasConsumed
+		txCtx.MithrilSimulationGasLimit = simulationLimit
+		fresh, _ := GetClientState(private, cdc)
+		return fresh.VerifyClientMessage(txCtx, cdc, txPrivate, step)
+	}
+	require.Greater(t, len(steps), 1)
+	require.ErrorContains(t, verify(steps[0], storetypes.NewInfiniteGasMeter(), 0), "exceeded its metered gas envelope")
+	fresh, _ := GetClientState(private, cdc)
+	for _, step := range steps[:len(steps)-1] {
+		runObservationStep(t, ctx, cdc, private, fresh, step)
+	}
+	final := steps[len(steps)-1]
+	simulation := storetypes.NewInfiniteGasMeter()
+	require.NoError(t, verify(final, simulation, 0))
+	used := simulation.GasConsumed()
+	require.Greater(t, used, MaxVerificationWorkGas)
+	require.NoError(t, verify(final, storetypes.NewInfiniteGasMeter(), used))
+	require.PanicsWithValue(t, storetypes.ErrorOutOfGas{Descriptor: "Mithril bootstrap completion"}, func() {
+		_ = verify(final, storetypes.NewInfiniteGasMeter(), used-1)
+	})
+	require.NoError(t, verify(final, storetypes.NewGasMeter(used), 0))
+	defer func() { require.IsType(t, storetypes.ErrorOutOfGas{}, recover()) }()
+	verify(final, storetypes.NewGasMeter(used-1), 0)
+}
+
+func TestBootstrapCertificationOf5376PoolsFitsOneOperation(t *testing.T) {
+	client, consensus := compactTrustedFixture(t, 5376)
 	compact, initial, steps, err := buildTrustedBootstrap(t, dbadapter.Store{DB: dbm.NewMemDB()}, client, consensus)
 	require.NoError(t, err)
 	meter := storetypes.NewInfiniteGasMeter()
@@ -195,9 +268,9 @@ func TestBootstrapCertificationOf4000PoolsFitsOneOperation(t *testing.T) {
 	runObservationStep(t, ctx, cdc, private, fresh, steps[len(steps)-1])
 	used := meter.GasConsumed() - start
 	require.False(t, fresh.BootstrapPending)
-	require.Greater(t, used, MithrilCertificateVerificationGas)
-	require.Less(t, used, MaxOperationGas)
-	t.Logf("bootstrap completion with 4000 pools used %d gas", used)
+	require.Greater(t, used, crypto.CertificateBaseGas)
+	require.Less(t, used, MaxVerificationWorkGas, "bootstrap benchmark target")
+	t.Logf("bootstrap completion with 5376 pools used %d gas", used)
 }
 
 func mustAnchor(t *testing.T, client *ClientState) mithril.Anchor {
@@ -205,4 +278,17 @@ func mustAnchor(t *testing.T, client *ClientState) mithril.Anchor {
 	anchor, ok := client.mithrilAnchor()
 	require.True(t, ok)
 	return anchor
+}
+
+func certifyTestEpoch(t testing.TB, ctx Context, cdc StateCodec, private storetypes.KVStore, client *ClientState, table *EpochContext) {
+	t.Helper()
+	if table == nil || table.Epoch <= client.MithrilEpoch {
+		return
+	}
+	network := testMithril(t)
+	certificate, err := network.StakeCertificate(client.MithrilEpoch, network, tableRoot(t, table))
+	require.NoError(t, err)
+	message := &MithrilStakeCertificates{Certificates: []string{certificate}}
+	require.NoError(t, client.VerifyClientMessage(ctx, cdc, private, message))
+	client.UpdateState(ctx, cdc, private, message)
 }
