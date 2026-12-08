@@ -1,4 +1,4 @@
-//go:build cgo && !mithril_gnark
+//go:build cgo && mithril_blst
 
 package crypto_test
 

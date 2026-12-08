@@ -15,7 +15,7 @@ def compare(build, seed, rounds):
     expected = {}
     for i in range(rounds):
         for name in (list(rows) if i % 2 == 0 else reversed(rows)):
-            node = build / ("injectived" if name == "blst" else "injectived-gnark")
+            node = build / ("injectived-blst" if name == "blst" else "injectived")
             for kind, samples in rows[name].items():
                 with tempfile.TemporaryDirectory() as tmp:
                     trial = Path(tmp)

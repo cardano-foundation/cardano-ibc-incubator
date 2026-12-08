@@ -417,12 +417,9 @@ If the substitute's latest proof-bearing checkpoint is from an earlier epoch, re
 
 Activation installs the pinned roots in a new verification generation. Roots held only by the subject stay in its old generation. A relayer can submit certificates beyond the adopted anchor again. [Substitute-client recovery](#substitute-client-recovery)
 
-The verifier links blst through cgo, so chain binaries must be built with
-`CGO_ENABLED=1`. On amd64, blst's Go binding uses ADX instructions unless it is
-built portable. Build distributed binaries with
-`CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"`, which picks the instructions at run
-time, as mithril-stm's own blst build does. CI runs the verifier tests on amd64
-in both builds, on arm64 Linux and on macOS.
+The default Mithril verifier uses gnark-crypto and supports `CGO_ENABLED=0`.
+Hosts that explicitly select the previous verifier with `-tags=mithril_blst`
+need cgo. For distributed amd64 blst builds use `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"`.
 
 This adds Mithril's assumptions: the genesis key behind the anchor and an
 honest majority of the stake that signs Mithril certificates. A client cannot

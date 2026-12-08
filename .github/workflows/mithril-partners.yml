@@ -53,7 +53,7 @@ jobs:
         run: |
           tests/injective-probabilistic-lifecycle/block-budget/build.sh "$RUNNER_TEMP/build"
           cd "$RUNNER_TEMP/build/source"
-          go build -mod=readonly -tags=mithril_gnark -o ../injectived-gnark ./cmd/injectived
+          go build -mod=readonly -tags=mithril_blst -o ../injectived-blst ./cmd/injectived
       - name: Compare finalized and committed blocks
         run: |
           python3 tests/injective-probabilistic-lifecycle/block-budget/compare_bls.py \

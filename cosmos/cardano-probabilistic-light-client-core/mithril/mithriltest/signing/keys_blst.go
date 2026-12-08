@@ -1,4 +1,4 @@
-//go:build cgo
+//go:build cgo && mithril_blst
 
 package signing
 
