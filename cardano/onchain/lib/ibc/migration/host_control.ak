@@ -90,37 +90,40 @@ pub fn validate(transaction: Transaction, registry: Registry) -> Bool {
         }
       }
       EnableMintLock | ProposeMintUnlock | ApplyMintUnlock -> {
-        let valid_to = validator_utils.get_tx_valid_to(
-          transaction.validity_range,
-        )
-        let next_mode = when redeemer is {
-          EnableMintLock -> {
-            expect migration.authorized(registry.governance, transaction)
-            expect
-              host.is_active(old.control.shutdown) && old.control.shutdown != host.MintLocked
-            host.MintLocked
-          }
-          ProposeMintUnlock -> {
-            expect migration.authorized(registry.governance, transaction)
-            expect
-              host.is_active(old.control.shutdown) && old.control.shutdown != host.Active
-            host.MintUnlockPending {
-              ready_at: valid_to + registry.governance.delay_ms,
-              registry_nonce: registry.nonce,
-              emergency_epoch: registry.emergency.epoch,
+        let valid_to =
+          validator_utils.get_tx_valid_to(transaction.validity_range)
+        let next_mode =
+          when redeemer is {
+            EnableMintLock -> {
+              expect migration.authorized(registry.governance, transaction)
+              expect
+                host.is_active(old.control.shutdown) && old.control.shutdown != host.MintLocked
+              host.MintLocked
+            }
+            ProposeMintUnlock -> {
+              expect migration.authorized(registry.governance, transaction)
+              expect
+                host.is_active(old.control.shutdown) && old.control.shutdown != host.Active
+              host.MintUnlockPending {
+                ready_at: valid_to + registry.governance.delay_ms,
+                registry_nonce: registry.nonce,
+                emergency_epoch: registry.emergency.epoch,
+              }
+            }
+            _ -> {
+              expect migration.permitted(registry.emergency.mask, 1)
+              expect host.MintUnlockPending {
+                ready_at,
+                registry_nonce,
+                emergency_epoch,
+              } = old.control.shutdown
+              expect
+                registry_nonce == registry.nonce && emergency_epoch == registry.emergency.epoch
+              expect
+                validator_utils.get_tx_valid_from(transaction.validity_range) >= ready_at
+              host.Active
             }
           }
-          _ -> {
-            expect migration.permitted(registry.emergency.mask, 1)
-            expect host.MintUnlockPending { ready_at, registry_nonce, emergency_epoch } =
-              old.control.shutdown
-            expect
-              registry_nonce == registry.nonce && emergency_epoch == registry.emergency.epoch
-            expect
-              validator_utils.get_tx_valid_from(transaction.validity_range) >= ready_at
-            host.Active
-          }
-        }
         new == host.HostStateDatum {
           ..old,
           state: host.HostState {

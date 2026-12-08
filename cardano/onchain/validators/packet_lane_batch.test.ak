@@ -73,48 +73,50 @@ fn dispatch_with_registry(
   let policy = batch_policy
   let token = AuthToken { policy_id: policy, name: registry_token_name }
   let address = from_script(policy)
-  let registry = Registry {
-    token,
-    host_policy: policy,
-    identity: FixedIdentity {
-      client_policy: policy,
-      connection_policy: policy,
-      channel_policy,
-      escrow_policy: policy,
-      reference_holder: address,
-    },
-    governance: Governance {
-      signers: [channel_policy],
-      quorum: 1,
-      delay_ms: 86_400_000,
-    },
-    nonce: 0,
-    current: Implementation {
-      generation: 1,
-      addresses: [address],
-      compatibility: #"",
-    },
-    phase,
-    emergency: Emergency {
-      authority: Authority { signers: [policy], quorum: 1 },
-      epoch: 0,
-      mask,
-      restoration: None,
-    },
-    approval_authority: policy,
-  }
-  let reference = Input {
-    output_reference: OutputReference {
-      transaction_id: batch_policy,
-      output_index: 0,
-    },
-    output: Output {
-      address: from_script(policy),
-      value: assets.from_asset(policy, registry_token_name, 1),
-      datum: InlineDatum(registry),
-      reference_script: None,
-    },
-  }
+  let registry =
+    Registry {
+      token,
+      host_policy: policy,
+      identity: FixedIdentity {
+        client_policy: policy,
+        connection_policy: policy,
+        channel_policy,
+        escrow_policy: policy,
+        reference_holder: address,
+      },
+      governance: Governance {
+        signers: [channel_policy],
+        quorum: 1,
+        delay_ms: 86_400_000,
+      },
+      nonce: 0,
+      current: Implementation {
+        generation: 1,
+        addresses: [address],
+        compatibility: #"",
+      },
+      phase,
+      emergency: Emergency {
+        authority: Authority { signers: [policy], quorum: 1 },
+        epoch: 0,
+        mask,
+        restoration: None,
+      },
+      approval_authority: policy,
+    }
+  let reference =
+    Input {
+      output_reference: OutputReference {
+        transaction_id: batch_policy,
+        output_index: 0,
+      },
+      output: Output {
+        address: from_script(policy),
+        value: assets.from_asset(policy, registry_token_name, 1),
+        datum: InlineDatum(registry),
+        reference_script: None,
+      },
+    }
   packet_lane_batch.packet_lane_batch.mint(
     policy,
     channel_policy,
@@ -132,18 +134,23 @@ fn dispatch_with_registry(
 test packet_settlement_pauses_during_migration() fail {
   let zero = Counts { clients: 0, connections: 0, channels: 0 }
   let token = AuthToken { policy_id: channel_policy, name: "module" }
-  let phase = Moving {
-    target: Implementation { generation: 2, addresses: [], compatibility: #"" },
-    limits: zero,
-    next: zero,
-    registration: ModuleRegistration {
-      module_script_hash: channel_policy,
-      port_token: token,
-      module_token: token,
-    },
-    escrow_remaining: #"",
-    module_moved: False,
-  }
+  let phase =
+    Moving {
+      target: Implementation {
+        generation: 2,
+        addresses: [],
+        compatibility: #"",
+      },
+      limits: zero,
+      next: zero,
+      registration: ModuleRegistration {
+        module_script_hash: channel_policy,
+        port_token: token,
+        module_token: token,
+      },
+      escrow_remaining: #"",
+      module_moved: False,
+    }
   dispatch_with_registry(
     acknowledgement(),
     assets.from_asset(policies.acknowledge, "", 1),
