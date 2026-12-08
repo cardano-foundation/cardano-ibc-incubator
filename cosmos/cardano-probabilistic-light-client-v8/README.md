@@ -41,11 +41,11 @@ The ibc-go v8 adapter and shared core are both targeting `v1.0.0`, which require
 
 ```sh
 GOWORK=off go get \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8@1ce39ef47cf5 \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@1ce39ef47cf5
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8@02d55e8e833d \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@02d55e8e833d
 ```
 
-Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses. Build the host with cgo enabled. [Host build and upgrade instructions](PORTING.md)
+Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses. The verifier supports `CGO_ENABLED=0`. [Host build and upgrade instructions](PORTING.md)
 
 ## Integration
 

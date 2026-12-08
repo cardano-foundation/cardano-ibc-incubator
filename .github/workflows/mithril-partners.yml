@@ -1,0 +1,64 @@
+name: Mithril partner builds
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'cosmos/cardano-probabilistic-light-client-*/**'
+      - 'tests/light-client-partner/**'
+      - 'tests/injective-probabilistic-lifecycle/block-budget/**'
+      - '.github/workflows/mithril-partners.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [v8, v10]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
+          cache-dependency-path: cosmos/cardano-probabilistic-light-client-${{ matrix.adapter }}/go.sum
+      - name: Install the documented adapter and core into an external host
+        env:
+          CGO_ENABLED: '0'
+        run: python3 tests/light-client-partner/run.py "${{ matrix.adapter }}"
+
+  block-budget:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      GOWORK: 'off'
+      CGO_CFLAGS: '-O2 -D__BLST_PORTABLE__'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
+          cache-dependency-path: cosmos/cardano-probabilistic-light-client-v8/go.sum
+      - name: Verify reference fixtures without cgo
+        working-directory: cosmos/cardano-probabilistic-light-client-core
+        run: CGO_ENABLED=0 go test ./mithril/...
+      - name: Build both Injective binaries
+        run: |
+          tests/injective-probabilistic-lifecycle/block-budget/build.sh "$RUNNER_TEMP/build"
+          cd "$RUNNER_TEMP/build/source"
+          go build -mod=readonly -tags=mithril_gnark -o ../injectived-gnark ./cmd/injectived
+      - name: Compare finalized and committed blocks
+        run: |
+          python3 tests/injective-probabilistic-lifecycle/block-budget/compare_bls.py \
+            "$RUNNER_TEMP/build" "$RUNNER_TEMP/fixture" --prepare
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mithril-block-budget-${{ runner.arch }}
+          path: ${{ runner.temp }}/fixture/bls-comparison.json
