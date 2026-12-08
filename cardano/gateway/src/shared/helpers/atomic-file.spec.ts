@@ -1,4 +1,4 @@
-import * as fs from 'fs';
+import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { atomicWriteFileSync } from './atomic-file';
@@ -24,7 +24,7 @@ describe('atomic manifest publication', () => {
   it('preserves the previous manifest if flushing the new file fails', () => {
     const destination = path.join(directory, 'manifest.json');
     fs.writeFileSync(destination, '{"old":true}');
-    jest.spyOn(require('fs'), 'fsyncSync').mockImplementation(() => {
+    jest.spyOn(fs, 'fsyncSync').mockImplementation(() => {
       throw new Error('interrupted write');
     });
     expect(() => atomicWriteFileSync(destination, '{"new":true}')).toThrow('interrupted write');
