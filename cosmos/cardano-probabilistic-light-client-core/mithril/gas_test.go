@@ -104,3 +104,40 @@ func BenchmarkMithrilCertificate(b *testing.B) {
 		})
 	}
 }
+
+// Keep the wire decisions and work charges independent of the BLS backend.
+func TestMainnetBackendVectors(t *testing.T) {
+	for _, vector := range []struct{ epoch, signedGas, changedGas uint64 }{
+		{660, 11_192_864, 3_529_654},
+		{661, 11_298_192, 3_591_478},
+		{671, 11_728_403, 4_149_217},
+	} {
+		epoch := vector.epoch
+		cert := loadCertificate(t, fmt.Sprint(epoch))
+		anchor, _ := gasFixture(t, epoch)
+		changed := cert.mutate(t, func(f map[string]any) {
+			parts := f["protocol_message"].(map[string]any)["message_parts"].(map[string]any)
+			parts["cardano_stake_distribution_merkle_root"] = fmt.Sprintf("%064x", 1)
+			digest, err := messageDigest(stringParts(parts))
+			require.NoError(t, err)
+			f["signed_message"] = digest
+		})
+		for _, tc := range []struct {
+			name  string
+			cert  string
+			valid bool
+			gas   uint64
+		}{{"signed", string(cert.raw), true, vector.signedGas}, {"changed", changed, false, vector.changedGas}} {
+			t.Run(fmt.Sprintf("%d/%s", epoch, tc.name), func(t *testing.T) {
+				meter := crypto.NewMeter(nil)
+				_, _, err := VerifyCertificatesWithMeter(anchor, []string{tc.cert}, meter)
+				if tc.valid {
+					require.NoError(t, err)
+				} else {
+					require.ErrorIs(t, err, ErrInvalidCertificate)
+				}
+				require.Equal(t, tc.gas, meter.Consumed())
+			})
+		}
+	}
+}

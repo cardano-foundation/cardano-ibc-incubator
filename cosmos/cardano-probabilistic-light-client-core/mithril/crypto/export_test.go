@@ -1,3 +1,5 @@
+//go:build cgo && !mithril_gnark
+
 package crypto
 
 // Test access to the shared BLS point conversions. Generation-based tests use

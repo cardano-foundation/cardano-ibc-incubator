@@ -4,6 +4,7 @@ go 1.26.11
 
 require (
 	github.com/blinklabs-io/gouroboros v0.224.3
+	github.com/consensys/gnark-crypto v0.22.0
 	github.com/cosmos/ics23/go v0.11.0
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/supranational/blst v0.3.16-0.20250831170142-f48500c1fdbe
@@ -34,7 +35,6 @@ require (
 	github.com/cockroachdb/redact v1.1.5 // indirect
 	github.com/cockroachdb/tokenbucket v0.0.0-20230807174530-cc333fc44b06 // indirect
 	github.com/cometbft/cometbft v0.38.21
-	github.com/consensys/gnark-crypto v0.22.0 // indirect
 	github.com/cosmos/cosmos-db v1.0.2
 	github.com/cosmos/gogoproto v1.7.0
 	github.com/cosmos/iavl v1.2.0 // indirect

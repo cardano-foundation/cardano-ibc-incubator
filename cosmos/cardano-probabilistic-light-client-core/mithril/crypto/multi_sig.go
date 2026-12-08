@@ -4,18 +4,10 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	blst "github.com/supranational/blst/bindings/go"
 	"golang.org/x/crypto/blake2b"
 )
 
-type BlstSig = blst.P1Affine
-
-type BlstVk = blst.P2Affine
-
-type AggregateSignature = blst.P1Aggregate
-
-// MultiSig verification key, which is a wrapper over the BlstVk (element in G2)
-// from the blst library.
+// VerificationKey is a Mithril verification key in G2.
 type VerificationKey struct {
 	*BlstVk
 }
@@ -45,8 +37,8 @@ func (vk *VerificationKey) FromBytesWithMeter(bytes []byte, meter *Meter) (*Veri
 		return nil, fmt.Errorf("verification key must be exactly 96 bytes")
 	}
 
-	vk.BlstVk = new(BlstVk).Uncompress(bytes)
-	if vk.BlstVk == nil || !vk.BlstVk.KeyValidate() {
+	vk.BlstVk = decodeKey(bytes)
+	if vk.BlstVk == nil {
 		return nil, fmt.Errorf("verification key: invalid verification key bytes, %v", bytes)
 	}
 
@@ -56,7 +48,7 @@ func (vk *VerificationKey) FromBytesWithMeter(bytes []byte, meter *Meter) (*Veri
 // ====================== Signature implementation ======================
 // Verify a signature against a verification key.
 func (s *Signature) Verify(msg []byte, mvk *VerificationKey) error {
-	if ok := s.BlstSig.Verify(false, mvk.BlstVk, true, msg, nil); !ok {
+	if ok := validSignature(s, mvk, msg); !ok {
 		return fmt.Errorf("invalid signature")
 	}
 	return nil
@@ -105,8 +97,8 @@ func (s *Signature) FromBytesWithMeter(data []byte, meter *Meter) (*Signature, e
 		return nil, fmt.Errorf("data must be exactly 48 bytes")
 	}
 	// As mithril-stm's sig_validate: a subgroup point other than infinity.
-	s.BlstSig = new(BlstSig).Uncompress(data)
-	if s.BlstSig == nil || !s.BlstSig.SigValidate(true) {
+	s.BlstSig = decodeSig(data)
+	if s.BlstSig == nil {
 		return nil, fmt.Errorf("signature is not a valid compressed G1 subgroup point")
 	}
 	return s, nil
@@ -135,34 +127,15 @@ func (s *Signature) Aggregate(vks []*VerificationKey, sigs []*Signature) (*Verif
 	}
 
 	var scalars []byte
-	var signatures []*blst.P1Affine
-	for index, sig := range sigs {
+	for index := range sigs {
 		hasher := hashedSigs
 		indexBytes := make([]byte, 8)
 		binary.BigEndian.PutUint64(indexBytes, uint64(index))
 		hasher.Write(indexBytes)
-		signatures = append(signatures, sig.BlstSig)
 		scalars = append(scalars, hasher.Sum(nil)...)
 	}
 
-	p1s := []*blst.P1{}
-	p2s := []*blst.P2{}
-
-	for _, sig := range signatures {
-		p1s = append(p1s, sigToP1(sig))
-	}
-
-	for _, vk := range vks {
-		p2s = append(p2s, vkFromP2Affine(vk))
-	}
-
-	groupedSigs := blst.P1sToAffine(p1s)
-	groupedVks := blst.P2sToAffine(p2s)
-
-	aggrSig := p1AffineToSig(groupedSigs.Mult(scalars, 128))
-	aggrVk := p2AffineToVk(groupedVks.Mult(scalars, 128))
-
-	return &VerificationKey{aggrVk}, &Signature{aggrSig}, nil
+	return weightedAggregate(vks, sigs, scalars)
 }
 
 // Verify a set of signatures with their corresponding verification keys using the
@@ -178,36 +151,8 @@ func (s *Signature) VerifyAggregateWithMeter(msg []byte, vks []*VerificationKey,
 		return err
 	}
 
-	if ok := aggrSig.BlstSig.Verify(false, aggrVk.BlstVk, true, msg, nil); !ok {
+	if ok := validSignature(aggrSig, aggrVk, msg); !ok {
 		return fmt.Errorf("verify aggregate: invalid signature")
 	}
-	return nil
-}
-
-// Batch verify several sets of signatures with their corresponding verification keys.
-func (s *Signature) BatchVerifyAggregates(msgs [][]byte, vks []*VerificationKey, sigs []*Signature) error {
-	// Collect BLST signatures
-	blstSigs := make([]*blst.P1Affine, len(sigs))
-	for i, sig := range sigs {
-		blstSigs[i] = sig.BlstSig
-	}
-
-	// Aggregate signatures
-	aggregateSig := new(AggregateSignature)
-	if ok := aggregateSig.Aggregate(blstSigs, false); !ok {
-		return fmt.Errorf("invalid aggregate signature")
-	}
-	batchedSig := aggregateSig.ToAffine()
-
-	// Collect BLST verification keys
-	p2Vks := make([]*BlstVk, len(vks))
-	for i, vk := range vks {
-		p2Vks[i] = vk.BlstVk
-	}
-
-	if ok := batchedSig.AggregateVerify(false, p2Vks, true, msgs, nil); !ok {
-		return fmt.Errorf("invalid aggregate verification")
-	}
-
 	return nil
 }
