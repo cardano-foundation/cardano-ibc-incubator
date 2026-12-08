@@ -15,7 +15,7 @@ use ibc/auth.{AuthToken}
 use ibc/client/ics_007_tendermint_client/cached/identity as cache_identity
 use ibc/client/ics_007_tendermint_client/cached/types.{CacheDatum} as cache_types
 use ibc/core/ics_025_handler_interface/host_state.{
-  is_active, HostStateDatum, ModuleRegistration, host_state_token_name,
+  HostStateDatum, ModuleRegistration, host_state_token_name, is_active,
 }
 use ibc/core/ics_025_handler_interface/ibc_state_commitment
 use ibc/migration/auth as migration
