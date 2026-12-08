@@ -35,6 +35,7 @@ import (
 	injcodec "github.com/InjectiveLabs/injective-core/injective-chain/codec/types"
 	"github.com/InjectiveLabs/injective-core/injective-chain/crypto/ethsecp256k1"
 	lc "github.com/InjectiveLabs/injective-core/injective-chain/modules/cardano-probabilistic-light-client"
+	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	abcicli "github.com/cometbft/cometbft/abci/client"
 	abci "github.com/cometbft/cometbft/abci/types"
 	dbm "github.com/cosmos/cosmos-db"
@@ -99,9 +100,9 @@ func boundedPrepare(encoding injcodec.EncodingConfig, address string) {
 	database := dbm.NewMemDB()
 	ms := store.NewCommitMultiStore(database, log.NewNopLogger(), metrics.NewNoOpMetrics())
 	keys := []*storetypes.KVStoreKey{storetypes.NewKVStoreKey("subject"), storetypes.NewKVStoreKey("substitute")}
-	ms.MountStoreWithDB(lc.SharedStoreKey, storetypes.StoreTypeIAVL, database)
+	ms.MountStoreWithDB(lc.SharedStoreKey, storetypes.StoreTypeIAVL, nil)
 	for _, key := range keys {
-		ms.MountStoreWithDB(key, storetypes.StoreTypeIAVL, database)
+		ms.MountStoreWithDB(key, storetypes.StoreTypeIAVL, nil)
 	}
 	must(ms.LoadLatestVersion())
 	ctx := sdk.Context{}.WithMultiStore(ms).WithBlockTime(time.Now().Add(-5 * time.Minute)).WithBlockHeight(1).WithChainID("injective-777").WithGasMeter(storetypes.NewInfiniteGasMeter()).WithEventManager(sdk.NewEventManager())
@@ -120,7 +121,8 @@ func boundedPrepare(encoding injcodec.EncodingConfig, address string) {
 		must(iter.Close())
 		metadatas = append(metadatas, clienttypes.NewIdentifiedGenesisMetadata(id, metadata))
 	}
-	shared := lc.NewAppModule().ExportGenesis(ctx, encoding.Codec)
+	shared, err := state.ExportSnapshotGenesisWithIterator(ctx.KVStore(lc.SharedStoreKey), ms.GetCommitKVStore(lc.SharedStoreKey).Iterator(nil, nil))
+	must(err)
 	bootstrap := map[string]any{"clients": clients, "consensuses": consensuses, "metadatas": metadatas, "shared_objects": json.RawMessage(shared), "operator": address}
 	if lifecycle {
 		connection := connectiontypes.NewConnectionEnd(connectiontypes.OPEN, lc.ModuleName+"-0", connectiontypes.NewCounterparty("07-tendermint-0", "connection-0", commitmenttypes.NewMerklePrefix([]byte("ibc"))), connectiontypes.GetCompatibleVersions(), 0)
