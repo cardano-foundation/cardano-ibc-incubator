@@ -36,7 +36,7 @@ use ibc/core/ics_005/types/ibc_module_redeemer.{
   OnChanOpenInit, OnChanOpenTry, OnRecvPacket, OnSendPacket, OnTimeoutPacket,
   Operator, ReclaimModule,
 }
-use ibc/core/ics_025_handler_interface/host_state.{host_state_token_name}
+use ibc/core/ics_025_handler_interface/host_state.{host_state_token_name, issuance_open_for_datum}
 use ibc/encoding/hex
 use ibc/utils/validator_utils
 
@@ -404,6 +404,7 @@ fn module_callback(
           (post_receiver_token - prev_receiver_token >= transfer_amount)?,
         }
       } else {
+        expect issuance_open_for_datum(validator_utils.get_inline_datum(host_state_input.output))
         // Non-source receive mints vouchers.
         trace @"mint_voucher: tx mint voucher token"
         expect Some(transfer_amount) = int.from_utf8(data.amount)
@@ -571,9 +572,7 @@ fn module_operator(
         packet.source_channel,
         data.denom,
       ) {
-        // During shutdown, users may still burn vouchers or settle/refund
-        // in-flight packets, but new source-chain escrow deposits are blocked.
-        expect _ = validator_utils.require_active_host_state(host_state_input)
+        expect issuance_open_for_datum(validator_utils.get_inline_datum(host_state_input.output))
 
         // Sending from the source chain locks native value in escrow.
         expect

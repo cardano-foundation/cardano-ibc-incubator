@@ -22,7 +22,7 @@ Deno.test("funded shutdown rejects dependency cleanup after grace until settleme
   });
 });
 
-Deno.test("shutdown keeps voucher returns and refunds available until complete reclamation", async () => {
+Deno.test("MintLock and shutdown both allow voucher returns and refunds", async () => {
   await checkShutdownDrain({
     mode: "voucher",
     amount: 7_000_000n,

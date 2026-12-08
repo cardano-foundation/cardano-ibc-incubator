@@ -15,7 +15,7 @@ use ibc/auth.{AuthToken}
 use ibc/client/ics_007_tendermint_client/cached/identity as cache_identity
 use ibc/client/ics_007_tendermint_client/cached/types.{CacheDatum} as cache_types
 use ibc/core/ics_025_handler_interface/host_state.{
-  Active, HostStateDatum, ModuleRegistration, host_state_token_name,
+  is_active, HostStateDatum, ModuleRegistration, host_state_token_name,
 }
 use ibc/core/ics_025_handler_interface/ibc_state_commitment
 use ibc/migration/auth as migration
@@ -542,7 +542,7 @@ validator implementation_registry {
         expect host: HostStateDatum =
           validator_utils.get_inline_datum(input.output)
         expect host.nft_policy == old.host_policy
-        expect host.control.shutdown == Active
+        expect is_active(host.control.shutdown)
         expect Some(registration) =
           pairs.get_first(host.control.port_registry, "transfer")
         expect
@@ -758,7 +758,7 @@ validator implementation_registry {
         expect host: HostStateDatum =
           validator_utils.get_inline_datum(input.output)
         expect host.nft_policy == old.host_policy
-        expect host.control.shutdown == Active
+        expect is_active(host.control.shutdown)
         expect
           pairs.get_first(host.control.port_registry, "transfer") == Some(
             registration,

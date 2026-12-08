@@ -21,7 +21,7 @@ export const WIRE_SCHEMA_ROOTS = Object.freeze([
 // `update --version` must not update this pin. Changing it requires reviewing
 // decoder support and the transition for existing deployments separately.
 export const DESTINATION_WIRE_SCHEMA_FINGERPRINT =
-  'sha256:b576f49042da52f431f2f200a4f88801e4a50b4191e296e98ac40e89903c0f2a';
+  'sha256:1d0a42b610397539d2a822d4d1ef15e6615c4a821cfe19fa59752119060029d6';
 
 export const LOCK_FORMAT_VERSION = 1;
 export const DEFAULT_BLUEPRINT_PATH = 'cardano/onchain/plutus.json';

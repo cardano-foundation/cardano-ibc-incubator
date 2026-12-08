@@ -58,6 +58,7 @@ export interface PacketLaneDeployment {
   statePolicy: string;
   laneCount: number;
   voucherPolicy?: string;
+  issuanceOpen?: boolean;
   historyWitness?: Data;
   channel: UTxO;
   connection: UTxO;
@@ -461,7 +462,7 @@ function channelIdentity(deployment: Pick<PacketLaneDeployment, "channel">) {
 /** Admission spends only the user's funding. It has no protocol state inputs. */
 export async function buildTransferIntent(
   lucid: LucidEvolution,
-  deployment: Pick<PacketLaneDeployment, "channel" | "guardAddress">,
+  deployment: Pick<PacketLaneDeployment, "channel" | "guardAddress" | "issuanceOpen">,
   request: FundedTransfer,
 ) {
   const { port, channelId } = channelIdentity(deployment);
@@ -490,6 +491,9 @@ export async function buildTransferIntent(
     receiver: request.receiver,
     sender: owner.hash,
   };
+  if (deployment.issuanceOpen === false && !data.denom.startsWith(`${port}/${channelId}/`)) {
+    throw new Error("New voucher issuance is locked. Only voucher returns can be sent.");
+  }
   stringifyIcs20PacketData(data);
   const intent = record(
     fromText(port),
@@ -1625,6 +1629,7 @@ export function usableTransferIntent(
       decoded.some((value, index) => fromText(value) !== fields.fields[index])
     ) return false;
     const [denom, amount, sender, receiver, memo] = decoded;
+    if (deployment.issuanceOpen === false && !denom.startsWith(`${port}/${channelId}/`)) return false;
     if (!/^[1-9][0-9]*$/.test(amount) || sender !== datum.fields[2]) {
       return false;
     }

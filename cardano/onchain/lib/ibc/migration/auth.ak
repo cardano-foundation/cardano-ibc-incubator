@@ -484,5 +484,5 @@ pub fn host_control_witness(
 
 pub fn is_host_control(raw: Data) -> Bool {
   let tag = builtin.un_constr_data(raw).1st
-  tag == 3 || tag == 8 || tag == 9 || tag == 11 || tag == 12
+  tag == 3 || tag == 8 || tag == 9 || tag == 11 || tag == 12 || (tag >= 14 && tag <= 16)
 }

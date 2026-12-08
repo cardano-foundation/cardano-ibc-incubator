@@ -68,6 +68,9 @@ export const HostStateRedeemerSchema = Data.Enum([
     }),
   }),
   Data.Literal("UpgradeChannel"),
+  Data.Literal("EnableMintLock"),
+  Data.Literal("ProposeMintUnlock"),
+  Data.Literal("ApplyMintUnlock"),
 ]);
 
 export type HostStateRedeemer = Data.Static<typeof HostStateRedeemerSchema>;

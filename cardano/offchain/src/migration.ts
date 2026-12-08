@@ -13,7 +13,7 @@ import {
   Registry,
   type RegistryRedeemer,
 } from "../types/plutus/Migration.ts";
-import { HostStateDatum } from "../types/plutus/HostState.ts";
+import { HostStateDatum, isShuttingDown } from "../types/plutus/HostState.ts";
 import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
 import { MigrationInventory } from "./migration-inventory.ts";
 import type { DeploymentPlan, PlannedValidator } from "./deployment-plan.ts";
@@ -179,7 +179,7 @@ export async function prepareMigration(
   const hostUtxo = await lucid.utxoByUnit(registry.host_policy + HOST_NAME);
   const host = Data.from(hostUtxo.datum!, HostStateDatum);
   const registration = host.control.port_registry.get(fromText("transfer"));
-  if (!registration || host.control.shutdown !== "Active") {
+  if (!registration || isShuttingDown(host.control.shutdown)) {
     throw new Error("Active authenticated transfer port is required");
   }
   const root = await lucid.utxoByUnit(unitOf(registration.module_token));
@@ -294,7 +294,7 @@ export async function authorizeMigration(
   const transferCredential =
     observed.registry.current.addresses[4].payment_credential;
   if (
-    !registration || state.control.shutdown !== "Active" ||
+    !registration || isShuttingDown(state.control.shutdown) ||
     state.nft_policy !== observed.registry.host_policy ||
     !("Script" in transferCredential) ||
     registration.module_script_hash !== transferCredential.Script[0]

@@ -44,6 +44,7 @@ describe('packet reference collection', () => {
       packetState: { state, batch, guard, laneCount: 16, configToken: { policyId: 'config', name: 'token' }, operations: { send: operation } },
       validators: { mintVoucher: voucher, verifyProof: proof, ...(split ? { verifyMembership: membership } : {}) },
       hostStateNFT: { policyId: 'host', name: 'token' },
+      migration: { registryUnit: 'registrytoken' },
     };
     const data = (unit: string) => ({ ...ref(unit), address: 'data', assets: { lovelace: 5_000_000n, [unit]: 1n }, datum: unit });
     const lucid = {
@@ -54,7 +55,7 @@ describe('packet reference collection', () => {
       findUtxoByUnit: jest.fn(async (unit: string) => data(unit)),
       decodeDatum: jest.fn(async (_datum: string, kind: string) => kind === 'channel'
         ? { state: { channel: { connection_hops: ['connection-0'] } } }
-        : { state: { client_id: '07-tendermint-0' } }),
+        : kind === 'host_state' ? { control: { shutdown: 'MintLocked' } } : { state: { client_id: '07-tendermint-0' } }),
       lucid: { utxosByOutRef: jest.fn(async (refs: Array<{ txHash: string; outputIndex: number }>) => refs.map((entry) => ({ ...entry, address: 'reference', assets: { lovelace: 5_000_000n } }))) },
     };
     const service = new PacketLaneService({ getOrThrow: () => manifest } as any, lucid as any, {} as any, {} as any, {} as any, {} as any);
@@ -65,7 +66,8 @@ describe('packet reference collection', () => {
     const f = fixture();
     const deployment = await f.service.deployment('channel-0');
     expect(f.lucid.lucid.utxosByOutRef.mock.calls).toEqual([[[f.operation.refUtxo]], [[f.proof.refUtxo]]]);
-    expect(deployment.scripts.map((u) => u.datum)).toEqual(['configtoken', 'hosttoken']);
+    expect(deployment.scripts.map((u) => u.datum)).toEqual(['configtoken', 'hosttoken', 'registrytoken']);
+    expect(deployment.issuanceOpen).toBe(false);
     expect(deployment.membershipVerifier).toBeUndefined();
     expect(deployment.proofVerifier.policy).toBe(f.proof.scriptHash);
     await deployment.resolveScriptReferences!([f.batch.scriptHash, f.guard.scriptHash]);
@@ -84,7 +86,7 @@ describe('packet reference collection', () => {
       reference: expect.objectContaining(f.membership.refUtxo),
     });
     expect(deployment.proofVerifier.policy).toBe(f.proof.scriptHash);
-    expect(deployment.scripts.map((u) => u.datum)).toEqual(['configtoken', 'hosttoken']);
+    expect(deployment.scripts.map((u) => u.datum)).toEqual(['configtoken', 'hosttoken', 'registrytoken']);
     expect(f.lucid.lucid.utxosByOutRef).toHaveBeenCalledWith([f.membership.refUtxo]);
   });
 
@@ -288,6 +290,16 @@ describe('default funded packet batches', () => {
     pending[0].datum.fields[0] = { malformed: true };
     const response = await service.batch(request);
     expect(response.intent_tx_hashes).toEqual(['bb', 'cc']);
+  });
+
+  it('offers cancellation for a blocked deposit and still batches voucher returns', async () => {
+    jest.mocked(service.deployment).mockResolvedValue({ guardAddress: 'guard', issuanceOpen: false } as any);
+    jest.mocked(usableTransferIntent).mockImplementation((input, deployment) =>
+      deployment.issuanceOpen !== false || input.txHash === 'cc',
+    );
+    await expect(service.batch(request)).rejects.toThrow('owner can cancel');
+    const result = await service.batch({ ...request, intent_tx_hash: '' });
+    expect(result.intent_tx_hashes).toEqual(['cc']);
   });
 
   it('requires canonical spending evidence when an intent disappears', async () => {
