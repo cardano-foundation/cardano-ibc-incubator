@@ -100,9 +100,9 @@ func boundedPrepare(encoding injcodec.EncodingConfig, address string) {
 	database := dbm.NewMemDB()
 	ms := store.NewCommitMultiStore(database, log.NewNopLogger(), metrics.NewNoOpMetrics())
 	keys := []*storetypes.KVStoreKey{storetypes.NewKVStoreKey("subject"), storetypes.NewKVStoreKey("substitute")}
-	ms.MountStoreWithDB(lc.SharedStoreKey, storetypes.StoreTypeIAVL, database)
+	ms.MountStoreWithDB(lc.SharedStoreKey, storetypes.StoreTypeIAVL, nil)
 	for _, key := range keys {
-		ms.MountStoreWithDB(key, storetypes.StoreTypeIAVL, database)
+		ms.MountStoreWithDB(key, storetypes.StoreTypeIAVL, nil)
 	}
 	must(ms.LoadLatestVersion())
 	ctx := sdk.Context{}.WithMultiStore(ms).WithBlockTime(time.Now().Add(-5 * time.Minute)).WithBlockHeight(1).WithChainID("injective-777").WithGasMeter(storetypes.NewInfiniteGasMeter()).WithEventManager(sdk.NewEventManager())

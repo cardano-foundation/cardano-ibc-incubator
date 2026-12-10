@@ -77,6 +77,8 @@ Injective checks each proposal during setup. Each sample starts a fresh process,
 
 The [local Apple M5 results](evidence/block-budget-macos-arm64/summary.json) include [all 500 samples](evidence/block-budget-macos-arm64/samples.jsonl.gz).
 
+In 20 paired Linux replays of the 867-transaction block containing the epoch 661 certificate, p95 finalize-and-commit time was 343 ms with blst and 340 ms with gnark on amd64. On arm64 it was 316 ms and 321 ms respectively. Both verifiers committed the same app hash and charged 115,395,617 gas on each host. The gnark verifier met the 10% p95 regression budget for this workload. [Native Linux benchmark runs](https://github.com/cardano-foundation/cardano-ibc-incubator/actions/runs/48136194544)
+
 ### Mithril certificate workloads
 
 With mainnet parameters, a 315,425-byte certificate with 250 contributing signers used 23,262,241 gas in the Go core. A 617,473-byte certificate with 504 contributing signers used 38,843,017. The second fits the 880,000-byte message limit. It exceeds the 36 million gas default in the standalone verifier and `cmd/bootstrap`. The [Gateway now allows 50 million gas](https://github.com/cardano-foundation/cardano-ibc-incubator/commit/c7e838a34aabc9dd3a5b1a48d373d7d052289613) per offline verification pass. The Rust reference harness generated and verified both proofs with 2,661 registered signers. They use synthetic stake and omit optional aggregator metadata. JP's simulation with the real stake distribution selected about 250 signers and averaged 527 KiB for the full certificate. [Fixture generator](../mithril-reference/README.md) · [Upstream simulation](https://github.com/IntersectMBO/mithril/issues/3748#issuecomment-7479104481)
