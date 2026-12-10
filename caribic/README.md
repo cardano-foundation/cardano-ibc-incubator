@@ -368,7 +368,7 @@ OGMIOS_API_KEY=<your-ogmios-api-key>
 
 For Preview, use `preview-node.play.dev.cardano.org:3001`, Preview Kupo/Ogmios endpoints, and `--network preview`. The first successful checkpoint write records the selected network alongside the chain id, magic, and checkpoint. Do not reuse one network's env file for the other: stop the whole current stack, start again from `.env.example`, configure the target endpoints, and generate a new checkpoint before switching.
 
-**Where the Demeter API keys go:** the unauthenticated host forms shown above require separate `KUPO_API_KEY` and `OGMIOS_API_KEY` values. Caribic and the Gateway authenticate Kupo's base host with the `dmtr-api-key` header; for Ogmios HTTP JSON-RPC they derive Demeter's authenticated `<ogmios-api-key>.<base-host>` URL because header authentication on the base host can time out. Hermes uses the same split for its independent signing checks. If either configured endpoint already uses its matching key-in-hostname form, Caribic does not also create or pass a header-key file for it. Non-Demeter providers follow their own authentication rules. You may instead export `CARIBIC_CARDANO_NETWORK=preprod` together with `CARIBIC_KUPO_API_KEY` / `CARIBIC_OGMIOS_API_KEY` before `caribic start`; the network marker is mandatory for process overrides so stale Preprod values cannot cross into Preview. If you later run the transfer dApp (step 8), configured key values remain server-only and are passed there as `IBC_SWAP_KUPO_API_KEY` / `IBC_SWAP_OGMIOS_API_KEY`.
+**Where the Demeter API keys go:** the unauthenticated host forms shown above require separate `KUPO_API_KEY` and `OGMIOS_API_KEY` values. Caribic and the Gateway authenticate Kupo's base host with the `dmtr-api-key` header; for Ogmios HTTP JSON-RPC they derive Demeter's authenticated `<ogmios-api-key>.<base-host>` URL because header authentication on the base host can time out. Hermes uses the same split for its independent signing checks. If either configured endpoint already uses its matching key-in-hostname form, Caribic does not also create or pass a header-key file for it. Non-Demeter providers follow their own authentication rules. You may instead export `CARIBIC_CARDANO_NETWORK=preprod` together with `CARIBIC_KUPO_API_KEY` / `CARIBIC_OGMIOS_API_KEY` before `caribic start`; the network marker is mandatory for process overrides so stale Preprod values cannot cross into Preview. If you later run the transfer dApp (step 8), configured key values remain server-only and are passed there as `IBC_TRANSFER_KUPO_API_KEY` / `IBC_TRANSFER_OGMIOS_API_KEY`.
 
 **Where the Blockfrost project id goes:** set `CARDANO_BLOCKFROST_PROJECT_ID=<id>` in `cardano/gateway/.env`. The `yaci-checkpoint --network ...` command also accepts `CARIBIC_BLOCKFROST_PROJECT_ID`, `CARDANO_BLOCKFROST_PROJECT_ID`, or `BLOCKFROST_PROJECT_ID` from the process environment. When using a process override with `caribic start`, set `CARIBIC_CARDANO_NETWORK=preprod` or `preview` too so credentials cannot cross networks. Caribic uses the project id for checkpoint queries, while Gateway uses it for epoch and pool history.
 
@@ -456,14 +456,14 @@ cp env .env
 Set at minimum:
 
 ```bash
-NEXT_PUBLIC_IBC_SWAP_MODE=testnet
+NEXT_PUBLIC_IBC_TRANSFER_MODE=testnet
 NEXT_PUBLIC_CARDANO_NETWORK=preprod
 NEXT_PUBLIC_CARDANO_CHAIN_ID=1
 NEXT_PUBLIC_CARDANO_IBC_CHAIN_ID=cardano-preprod
 NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT=http://localhost:8000
-IBC_SWAP_KUPMIOS_URL=<preprod-kupo-url>,<preprod-ogmios-url>
-IBC_SWAP_KUPO_API_KEY=<your-kupo-api-key>
-IBC_SWAP_OGMIOS_API_KEY=<your-ogmios-api-key>
+IBC_TRANSFER_KUPMIOS_URL=<preprod-kupo-url>,<preprod-ogmios-url>
+IBC_TRANSFER_KUPO_API_KEY=<your-kupo-api-key>
+IBC_TRANSFER_OGMIOS_API_KEY=<your-ogmios-api-key>
 ```
 
 Then:
@@ -474,7 +474,7 @@ HUSKY=0 yarn && yarn dev
 
 (`HUSKY=0` skips the git-hooks install script, which fails inside the monorepo because the dapp client has no `.git` of its own. Also make sure each variable appears only once in `.env` — dotenv keeps the first occurrence, so leftover template placeholders above your real values win.)
 
-With `IBC_SWAP_BASE_PATH` unset, the app serves at `http://localhost:3000/transfer` and the root URL redirects there. If you set `IBC_SWAP_BASE_PATH`, do so before starting the development server and include that prefix in the browser URL.
+With `IBC_TRANSFER_BASE_PATH` unset, the app serves at `http://localhost:3000/transfer` and the root URL redirects there. If you set `IBC_TRANSFER_BASE_PATH`, do so before starting the development server and include that prefix in the browser URL.
 
 To run a transfer in the browser:
 

@@ -92,7 +92,7 @@ test('synthetic deployment contains mandatory startup identities without changin
 });
 
 // Docker is mocked here. The image workflow invokes the same CLI with real Docker.
-for (const component of ['gateway', 'hermes', 'swap-client']) {
+for (const component of ['gateway', 'hermes', 'transfer-client']) {
   for (const fail of [false, true]) {
     test(component + ' orchestrator pins image ID, isolates networking and cleans up' + (fail ? ' after probe failure' : ''), async () => {
       const dir = await mkdtemp(join(tmpdir(), 'image-smoke-test-'));

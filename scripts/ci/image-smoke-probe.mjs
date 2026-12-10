@@ -27,7 +27,7 @@ if (component === 'gateway') {
   for (const kind of ['protocol', 'timing', 'references', 'host', 'datum', 'registry', 'registryDatum', 'entities', 'history']) {
     assert.ok(observed[kind] > 0, 'Startup did not exercise ' + kind);
   }
-} else if (component === 'swap-client') {
+} else if (component === 'transfer-client') {
   const runtime = await response.text();
   assert.match(runtime, /"NEXT_PUBLIC_CARDANO_NETWORK":"preview"/);
   assert.match(runtime, /"NEXT_PUBLIC_CARDANO_CHAIN_ID":"2"/);

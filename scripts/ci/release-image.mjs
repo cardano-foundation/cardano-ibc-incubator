@@ -10,8 +10,8 @@ const words = (value = '') => value.trim().split(/\s+/u).filter(Boolean);
 
 export function releaseImageConfig(env, preflightOnly = false) {
   const { COMPONENT: component, IMAGE_TAG: imageTag, IMAGE_ID: imageId } = env;
-  if (!['gateway', 'hermes', 'swap-client'].includes(component)) {
-    throw new Error('COMPONENT must be gateway, hermes or swap-client');
+  if (!['gateway', 'hermes', 'transfer-client'].includes(component)) {
+    throw new Error('COMPONENT must be gateway, hermes or transfer-client');
   }
   if (!imageTag || imageTag.length > 128 || !versionPattern.test(imageTag)) {
     throw new Error('IMAGE_TAG must be a version tag such as v1.2.3');

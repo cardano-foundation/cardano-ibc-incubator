@@ -8,7 +8,7 @@
       "include": [
         "refs/tags/gateway/v*",
         "refs/tags/hermes/v*",
-        "refs/tags/swap-client/v*"
+        "refs/tags/transfer-client/v*"
       ],
       "exclude": []
     }

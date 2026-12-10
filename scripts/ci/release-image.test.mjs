@@ -135,7 +135,7 @@ test('release tag rules forbid updates and deletion without blocking creation', 
   assert.equal(ruleset.enforcement, 'active');
   assert.deepEqual(ruleset.bypass_actors, []);
   assert.deepEqual(ruleset.conditions.ref_name, {
-    include: ['refs/tags/gateway/v*', 'refs/tags/hermes/v*', 'refs/tags/swap-client/v*'],
+    include: ['refs/tags/gateway/v*', 'refs/tags/hermes/v*', 'refs/tags/transfer-client/v*'],
     exclude: [],
   });
   assert.deepEqual(ruleset.rules, [{ type: 'update' }, { type: 'deletion' }]);

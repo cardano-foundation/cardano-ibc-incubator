@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// Usage: node scripts/ci/image-smoke.mjs gateway|hermes|swap-client LOCAL_IMAGE
+// Usage: node scripts/ci/image-smoke.mjs gateway|hermes|transfer-client LOCAL_IMAGE
 // No chain services, registry credentials or application source are mounted.
 const [component, image] = process.argv.slice(2);
-assert.ok(['gateway', 'hermes', 'swap-client'].includes(component) && image,
-  'Usage: image-smoke.mjs gateway|hermes|swap-client LOCAL_IMAGE');
+assert.ok(['gateway', 'hermes', 'transfer-client'].includes(component) && image,
+  'Usage: image-smoke.mjs gateway|hermes|transfer-client LOCAL_IMAGE');
 const execute = promisify(execFile);
 const docker = async (...args) => (await execute('docker', args, {
   encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024,
@@ -98,10 +98,10 @@ try {
       await docker('cp', manifest, app + ':/tmp/image-smoke-manifest.json');
     } else {
       const env = {
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'testnet', NEXT_PUBLIC_CARDANO_NETWORK: 'preview',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'testnet', NEXT_PUBLIC_CARDANO_NETWORK: 'preview',
         NEXT_PUBLIC_CARDANO_CHAIN_ID: '2', NEXT_PUBLIC_CARDANO_IBC_CHAIN_ID: 'cardano-preview',
         NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL: 'https://example.invalid/manifest.json',
-        IBC_SWAP_KUPMIOS_INTERNAL_URL: 'https://kupo.example.invalid,https://ogmios.example.invalid',
+        IBC_TRANSFER_KUPMIOS_INTERNAL_URL: 'https://kupo.example.invalid,https://ogmios.example.invalid',
       };
       app = await create('app', Object.entries(env).flatMap(([key, value]) => ['-e', key + '=' + value]));
     }

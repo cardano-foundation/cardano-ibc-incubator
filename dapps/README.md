@@ -17,7 +17,7 @@ The explorer UI remains optional and is not part of the default Caribic stack.
 Use the dedicated frontend compose stack to run either UI outside Caribic:
 
 ```bash
-docker compose -f dapps/docker-compose.yml up --build ibc-swap-client
+docker compose -f dapps/docker-compose.yml up --build ibc-transfer-client
 docker compose -f dapps/docker-compose.yml up --build ibc-explorer
 ```
 
@@ -53,6 +53,6 @@ starting the service, for example:
 
 ```bash
 export IBC_EXPLORER_HOST_PORT=18080
-export IBC_SWAP_GATEWAY_ENDPOINT=http://localhost:8000
-docker compose -f dapps/docker-compose.yml up --build ibc-swap-client
+export IBC_TRANSFER_GATEWAY_ENDPOINT=http://localhost:8000
+docker compose -f dapps/docker-compose.yml up --build ibc-transfer-client
 ```

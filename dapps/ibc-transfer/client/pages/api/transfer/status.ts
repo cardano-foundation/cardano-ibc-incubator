@@ -98,7 +98,7 @@ function resolveServerRestEndpoint(
 
   // The Next API runs server-side, so local browser endpoints may need a Docker host alias.
   const internalLoopbackHost =
-    process.env.IBC_SWAP_LOCALHOST_INTERNAL_HOST ||
+    process.env.IBC_TRANSFER_LOCALHOST_INTERNAL_HOST ||
     (GATEWAY_TX_BUILDER_ENDPOINT.includes('host.docker.internal')
       ? 'host.docker.internal'
       : '');

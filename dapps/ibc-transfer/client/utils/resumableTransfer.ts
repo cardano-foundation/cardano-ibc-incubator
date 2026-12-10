@@ -3,7 +3,10 @@ import type { NetworkItemProps } from '@/components/NetworkItem/NetworkItem';
 import type { TransferTokenItemProps } from '@/components/TransferTokenItem/TransferTokenItem';
 import type { FundedIntent } from './cardanoIntent';
 
-const RESUMABLE_TRANSFER_STORAGE_KEY = 'ibc-swap:resumable-transfer:v1';
+const RESUMABLE_TRANSFER_STORAGE_KEY = 'ibc-transfer:resumable-transfer:v1';
+// Used only to import or clear a transfer saved before the dApp was renamed.
+const previousStorageKey = 'ibc-swap:resumable-transfer:v1';
+const previousRecoveryKeys = createStore('ibc-swap-recovery', 'keys');
 
 export type ResumableTransferRecord = {
   version: 1;
@@ -29,7 +32,7 @@ export type ResumableTransferRecord = {
 
 const canUseBrowserStorage = (): boolean => typeof window !== 'undefined';
 
-const recoveryKeys = createStore('ibc-swap-recovery', 'keys');
+const recoveryKeys = createStore('ibc-transfer-recovery', 'keys');
 const keyName = 'transfer-record';
 
 async function encryptTransferRecord(record: ResumableTransferRecord) {
@@ -64,34 +67,66 @@ async function encryptTransferRecord(record: ResumableTransferRecord) {
 
 async function decodeStoredRecord(
   value: string,
-): Promise<Partial<ResumableTransferRecord>> {
-  const saved = JSON.parse(value);
-  if (saved.version !== 2) return saved;
-  const key = await get<CryptoKey>(keyName, recoveryKeys);
-  if (!key) throw new Error('Transfer recovery key is unavailable.');
-  const data = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: new Uint8Array(saved.iv) },
-    key,
-    new Uint8Array(saved.ciphertext),
-  );
-  return JSON.parse(new TextDecoder().decode(data));
+  keys = recoveryKeys,
+): Promise<ResumableTransferRecord | null> {
+  let record = JSON.parse(value);
+  if (record.version === 2) {
+    const key = await get<CryptoKey>(keyName, keys);
+    if (!key) throw new Error('Transfer recovery key is unavailable.');
+    const data = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(record.iv) },
+      key,
+      new Uint8Array(record.ciphertext),
+    );
+    record = JSON.parse(new TextDecoder().decode(data));
+  }
+  if (
+    record.version !== 1 ||
+    !record.sourceTxHash ||
+    !record.sourceChainId ||
+    !record.destinationChainId
+  ) {
+    return null;
+  }
+  return record;
 }
+
+// Storage can be full or blocked; that must never fail a submitted transfer.
+const tryBrowserUpdate = (operation: () => void): boolean => {
+  try {
+    operation();
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const readStoredRecord = async (): Promise<ResumableTransferRecord | null> => {
   if (!canUseBrowserStorage()) return null;
   try {
-    const value = window.localStorage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY);
-    if (!value) return null;
-    const record = await decodeStoredRecord(value);
-    if (
-      record.version !== 1 ||
-      !record.sourceTxHash ||
-      !record.sourceChainId ||
-      !record.destinationChainId
-    ) {
-      return null;
+    const storage = window.localStorage;
+    const value = storage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY);
+    if (value) return await decodeStoredRecord(value);
+
+    const previous = storage.getItem(previousStorageKey);
+    if (!previous) return null;
+    const record = await decodeStoredRecord(previous, previousRecoveryKeys);
+    if (!record) return null;
+
+    // New transfers may already use a different key in IndexedDB.
+    const encrypted = await encryptTransferRecord(record).catch(() => null);
+    const current = storage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY);
+    if (current) return await decodeStoredRecord(current);
+    if (storage.getItem(previousStorageKey) !== previous) return null;
+    if (encrypted) {
+      tryBrowserUpdate(() => {
+        storage.setItem(RESUMABLE_TRANSFER_STORAGE_KEY, encrypted);
+        if (storage.getItem(RESUMABLE_TRANSFER_STORAGE_KEY) === encrypted) {
+          storage.removeItem(previousStorageKey);
+        }
+      });
     }
-    return record as ResumableTransferRecord;
+    return record;
   } catch {
     return null;
   }
@@ -143,16 +178,6 @@ export type PersistResumableTransferResult = {
   urlUpdated: boolean;
 };
 
-// Storage can be full or blocked; that must never fail a submitted transfer.
-const tryBrowserUpdate = (operation: () => void): boolean => {
-  try {
-    operation();
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 export const persistResumableTransfer = async (
   record: ResumableTransferRecord,
   requireStorage = false,
@@ -191,6 +216,7 @@ export const persistResumableTransfer = async (
 
 export const clearResumableTransfer = (): void => {
   if (!canUseBrowserStorage()) return;
+  tryBrowserUpdate(() => window.localStorage.removeItem(previousStorageKey));
   tryBrowserUpdate(() =>
     window.localStorage.removeItem(RESUMABLE_TRANSFER_STORAGE_KEY),
   );

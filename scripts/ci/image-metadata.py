@@ -135,7 +135,7 @@ def select_components(publish):
         env = fixture_env(directory, REF_TYPE="branch", GITHUB_EVENT_NAME="push")
         run(["bash", "-eo", "pipefail", "-c", step["run"]], directory, env)
         images = json.loads(read_outputs(directory / "output")["images"])
-    if not images or {image["component"] for image in images} != {"gateway", "hermes", "swap-client"}:
+    if not images or {image["component"] for image in images} != {"gateway", "hermes", "transfer-client"}:
         raise ValueError("Expected the publishing workflow to select all three image components")
     return images
 

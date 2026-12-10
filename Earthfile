@@ -11,7 +11,7 @@ IMPORT --allow-privileged github.com/cardano-foundation/cf-gha-workflows/./earth
 # (chains/injective/injective-core) is neither vendored in this repo nor
 # declared as a git submodule.
 # Gateway, Hermes and IBC Transfer share .github/workflows/publish.yaml.
-ARG --global DOCKER_IMAGES_TARGETS="gateway hermes swap-client"
+ARG --global DOCKER_IMAGES_TARGETS="gateway hermes transfer-client"
 ARG --global DOCKER_IMAGES_PREFIX="cardano-ibc"
 ARG --global DOCKER_IMAGES_EXTRA_TAGS=""
 ARG --global DOCKER_REGISTRIES=""
@@ -72,9 +72,9 @@ hermes:
 # IBC Transfer client (Next.js dApp). Dockerfile context is the repo root: it
 # copies packages/* alongside dapps/ibc-transfer/client.
 # ---------------------------------------------------------------------------
-swap-client:
+transfer-client:
   ARG EARTHLY_TARGET_NAME
-  LET DOCKER_IMAGE_NAME=${DOCKER_IMAGES_PREFIX}-swap-client
+  LET DOCKER_IMAGE_NAME=${DOCKER_IMAGES_PREFIX}-transfer-client
 
   WAIT
     FROM DOCKERFILE -f dapps/ibc-transfer/client/Dockerfile .

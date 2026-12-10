@@ -60,8 +60,8 @@ const rateLimitBuckets = new Map<string, RateLimitBucket>();
 
 const splitConfiguredOrigins = (): string[] =>
   [
-    process.env.IBC_SWAP_CARDANO_TRANSFER_ALLOWED_ORIGINS,
-    process.env.IBC_SWAP_ALLOWED_ORIGINS,
+    process.env.IBC_TRANSFER_CARDANO_TRANSFER_ALLOWED_ORIGINS,
+    process.env.IBC_TRANSFER_ALLOWED_ORIGINS,
     process.env.NEXT_PUBLIC_APP_ORIGIN,
   ]
     .flatMap((value) => value?.split(',') ?? [])
