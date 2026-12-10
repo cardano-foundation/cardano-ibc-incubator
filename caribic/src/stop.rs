@@ -187,7 +187,7 @@ pub fn stop_dapp(project_root_path: &Path) {
         Some(IBC_SWAP_DAPP_SERVICE),
         true,
     );
-    remove_named_containers(containers.as_slice(), "IBC Swap dapp");
+    remove_named_containers(containers.as_slice(), "IBC Transfer dApp");
 }
 
 pub fn stop_cardano_network(project_root_path: &Path) -> Result<(), String> {

@@ -96,11 +96,11 @@ jobs:
                 images='[{"component":"hermes","version_directory":"relayer/crates/relayer-cli"}]'
                 ;;
               swap-client)
-                images='[{"component":"swap-client","version_directory":"dapps/ibc-swap/client"}]'
+                images='[{"component":"swap-client","version_directory":"dapps/ibc-transfer/client"}]'
                 ;;
             esac
           else
-            images='[{"component":"gateway","version_directory":"cardano/gateway"},{"component":"hermes","version_directory":"relayer/crates/relayer-cli"},{"component":"swap-client","version_directory":"dapps/ibc-swap/client"}]'
+            images='[{"component":"gateway","version_directory":"cardano/gateway"},{"component":"hermes","version_directory":"relayer/crates/relayer-cli"},{"component":"swap-client","version_directory":"dapps/ibc-transfer/client"}]'
             if [[ -n "${DIFF_BASE_SHA:-}" && -n "${DIFF_HEAD_SHA:-}" ]] &&
                git diff --quiet --ignore-submodules=none --no-ext-diff \
                  "${DIFF_BASE_SHA}...${DIFF_HEAD_SHA}" -- \

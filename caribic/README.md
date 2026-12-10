@@ -53,7 +53,7 @@ Starts services. Run `caribic --help` to see an actively maintained exhaustive l
 
 With no target, `caribic start` behaves like `caribic start all`: it starts the
 network and bridge stack (including Gateway and Hermes), then starts the IBC
-Swap dapp after those dependencies are ready. Local DevKit startup currently skips the dapp.
+Transfer dApp after those dependencies are ready. Local DevKit startup currently skips the dapp.
 
 Examples:
 
@@ -368,7 +368,7 @@ OGMIOS_API_KEY=<your-ogmios-api-key>
 
 For Preview, use `preview-node.play.dev.cardano.org:3001`, Preview Kupo/Ogmios endpoints, and `--network preview`. The first successful checkpoint write records the selected network alongside the chain id, magic, and checkpoint. Do not reuse one network's env file for the other: stop the whole current stack, start again from `.env.example`, configure the target endpoints, and generate a new checkpoint before switching.
 
-**Where the Demeter API keys go:** the unauthenticated host forms shown above require separate `KUPO_API_KEY` and `OGMIOS_API_KEY` values. Caribic and the Gateway authenticate Kupo's base host with the `dmtr-api-key` header; for Ogmios HTTP JSON-RPC they derive Demeter's authenticated `<ogmios-api-key>.<base-host>` URL because header authentication on the base host can time out. Hermes uses the same split for its independent signing checks. If either configured endpoint already uses its matching key-in-hostname form, Caribic does not also create or pass a header-key file for it. Non-Demeter providers follow their own authentication rules. You may instead export `CARIBIC_CARDANO_NETWORK=preprod` together with `CARIBIC_KUPO_API_KEY` / `CARIBIC_OGMIOS_API_KEY` before `caribic start`; the network marker is mandatory for process overrides so stale Preprod values cannot cross into Preview. If you later run the swap dapp (step 8), configured key values remain server-only and are passed there as `IBC_SWAP_KUPO_API_KEY` / `IBC_SWAP_OGMIOS_API_KEY`.
+**Where the Demeter API keys go:** the unauthenticated host forms shown above require separate `KUPO_API_KEY` and `OGMIOS_API_KEY` values. Caribic and the Gateway authenticate Kupo's base host with the `dmtr-api-key` header; for Ogmios HTTP JSON-RPC they derive Demeter's authenticated `<ogmios-api-key>.<base-host>` URL because header authentication on the base host can time out. Hermes uses the same split for its independent signing checks. If either configured endpoint already uses its matching key-in-hostname form, Caribic does not also create or pass a header-key file for it. Non-Demeter providers follow their own authentication rules. You may instead export `CARIBIC_CARDANO_NETWORK=preprod` together with `CARIBIC_KUPO_API_KEY` / `CARIBIC_OGMIOS_API_KEY` before `caribic start`; the network marker is mandatory for process overrides so stale Preprod values cannot cross into Preview. If you later run the transfer dApp (step 8), configured key values remain server-only and are passed there as `IBC_SWAP_KUPO_API_KEY` / `IBC_SWAP_OGMIOS_API_KEY`.
 
 **Where the Blockfrost project id goes:** set `CARDANO_BLOCKFROST_PROJECT_ID=<id>` in `cardano/gateway/.env`. The `yaci-checkpoint --network ...` command also accepts `CARIBIC_BLOCKFROST_PROJECT_ID`, `CARDANO_BLOCKFROST_PROJECT_ID`, or `BLOCKFROST_PROJECT_ID` from the process environment. When using a process override with `caribic start`, set `CARIBIC_CARDANO_NETWORK=preprod` or `preview` too so credentials cannot cross networks. Caribic uses the project id for checkpoint queries, while Gateway uses it for epoch and pool history.
 
@@ -394,7 +394,7 @@ To replace the deployer, use `caribic deployer nominate-deployer --manifest <bri
 
 After the on-chain activation delay, run `caribic deployer graduate-deployer --manifest <bridge-manifest.json> --submit` with a funded executor. Neither the deployer nor the governors need to sign this execution. `caribic deployer inspect --manifest <bridge-manifest.json>` shows the approval and its time bounds. Governance can cancel a pending approval with `caribic deployer cancel`. See [deployer graduation](../docs/state-preserving-redeployment.md#deployer-graduation) for authority and compatibility rules.
 
-This starts postgres and the Yaci history services, deploys the IBC validators to preprod (artifacts exported to `manifests/preprod/`), starts the Gateway (gRPC on 5001), Hermes daemon, and IBC Swap dapp, and injects the `injective-888` chain block (public sentry endpoints) into `~/.hermes/config.toml`. Verify with:
+This starts postgres and the Yaci history services, deploys the IBC validators to preprod (artifacts exported to `manifests/preprod/`), starts the Gateway (gRPC on 5001), Hermes daemon, and IBC Transfer dApp, and injects the `injective-888` chain block (public sentry endpoints) into `~/.hermes/config.toml`. Verify with:
 
 ```bash
 caribic health-check
@@ -433,12 +433,12 @@ caribic demo token-transfer --chain injective --network testnet
 
 This sends a Cardano mock token to Injective and independently sends funded INJ to Cardano.
 
-### 8. Run the swap dapp against preprod + Injective testnet
+### 8. Run IBC Transfer on Cardano Preprod and Injective testnet
 
-The IBC swap dapp has a dedicated `testnet` mode for exactly this topology (see `dapps/ibc-swap/client/README.md`):
+The IBC Transfer dApp uses `testnet` mode for this route. [Transfer dApp configuration](../dapps/ibc-transfer/client/README.md)
 
 If you used `caribic start --network preprod` in step 4, the dapp is already
-running in `testnet` mode at `http://localhost:3000/swap`. To rebuild or restart
+running in `testnet` mode at `http://localhost:3000/transfer`. To rebuild or restart
 only the dapp, run:
 
 ```bash
@@ -449,7 +449,7 @@ To run the dapp as a standalone development process instead, configure it
 manually:
 
 ```bash
-cd dapps/ibc-swap/client
+cd dapps/ibc-transfer/client
 cp env .env
 ```
 
@@ -478,7 +478,7 @@ With `IBC_SWAP_BASE_PATH` unset, the app serves at `http://localhost:3000/transf
 
 To run a transfer in the browser:
 
-1. Open `http://localhost:3000/swap`.
+1. Open `http://localhost:3000/transfer`.
 2. Install a Cardano wallet extension (for example VESPR, Eternl, or Lace), switch it to the **preprod** network, and fund the address via the [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet/).
 3. Install a Cosmos wallet extension (for example Keplr or Leap). The dapp suggests the Injective testnet chain to the wallet on connect; approve the "add chain" prompt. Fund the `inj...` address via the [Injective testnet faucet](https://testnet.faucet.injective.network/).
 4. Connect both wallets from the header.

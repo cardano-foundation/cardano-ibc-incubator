@@ -17,9 +17,9 @@
 !packages/**
 
 !dapps/
-!dapps/ibc-swap/
-!dapps/ibc-swap/client/
-!dapps/ibc-swap/client/**
+!dapps/ibc-transfer/
+!dapps/ibc-transfer/client/
+!dapps/ibc-transfer/client/**
 
 !proto-types/
 !proto-types/**

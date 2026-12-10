@@ -7,6 +7,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import { registry, aminoTypes } from '@/configs/cosmosSigning';
 import { useEffect, useMemo, useState } from 'react';
 
+import Head from 'next/head';
 import App, {
   type AppContext,
   type AppInitialProps,
@@ -171,6 +172,9 @@ function MyApp({ Component, pageProps }: AppProps) {
 
   return (
     <ChakraProvider theme={theme}>
+      <Head>
+        <title>IBC Transfer</title>
+      </Head>
       {cosmosWalletsReady ? (
         <ChainProvider
           key={cosmosWalletProviderKey}

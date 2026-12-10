@@ -45,14 +45,14 @@ function validateRemoteKupmiosAuth(environment) {
   );
   if (!kupmiosUrl) {
     throw new Error(
-      'Public IBC Swap mode requires IBC_SWAP_KUPMIOS_INTERNAL_URL or IBC_SWAP_KUPMIOS_URL.',
+      'Public IBC Transfer mode requires IBC_SWAP_KUPMIOS_INTERNAL_URL or IBC_SWAP_KUPMIOS_URL.',
     );
   }
 
   const endpoints = kupmiosUrl.split(',').map((value) => value.trim());
   if (endpoints.length !== 2 || endpoints.some((endpoint) => !endpoint)) {
     throw new Error(
-      'Public IBC Swap mode requires exactly one Kupo URL and one Ogmios URL.',
+      'Public IBC Transfer mode requires exactly one Kupo URL and one Ogmios URL.',
     );
   }
   for (const [label, endpoint] of [
@@ -65,7 +65,7 @@ function validateRemoteKupmiosAuth(environment) {
         throw new Error('unsupported endpoint');
       }
     } catch {
-      throw new Error(`Public IBC Swap mode has an invalid ${label} URL.`);
+      throw new Error(`Public IBC Transfer mode has an invalid ${label} URL.`);
     }
   }
   const [kupoEndpoint, ogmiosEndpoint] = endpoints;
@@ -114,7 +114,7 @@ function selectPublicRuntimeEnvironment(environment) {
 function requireBrowserRuntimeEnvironment(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(
-      'IBC Swap runtime configuration failed to load; refusing to use build-time network defaults.',
+      'IBC Transfer runtime configuration failed to load (refusing to use build-time network defaults).',
     );
   }
   return value;

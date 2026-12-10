@@ -43,7 +43,7 @@ pub(crate) enum LightClientTest {
 
 #[derive(clap::ValueEnum, Clone, Debug, PartialEq)]
 enum StartTarget {
-    /// Starts the network and bridge, plus the IBC Swap dapp where supported
+    /// Starts the network and bridge, plus the IBC Transfer dApp where supported
     All,
     /// Starts the managed Cardano network/runtime services
     Network,
@@ -51,7 +51,7 @@ enum StartTarget {
     Bridge,
     /// Starts only the Gateway service
     Gateway,
-    /// Starts only the IBC Swap dapp
+    /// Starts only the IBC Transfer dApp
     Dapp,
     /// Starts only the Hermes relayer
     Relayer,
@@ -65,7 +65,7 @@ enum StopTarget {
     Network,
     /// Tears down the gateway and relayer
     Bridge,
-    /// Stops only the IBC Swap dapp
+    /// Stops only the IBC Transfer dApp
     Dapp,
     /// Stops the demo services
     Demo,
@@ -155,7 +155,7 @@ enum Commands {
     Check,
     /// Installs missing local prerequisites on macOS or Ubuntu Linux
     Install,
-    /// Starts bridge components. No argument starts the network and bridge, plus the IBC Swap dapp where supported. DevKit uses the Cosmos CLI workflow
+    /// Starts bridge components. No argument starts the network and bridge, plus the IBC Transfer dApp where supported. DevKit uses the Cosmos CLI workflow
     Start {
         #[arg(value_enum)]
         target: Option<StartTarget>,

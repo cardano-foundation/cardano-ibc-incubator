@@ -2,7 +2,7 @@ services:
   ibc-swap-client:
     build:
       context: ..
-      dockerfile: dapps/ibc-swap/client/Dockerfile
+      dockerfile: dapps/ibc-transfer/client/Dockerfile
       args:
         BASE_PATH: ${IBC_SWAP_BASE_PATH:-}
     init: true

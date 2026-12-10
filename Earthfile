@@ -69,15 +69,15 @@ hermes:
      --DOCKER_REGISTRIES="${DOCKER_REGISTRIES}"
 
 # ---------------------------------------------------------------------------
-# IBC swap client (Next.js dApp). Dockerfile context is the repo root: it
-# copies packages/* alongside dapps/ibc-swap/client.
+# IBC Transfer client (Next.js dApp). Dockerfile context is the repo root: it
+# copies packages/* alongside dapps/ibc-transfer/client.
 # ---------------------------------------------------------------------------
 swap-client:
   ARG EARTHLY_TARGET_NAME
   LET DOCKER_IMAGE_NAME=${DOCKER_IMAGES_PREFIX}-swap-client
 
   WAIT
-    FROM DOCKERFILE -f dapps/ibc-swap/client/Dockerfile .
+    FROM DOCKERFILE -f dapps/ibc-transfer/client/Dockerfile .
   END
   WAIT
     SAVE IMAGE ${DOCKER_IMAGE_NAME}

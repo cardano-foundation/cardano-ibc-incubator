@@ -55,7 +55,7 @@ pub fn run_stop(
         }
         Some(StopTarget::Dapp) => {
             stop::stop_dapp(project_root_path);
-            logger::log("\nIBC Swap dapp stopped successfully");
+            logger::log("\nIBC Transfer dApp stopped successfully");
         }
         Some(StopTarget::Network) => {
             network_down(project_root_path)?;

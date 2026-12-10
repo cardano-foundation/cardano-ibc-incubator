@@ -966,7 +966,7 @@ def draw_architecture() -> Image.Image:
 
     # Row 1
     arch_panel(c, 40, 30, 290, 190, "Users", "moving tokens between chains", PINK)
-    arch_item(c, 58, 90, 254, 52, "Frontend dapps", "ibc-swap, ibc-explorer", PINK)
+    arch_item(c, 58, 90, 254, 52, "Frontend dapps", "ibc-transfer, ibc-explorer", PINK)
     arch_item(c, 58, 152, 254, 52, "User wallet", "CIP-30, signs transfers", PINK)
 
     arch_panel(c, 390, 30, 400, 190, "Hermes relayer",

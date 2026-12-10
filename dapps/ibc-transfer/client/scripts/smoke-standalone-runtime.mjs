@@ -14,7 +14,7 @@ async function assertRuntimeReadinessRejectsMissingDemeterKeys() {
   const invalidOrigin = `http://127.0.0.1:${invalidPort}`;
   const invalidServer = spawn(
     process.execPath,
-    ['.next/standalone/dapps/ibc-swap/client/server.js'],
+    ['.next/standalone/dapps/ibc-transfer/client/server.js'],
     {
       env: {
         ...process.env,
@@ -79,7 +79,7 @@ await assertRuntimeReadinessRejectsMissingDemeterKeys();
 
 const server = spawn(
   process.execPath,
-  ['.next/standalone/dapps/ibc-swap/client/server.js'],
+  ['.next/standalone/dapps/ibc-transfer/client/server.js'],
   {
     env: {
       ...process.env,
@@ -132,6 +132,7 @@ try {
   const htmlResponse = await fetch(`${origin}${basePath}/transfer`);
   assert.equal(htmlResponse.status, 200);
   const html = await htmlResponse.text();
+  assert.match(html, /<title>IBC Transfer<\/title>/);
   assert.match(html, /data-cardano-network="preview"/);
   assert.match(html, /data-cardano-chain-id="2"/);
   assert.match(

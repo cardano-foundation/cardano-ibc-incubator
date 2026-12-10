@@ -75,7 +75,7 @@ The repository is organized around these main areas:
 - `relayer`: A [Hermes](https://hermes.informal.systems/) fork with a native Cardano `ChainEndpoint` implementation.
 - `caribic`: The CLI for configuring, starting, stopping, and testing the local bridge stack.
 - `chains`: Managed Cardano and counterparty-chain runtime configuration, including the [pinned ibc-go compatibility profiles](chains/cosmos/README.md).
-- `dapps`: Optional swap and explorer frontends.
+- `dapps`: Optional transfer and explorer frontends.
 - `packages` and `proto-types`: Shared application packages and generated protocol bindings.
 - `docs`, `studies`, and `manifests`: Design documentation, analysis, and tracked deployment artifacts.
 
