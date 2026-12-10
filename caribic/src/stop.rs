@@ -179,12 +179,12 @@ pub fn stop_gateway(project_root_path: &Path) {
 }
 
 pub fn stop_dapp(project_root_path: &Path) {
-    const IBC_SWAP_DAPP_SERVICE: &str = "ibc-swap-client";
+    const IBC_TRANSFER_DAPP_SERVICE: &str = "ibc-swap-client";
     let dapps_path = project_root_path.join("dapps");
     let containers = compose_project_container_names(
         dapps_path.as_path(),
         &dapp_project(project_root_path),
-        Some(IBC_SWAP_DAPP_SERVICE),
+        Some(IBC_TRANSFER_DAPP_SERVICE),
         true,
     );
     remove_named_containers(containers.as_slice(), "IBC Transfer dApp");

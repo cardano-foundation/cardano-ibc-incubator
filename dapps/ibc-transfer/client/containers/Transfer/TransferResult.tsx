@@ -11,7 +11,7 @@ import RightArrowIcon from '@/assets/icons/Arrow-right.svg';
 import TimerIcon from '@/assets/icons/timer.svg';
 import TransferContext from '@/contexts/TransferContext';
 import { TokenAmountUnit, TokenLabel } from '@/components/TokenLabel';
-import { IBC_SWAP_MODE, dappApiPath } from '@/configs/runtime';
+import { IBC_TRANSFER_MODE, dappApiPath } from '@/configs/runtime';
 import {
   runtimeChainLabel,
   runtimeRouteChainIds,
@@ -807,7 +807,7 @@ export const TransferResult = ({
               </Text>
             </Box>
           )}
-          {IBC_SWAP_MODE !== 'local' && !transferStatus && (
+          {IBC_TRANSFER_MODE !== 'local' && !transferStatus && (
             <Text fontSize={12} lineHeight="18px" color={COLOR.neutral_2}>
               Live packet status is starting. The source transaction link is
               still available while the bridge history catches up.

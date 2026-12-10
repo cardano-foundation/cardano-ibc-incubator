@@ -29,10 +29,10 @@ use zeroize::Zeroizing;
 
 const GATEWAY_HTTP_READINESS_ATTEMPTS: u32 = 4;
 const GATEWAY_HTTP_READINESS_RETRY_INTERVAL_MILLIS: u64 = 5000;
-const IBC_SWAP_DAPP_SERVICE: &str = "ibc-swap-client";
-const IBC_SWAP_DAPP_DEFAULT_HOST_PORT: u16 = 3000;
-const IBC_SWAP_DAPP_READINESS_ATTEMPTS: u32 = 60;
-const IBC_SWAP_DAPP_READINESS_INTERVAL_MILLIS: u64 = 2000;
+const IBC_TRANSFER_DAPP_SERVICE: &str = "ibc-swap-client";
+const IBC_TRANSFER_DAPP_DEFAULT_HOST_PORT: u16 = 3000;
+const IBC_TRANSFER_DAPP_READINESS_ATTEMPTS: u32 = 60;
+const IBC_TRANSFER_DAPP_READINESS_INTERVAL_MILLIS: u64 = 2000;
 const YACI_HEALTH_CHECK_ATTEMPTS: u32 = 36;
 const YACI_HEALTH_CHECK_INTERVAL_MILLIS: u64 = 5000;
 const HERMES_BRIDGE_MANIFEST_PLACEHOLDER: &str = "'__CARDANO_BRIDGE_MANIFEST_PATH__'";
@@ -62,7 +62,7 @@ fn get_docker_env_vars() -> Vec<(&'static str, String)> {
     vec![("UID", uid), ("GID", gid)]
 }
 
-fn ibc_swap_cardano_chain_id(network: config::CoreCardanoNetwork) -> &'static str {
+fn ibc_transfer_cardano_chain_id(network: config::CoreCardanoNetwork) -> &'static str {
     match network {
         config::CoreCardanoNetwork::Local => "42",
         config::CoreCardanoNetwork::Preprod => "1",
@@ -70,7 +70,7 @@ fn ibc_swap_cardano_chain_id(network: config::CoreCardanoNetwork) -> &'static st
     }
 }
 
-fn ibc_swap_cardano_ibc_chain_id(network: config::CoreCardanoNetwork) -> &'static str {
+fn ibc_transfer_cardano_ibc_chain_id(network: config::CoreCardanoNetwork) -> &'static str {
     match network {
         config::CoreCardanoNetwork::Local => "cardano-devnet",
         config::CoreCardanoNetwork::Preprod => "cardano-preprod",
@@ -78,14 +78,14 @@ fn ibc_swap_cardano_ibc_chain_id(network: config::CoreCardanoNetwork) -> &'stati
     }
 }
 
-fn ibc_swap_mode(network: config::CoreCardanoNetwork) -> &'static str {
+fn ibc_transfer_mode(network: config::CoreCardanoNetwork) -> &'static str {
     match network {
         config::CoreCardanoNetwork::Local => "local",
         config::CoreCardanoNetwork::Preprod | config::CoreCardanoNetwork::Preview => "testnet",
     }
 }
 
-fn ibc_swap_host_port() -> Result<u16, String> {
+fn ibc_transfer_host_port() -> Result<u16, String> {
     match std::env::var("IBC_SWAP_HOST_PORT")
         .ok()
         .or_else(|| running_dapp_env_value("IBC_SWAP_HOST_PORT"))
@@ -96,11 +96,11 @@ fn ibc_swap_host_port() -> Result<u16, String> {
                 value.trim()
             )
         }),
-        _ => Ok(IBC_SWAP_DAPP_DEFAULT_HOST_PORT),
+        _ => Ok(IBC_TRANSFER_DAPP_DEFAULT_HOST_PORT),
     }
 }
 
-fn normalize_ibc_swap_base_path(value: Option<&str>) -> Result<String, String> {
+fn normalize_ibc_transfer_base_path(value: Option<&str>) -> Result<String, String> {
     let base_path = value.unwrap_or_default().trim();
     if base_path.is_empty() {
         return Ok(String::new());
@@ -118,11 +118,11 @@ fn normalize_ibc_swap_base_path(value: Option<&str>) -> Result<String, String> {
     Ok(base_path.to_string())
 }
 
-fn ibc_swap_base_path() -> Result<String, String> {
+fn ibc_transfer_base_path() -> Result<String, String> {
     let configured = std::env::var("IBC_SWAP_BASE_PATH")
         .ok()
         .or_else(|| running_dapp_env_value("IBC_SWAP_BASE_PATH"));
-    normalize_ibc_swap_base_path(configured.as_deref())
+    normalize_ibc_transfer_base_path(configured.as_deref())
 }
 
 fn running_dapp_env_value(key: &str) -> Option<String> {
@@ -145,7 +145,7 @@ fn running_dapp_env_value(key: &str) -> Option<String> {
         .find_map(|line| line.strip_prefix(prefix.as_str()).map(str::to_string))
 }
 
-fn ibc_swap_dapp_url_for(port: u16, base_path: &str) -> String {
+fn ibc_transfer_dapp_url_for(port: u16, base_path: &str) -> String {
     format!("http://localhost:{port}{base_path}/transfer")
 }
 
@@ -189,10 +189,10 @@ fn redact_endpoint_in_message(message: &str, endpoint: &str) -> String {
     redacted
 }
 
-pub(crate) fn ibc_swap_dapp_url() -> String {
-    let port = ibc_swap_host_port().unwrap_or(IBC_SWAP_DAPP_DEFAULT_HOST_PORT);
-    let base_path = ibc_swap_base_path().unwrap_or_default();
-    ibc_swap_dapp_url_for(port, base_path.as_str())
+pub(crate) fn ibc_transfer_dapp_url() -> String {
+    let port = ibc_transfer_host_port().unwrap_or(IBC_TRANSFER_DAPP_DEFAULT_HOST_PORT);
+    let base_path = ibc_transfer_base_path().unwrap_or_default();
+    ibc_transfer_dapp_url_for(port, base_path.as_str())
 }
 
 fn managed_cardano_network_running(cardano_dir: &Path) -> bool {
@@ -2244,7 +2244,7 @@ pub fn start_dapp(
     clean: bool,
     core_cardano_network: config::CoreCardanoNetwork,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    ibc_swap_base_path()?;
+    ibc_transfer_base_path()?;
     let dapps_dir = project_root_path.join("dapps");
     if !dapps_dir.join("docker-compose.yml").exists() {
         return Err("Cannot start the IBC Transfer dApp without dapps/docker-compose.yml".into());
@@ -2274,7 +2274,7 @@ pub fn start_dapp(
         );
         run_dapp_compose_command(
             dapps_dir.as_path(),
-            &["compose", "rm", "-f", "-s", IBC_SWAP_DAPP_SERVICE],
+            &["compose", "rm", "-f", "-s", IBC_TRANSFER_DAPP_SERVICE],
             core_cardano_network,
         )?;
     }
@@ -2285,14 +2285,14 @@ pub fn start_dapp(
     );
     run_dapp_compose_command(
         dapps_dir.as_path(),
-        &["compose", "up", "-d", "--build", IBC_SWAP_DAPP_SERVICE],
+        &["compose", "up", "-d", "--build", IBC_TRANSFER_DAPP_SERVICE],
         core_cardano_network,
     )?;
 
     let mut dapp_ready = false;
     let mut last_status = "IBC Transfer dApp readiness checks have not completed yet".to_string();
 
-    for attempt in 0..IBC_SWAP_DAPP_READINESS_ATTEMPTS {
+    for attempt in 0..IBC_TRANSFER_DAPP_READINESS_ATTEMPTS {
         let (ready, status) = check_dapp_service_readiness();
         last_status = status;
         if ready {
@@ -2300,15 +2300,15 @@ pub fn start_dapp(
             break;
         }
 
-        if attempt + 1 < IBC_SWAP_DAPP_READINESS_ATTEMPTS {
+        if attempt + 1 < IBC_TRANSFER_DAPP_READINESS_ATTEMPTS {
             thread::sleep(Duration::from_millis(
-                IBC_SWAP_DAPP_READINESS_INTERVAL_MILLIS,
+                IBC_TRANSFER_DAPP_READINESS_INTERVAL_MILLIS,
             ));
             log_or_show_progress(
                 &format!(
                     "Waiting for IBC Transfer dApp readiness... ({}/{})",
                     attempt + 1,
-                    IBC_SWAP_DAPP_READINESS_ATTEMPTS
+                    IBC_TRANSFER_DAPP_READINESS_ATTEMPTS
                 ),
                 &optional_progress_bar,
             );
@@ -2328,7 +2328,7 @@ pub fn start_dapp(
     }
 
     log_or_show_progress(
-        &format!("IBC Transfer dApp is ready at {}", ibc_swap_dapp_url()),
+        &format!("IBC Transfer dApp is ready at {}", ibc_transfer_dapp_url()),
         &optional_progress_bar,
     );
 
@@ -2344,9 +2344,9 @@ fn run_dapp_compose_command(
     args: &[&str],
     core_cardano_network: config::CoreCardanoNetwork,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let cardano_chain_id = ibc_swap_cardano_chain_id(core_cardano_network);
-    let cardano_ibc_chain_id = ibc_swap_cardano_ibc_chain_id(core_cardano_network);
-    let dapp_mode = ibc_swap_mode(core_cardano_network);
+    let cardano_chain_id = ibc_transfer_cardano_chain_id(core_cardano_network);
+    let cardano_ibc_chain_id = ibc_transfer_cardano_ibc_chain_id(core_cardano_network);
+    let dapp_mode = ibc_transfer_mode(core_cardano_network);
     let mut command = Command::new("docker");
     command
         .current_dir(dapps_dir)
@@ -2452,7 +2452,7 @@ fn dump_dapp_startup_logs(dapps_dir: &Path, optional_progress_bar: &Option<Progr
     let compose_ps = run_command_capture(Command::new("docker").current_dir(dapps_dir).args([
         "compose",
         "ps",
-        IBC_SWAP_DAPP_SERVICE,
+        IBC_TRANSFER_DAPP_SERVICE,
     ]));
     match compose_ps {
         Ok(output) if !output.trim().is_empty() => {
@@ -2473,7 +2473,7 @@ fn dump_dapp_startup_logs(dapps_dir: &Path, optional_progress_bar: &Option<Progr
         "logs",
         "--tail",
         "200",
-        IBC_SWAP_DAPP_SERVICE,
+        IBC_TRANSFER_DAPP_SERVICE,
     ]));
     match compose_logs {
         Ok(output) if !output.trim().is_empty() => {
@@ -3263,11 +3263,11 @@ fn check_dapp_service_readiness() -> (bool, String) {
         );
     }
 
-    let port = match ibc_swap_host_port() {
+    let port = match ibc_transfer_host_port() {
         Ok(port) => port,
         Err(error) => return (false, error),
     };
-    let base_path = match ibc_swap_base_path() {
+    let base_path = match ibc_transfer_base_path() {
         Ok(base_path) => base_path,
         Err(error) => return (false, error),
     };
@@ -3283,7 +3283,7 @@ fn check_dapp_service_readiness() -> (bool, String) {
     if endpoint_responds(url.as_str()) {
         (
             true,
-            format!("Next.js UI reachable at {}", ibc_swap_dapp_url()),
+            format!("Next.js UI reachable at {}", ibc_transfer_dapp_url()),
         )
     } else {
         (
@@ -3400,12 +3400,13 @@ fn parse_pid_and_command(line: &str) -> Option<(u32, String)> {
 mod tests {
     use super::{
         cardano_network_switch_blockers, demeter_endpoint_requires_header_key,
-        hermes_signing_sources, ibc_swap_dapp_url_for, inject_bridge_manifest_path,
-        inject_hermes_signing_sources, local_offchain_environment, normalize_ibc_swap_base_path,
-        ogmios_http_url, persist_optional_hermes_api_key, public_cardano_services,
-        redact_endpoint_in_message, redact_external_endpoint, require_bridge_manifest_path,
-        resolve_hermes_signing_endpoint_auth, snapshot_hermes_bridge_manifest,
-        write_owner_only_file, DemeterSigningAuthentication, HermesSigningSources,
+        hermes_signing_sources, ibc_transfer_dapp_url_for, inject_bridge_manifest_path,
+        inject_hermes_signing_sources, local_offchain_environment,
+        normalize_ibc_transfer_base_path, ogmios_http_url, persist_optional_hermes_api_key,
+        public_cardano_services, redact_endpoint_in_message, redact_external_endpoint,
+        require_bridge_manifest_path, resolve_hermes_signing_endpoint_auth,
+        snapshot_hermes_bridge_manifest, write_owner_only_file, DemeterSigningAuthentication,
+        HermesSigningSources,
     };
     use crate::config::Services;
     use std::path::Path;
@@ -3782,16 +3783,16 @@ mod tests {
 
     #[test]
     fn dapp_base_path_is_validated_and_included_in_the_ui_url() {
-        assert_eq!(normalize_ibc_swap_base_path(None).unwrap(), "");
+        assert_eq!(normalize_ibc_transfer_base_path(None).unwrap(), "");
         assert_eq!(
-            normalize_ibc_swap_base_path(Some(" /ibc ")).unwrap(),
+            normalize_ibc_transfer_base_path(Some(" /ibc ")).unwrap(),
             "/ibc"
         );
         for invalid in ["ibc", "/", "/ibc/", "//ibc", "/ibc?mode=test"] {
-            assert!(normalize_ibc_swap_base_path(Some(invalid)).is_err());
+            assert!(normalize_ibc_transfer_base_path(Some(invalid)).is_err());
         }
         assert_eq!(
-            ibc_swap_dapp_url_for(3000, "/ibc"),
+            ibc_transfer_dapp_url_for(3000, "/ibc"),
             "http://localhost:3000/ibc/transfer"
         );
     }

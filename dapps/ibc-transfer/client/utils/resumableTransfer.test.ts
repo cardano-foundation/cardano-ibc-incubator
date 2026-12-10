@@ -29,7 +29,7 @@ const withBrowser = async (
   run: () => void | Promise<void>,
 ) => {
   const original = (globalThis as any).window;
-  browserLocation.href = 'https://swap.example/transfer';
+  browserLocation.href = 'https://transfer.example/transfer';
   browserLocation.search = '';
   (globalThis as any).window = {
     localStorage: storage,

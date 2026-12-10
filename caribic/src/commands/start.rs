@@ -7,7 +7,7 @@ use crate::{
     chains, config, logger,
     start::{
         build_aiken_validators_if_needed, build_hermes_if_needed, deploy_contracts,
-        deploy_public_cardano_bridge, ibc_swap_dapp_url, start_dapp, start_gateway,
+        deploy_public_cardano_bridge, ibc_transfer_dapp_url, start_dapp, start_gateway,
         start_hermes_daemon, start_relayer,
     },
     utils::{prompt_runtime_deployer_sk, query_balance},
@@ -571,7 +571,7 @@ pub async fn run_start(
         match start_dapp(project_root_path, clean, core_cardano_network) {
             Ok(_) => logger::log(&format!(
                 "PASS: IBC Transfer dApp started (Next.js UI at {})",
-                ibc_swap_dapp_url()
+                ibc_transfer_dapp_url()
             )),
             Err(error) => {
                 return fail_and_stop_started_services(
