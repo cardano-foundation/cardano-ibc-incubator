@@ -3,6 +3,7 @@ name: Compare Injective Mithril backends
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'cosmos/cardano-probabilistic-light-client-*/**'
       - 'chains/cosmos/patch_cardano_probabilistic_light_client.sh'
@@ -29,6 +30,13 @@ jobs:
         with:
           go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
           cache-dependency-path: cosmos/cardano-probabilistic-light-client-v8/go.sum
+      - name: Use the verifier candidate for this draft replay
+        if: github.event.pull_request.draft && github.head_ref == 'test/injective-mithril-backend-replay'
+        run: |
+          git fetch --depth=1 --no-tags origin 5d4246946d56c8f8b7011464c01afe1fc73e894a
+          core=cosmos/cardano-probabilistic-light-client-core
+          git restore --source=FETCH_HEAD -- "$core/go.mod" "$core/mithril"
+
       - name: Build both Injective binaries
         run: |
           tests/injective-probabilistic-lifecycle/block-budget/build.sh "$RUNNER_TEMP/build"
