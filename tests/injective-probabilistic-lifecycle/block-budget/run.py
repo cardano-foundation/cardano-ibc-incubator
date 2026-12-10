@@ -46,7 +46,11 @@ def prepare(build, root):
 def prepare_seed(build, root, address):
     node, probe = build / 'injectived', build / 'probe'
     home = root / 'seed'
-    run([probe, 'checkpoint-prepare', root])
+    # The control client's bootstrap signer hands over to the real epoch 661 key.
+    certs = REPO / 'cosmos/cardano-probabilistic-light-client-core/testdata/mithril'
+    with gzip.open(certs / 'mainnet-epoch-660-certificate.json.gz') as stream:
+        parts = json.load(stream)['protocol_message']['message_parts']
+    run([probe, 'checkpoint-prepare', root, parts['next_aggregate_verification_key'], parts['next_protocol_parameters']])
     run([probe, 'key', root / 'operator.hex'])
 
     def cli(*args, **kwargs):
@@ -65,13 +69,6 @@ def prepare_seed(build, root, address):
     app = genesis['app_state']
     app['txfees']['params'] = read(PROFILE / 'txfees-params.json')['params']
     bootstrap = read(root / 'bootstrap.json')
-    # A separate fixture client trusts the signing state recorded in mainnet epoch 660.
-    certs = REPO / 'cosmos/cardano-probabilistic-light-client-core/testdata/mithril'
-    with gzip.open(certs / 'mainnet-epoch-660-certificate.json.gz') as stream:
-        parts = json.load(stream)['protocol_message']['message_parts']
-    bootstrap['clients'][1]['client_state'].update(mithril_epoch='661',
-        mithril_aggregate_verification_key=parts['next_aggregate_verification_key'],
-        mithril_protocol_parameters_hash=parts['next_protocol_parameters'])
     with gzip.open(certs / 'mainnet-epoch-661-certificate.json.gz') as stream:
         (root / 'certificate.json').write_bytes(stream.read())
     app['08-cardano-probabilistic'] = bootstrap['shared_objects']
