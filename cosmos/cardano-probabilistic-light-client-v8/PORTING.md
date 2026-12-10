@@ -37,7 +37,11 @@ and external tests alone do not require publishing a new light-client module.
 
 Only snapshot storage version `2` is supported. The `storage_version` field is a format marker and is not a mode selector. Version `0` records are rejected. There is no automatic migration path from inline records. Such deployments need a separately audited host migration or new clients and routes.
 
-The Mithril verifier uses gnark-crypto with either cgo setting. To select the previous blst verifier, build with `CGO_ENABLED=1` and `-tags=mithril_blst`. For distributed amd64 binaries built with blst use `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"`. Set `GOAMD64=v1` and avoid CPU-specific compiler flags such as `-march=native`. These settings belong to the host build. Importing the light-client module cannot set C compiler flags for its BLST dependency.
+Each partner chain can choose either supported Mithril verifier and should use the same one across its validators. Both `CGO_ENABLED=0` and `CGO_ENABLED=1` use `gnark-crypto` by default. Building with `CGO_ENABLED=1` and `-tags=mithril_blst` selects `blst`. BLS point decoding speed can vary between the two libraries, but both use the same gas schedule.
+
+Choose the build that fits your chain’s existing dependencies. For example, a chain that already uses `gnark-crypto` and builds without cgo can keep `CGO_ENABLED=0` and use the default verifier without adding a C toolchain or `blst`.
+
+For distributed amd64 binaries built with blst use `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"`. Set `GOAMD64=v1` and avoid CPU-specific compiler flags such as `-march=native`. These settings belong to the host build. Importing the light-client module cannot set C compiler flags for its BLST dependency.
 
 For blst builds, run `bash scripts/ci/check-blst-portability.sh` from the incubator checkout on Linux with Go, a C compiler and `qemu-user`. It requires a non-portable control to fail at BLST startup without ADX, then checks portable signature verification and mainnet certificates with and without ADX. Our Gateway publication job also tests the exact preparation binary extracted from the built image. Partner releases must separately test their actual host binary, for example `qemu-x86_64 -cpu Nehalem ./injectived version` with its runtime libraries available, and retain the tested artifact hash. Passing the module tests does not certify an externally built Injective binary.
 
