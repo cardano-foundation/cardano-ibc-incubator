@@ -1,4 +1,8 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { normalizeBridgeManifestConfig } from './bridgeManifest';
+import { normalizeBridgeManifest } from './index';
 import assert from 'node:assert/strict';
 import { Constr, credentialToAddress, Data, type LucidEvolution, type UTxO, validatorToScriptHash, type TxBuilder } from '@lucid-evolution/lucid';
 import { BridgeMigrationInProgressError, migrationReference, type MigrationRuntimeDeployment, requireMigrationConfig, withClientRecoveryApproval } from './migrationRuntime';
@@ -164,4 +168,19 @@ test('recovery rejects unapproved, stale, early, expired and retargeted decision
   await assert.rejects(f.build(undefined, hash(11)+'cc'), /different subject/);
   Object.assign(f.deployment.migration!, { profile: 'cardano-ibc-compatible-v4' });
   await assert.rejects(f.build(), /Unsupported or incomplete/);
+});
+
+test('gateway discovery preserves the governance authority for the dApp builder', () => {
+  const path = resolve(__dirname, '../../../manifests/preview/cardano-preview-bridge-manifest.json');
+  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  const authority = raw.migration.governanceAuthority;
+  const expected = {
+    address: authority.address,
+    refUtxo: { txHash: authority.refUtxo.txHash, outputIndex: authority.refUtxo.outputIndex },
+  };
+  const { bridgeManifest } = normalizeBridgeManifestConfig(raw);
+  assert.deepEqual(bridgeManifest.migration.governanceAuthority, expected);
+  // The HTTP response is a JSON document. The persisted operator manifest also carries the script.
+  const builder = normalizeBridgeManifest(JSON.parse(JSON.stringify(bridgeManifest)));
+  assert.deepEqual(builder.deployment.migration.governanceAuthority, expected);
 });
