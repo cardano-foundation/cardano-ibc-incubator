@@ -142,6 +142,11 @@ try {
   );
   assert.doesNotMatch(html, /data-cardano-network="(?:devnet|preprod)"/);
 
+  const admin = await fetch(`${origin}${basePath}/admin`);
+  assert.equal(admin.status, 200);
+  const invalidSession = await fetch(`${origin}${basePath}/api/cardano/governance/invalid`);
+  assert.equal(invalidSession.status, 404, serverOutput);
+
   const swapResponse = await fetch(`${origin}${basePath}/swap`, {
     redirect: 'manual',
   });

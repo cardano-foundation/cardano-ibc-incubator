@@ -9,9 +9,12 @@ services:
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - governance-sessions:/var/lib/ibc-governance
     ports:
       - "${IBC_TRANSFER_HOST_PORT:-3000}:3000"
     environment:
+      IBC_TRANSFER_GOVERNANCE_DIR: /var/lib/ibc-governance
       IBC_TRANSFER_BASE_PATH: ${IBC_TRANSFER_BASE_PATH:-}
       IBC_TRANSFER_HOST_PORT: ${IBC_TRANSFER_HOST_PORT:-3000}
       NEXT_PUBLIC_IBC_TRANSFER_MODE: ${IBC_TRANSFER_MODE:-local}
@@ -50,3 +53,6 @@ networks:
   default:
     name: ${CARDANO_DOCKER_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
     external: ${CARDANO_DOCKER_NETWORK_EXTERNAL:-false}
+
+volumes:
+  governance-sessions:

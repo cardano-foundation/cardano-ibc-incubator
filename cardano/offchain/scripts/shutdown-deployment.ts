@@ -53,10 +53,10 @@ import {
   isShuttingDown,
 } from "../types/index.ts";
 
-type MintLockCommand =
-  | "mint-lock"
-  | "propose-mint-unlock"
-  | "apply-mint-unlock";
+import {
+  type MintLockAction as MintLockCommand,
+  prepareMintLock,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/mintLock.ts";
 
 type Command =
   | MintLockCommand
@@ -1252,93 +1252,16 @@ export async function buildMintLockTx(
   command: MintLockCommand,
   signers: string[] = [],
 ) {
-  const hostUtxo = await getHostStateUtxo(lucid, deployment);
-  const current = decodeHostStateDatum(hostUtxo);
-  const mode = current.control.shutdown;
-  if (isShuttingDown(mode)) throw new Error("Shutdown is permanent");
-
-  const refs = await shutdownRegistryReference(
+  const hostStateNFT = deployment.hostStateNFT;
+  if (!hostStateNFT) throw new Error("Missing bridge HostState NFT");
+  const { tx } = await prepareMintLock(
     lucid,
-    deployment,
-    command === "mint-lock",
+    { ...deployment, hostStateNFT },
+    deployment.migration?.governanceAuthority,
+    command,
+    signers,
   );
-  const registry = Data.from(refs[0].datum!, Registry);
-  const now = Date.now();
-  const validFrom = lucid.slotToUnixTime(lucid.unixTimeToSlot(now));
-  const validTo = lucid.slotToUnixTime(
-    lucid.unixTimeToSlot(now + TX_VALIDITY_WINDOW_MS),
-  );
-  if (
-    command !== "apply-mint-unlock" &&
-    BigInt(
-        registry.governance.signers.filter((key) => signers.includes(key))
-          .length,
-      ) < registry.governance.quorum
-  ) {
-    throw new Error("Specify the governance quorum with --signers");
-  }
-
-  let shutdown: HostStateDatumType["control"]["shutdown"];
-  let redeemer: HostStateRedeemerType;
-  switch (command) {
-    case "mint-lock":
-      if (mode === "MintLocked") throw new Error("MintLock is already active");
-      shutdown = "MintLocked";
-      redeemer = "EnableMintLock";
-      break;
-    case "propose-mint-unlock":
-      if (mode === "Active") throw new Error("MintLock is not active");
-      shutdown = {
-        MintUnlockPending: {
-          ready_at: BigInt(validTo) + registry.governance.delay_ms,
-          registry_nonce: registry.nonce,
-          emergency_epoch: registry.emergency.epoch,
-        },
-      };
-      redeemer = "ProposeMintUnlock";
-      break;
-    case "apply-mint-unlock": {
-      if (typeof mode !== "object") {
-        throw new Error("No pending reopening vote");
-      }
-      const ticket = mode.MintUnlockPending;
-      if (BigInt(validFrom) < ticket.ready_at) {
-        throw new Error("The reopening delay has not elapsed");
-      }
-      if (
-        ticket.registry_nonce !== registry.nonce ||
-        ticket.emergency_epoch !== registry.emergency.epoch
-      ) {
-        throw new Error("The reopening vote is stale");
-      }
-      if ((registry.emergency.mask & 1n) !== 0n) {
-        throw new Error("Bridge traffic is emergency-restricted");
-      }
-      shutdown = "Active";
-      redeemer = "ApplyMintUnlock";
-      break;
-    }
-  }
-  const updated = {
-    ...current,
-    state: {
-      ...current.state,
-      version: current.state.version + 1n,
-      last_update_time: BigInt(validTo),
-    },
-    control: { ...current.control, shutdown },
-  };
-  return buildHostControlTx(
-    lucid,
-    deployment,
-    hostUtxo,
-    updated,
-    redeemer,
-    refs,
-    [...new Set(signers)],
-    validFrom,
-    validTo,
-  );
+  return tx;
 }
 
 export async function enterShutdown(
