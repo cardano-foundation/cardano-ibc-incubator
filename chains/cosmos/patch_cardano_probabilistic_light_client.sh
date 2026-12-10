@@ -104,7 +104,8 @@ mkdir -p "${CLIENT_DIR}"
   tar \
     --exclude go.mod \
     --exclude go.sum \
-    --exclude '*.md' \
+    --exclude README.md \
+    --exclude PORTING.md \
     --exclude proto \
     -cf - .
 ) | (
