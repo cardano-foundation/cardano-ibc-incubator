@@ -1,0 +1,30 @@
+name: External light-client installation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'cosmos/cardano-probabilistic-light-client-*/**'
+      - 'tests/light-client-partner/**'
+      - '.github/workflows/light-client-partner-install.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [v8, v10]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
+          cache-dependency-path: cosmos/cardano-probabilistic-light-client-${{ matrix.adapter }}/go.sum
+      - name: Install the documented adapter and core into an external host
+        env:
+          CGO_ENABLED: '0'
+        run: python3 tests/light-client-partner/run.py "${{ matrix.adapter }}"

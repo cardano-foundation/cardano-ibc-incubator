@@ -1,0 +1,189 @@
+package partner
+
+import (
+	"compress/gzip"
+	"encoding/json"
+	"io"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"cosmossdk.io/log"
+	"cosmossdk.io/store/dbadapter"
+	storetypes "cosmossdk.io/store/types"
+	upgradetypes "cosmossdk.io/x/upgrade/types"
+	cardano "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-ADAPTER"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/mithriltest"
+	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
+	abci "github.com/cometbft/cometbft/abci/types"
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	cmttypes "github.com/cometbft/cometbft/types"
+	dbm "github.com/cosmos/cosmos-db"
+	"github.com/cosmos/cosmos-sdk/baseapp"
+	"github.com/cosmos/cosmos-sdk/client/flags"
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
+	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	clienttypes "github.com/cosmos/ibc-go/ADAPTER/modules/core/02-client/types"
+	"github.com/cosmos/ibc-go/ADAPTER/testing/simapp"
+	"github.com/stretchr/testify/require"
+)
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	file, err := os.Open(filepath.Join(os.Getenv("PARTNER_FIXTURES"), name))
+	require.NoError(t, err)
+	defer file.Close()
+	r, err := gzip.NewReader(file)
+	require.NoError(t, err)
+	defer r.Close()
+	b, err := io.ReadAll(r)
+	require.NoError(t, err)
+	return b
+}
+
+func TestFirstInstallation(t *testing.T) {
+	const chainID = "partner-1"
+	const clientID = cardano.ModuleName + "-0"
+	home := t.TempDir()
+	key := secp256k1.GenPrivKeyFromSecret([]byte("partner"))
+	address := sdk.AccAddress(key.PubKey().Address())
+	var history struct {
+		Client    cardano.ClientState
+		Consensus cardano.ConsensusState
+	}
+	require.NoError(t, json.Unmarshal(fixture(t, "native-idle.json.gz"), &history))
+	// Use a small test checkpoint at epoch 661. Its bootstrap certificate hands
+	// off to the real mainnet key committed by epoch 660.
+	cs, cons := &history.Client, &history.Consensus
+	cs.CurrentEpoch = 661
+	cs.LatestCheckpointEpoch = 661
+	cs.EpochContexts[0].Epoch = 661
+	cs.LatestCheckpointPoolRegistry.Epoch = 661
+	cs.LatestCheckpointPoolProduction.Epoch = 661
+	cs.LatestCheckpointSettlementCredit.Epoch = 661
+	cons.AcceptedEpoch = 661
+	cons.PoolRegistry.Epoch = 661
+	cons.PoolProduction.Epoch = 661
+	cons.SettlementCredit.Epoch = 661
+	now := time.Unix(0, int64(cons.Timestamp)).Add(time.Second)
+	var previous struct {
+		ProtocolMessage struct {
+			Parts map[string]string `json:"message_parts"`
+		} `json:"protocol_message"`
+	}
+	require.NoError(t, json.Unmarshal(fixture(t, "mithril/mainnet-epoch-660-certificate.json.gz"), &previous))
+	next := mithriltest.Network{AggregateVerificationKey: previous.ProtocolMessage.Parts["next_aggregate_verification_key"], ProtocolParametersHash: previous.ProtocolMessage.Parts["next_protocol_parameters"]}
+	network, err := mithriltest.NewNetwork(100, 200, 300)
+	require.NoError(t, err)
+	var entries []mithril.StakeEntry
+	for _, p := range cs.EpochStakeDistribution {
+		entries = append(entries, mithril.StakeEntry{PoolID: p.PoolId, Stake: p.Stake})
+	}
+	root, err := mithril.StakeDistributionRoot(entries)
+	require.NoError(t, err)
+	bootstrapCert, err := network.StakeCertificate(660, &next, root)
+	require.NoError(t, err)
+	cs.MithrilEpoch, cs.MithrilAggregateVerificationKey, cs.MithrilProtocolParametersHash = 660, network.AggregateVerificationKey, network.ProtocolParametersHash
+	initial, consensus, steps, err := cardano.BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, cs, cons, []byte(bootstrapCert))
+	require.NoError(t, err)
+
+	open := func(installed, upgrade bool) *simapp.SimApp {
+		db, err := dbm.NewGoLevelDB("app", home, nil)
+		require.NoError(t, err)
+		app := simapp.NewSimApp(log.NewNopLogger(), db, nil, false, simtestutil.AppOptionsMap{flags.FlagHome: home}, baseapp.SetChainID(chainID))
+		if installed {
+			app.MountStores(cardano.SharedStoreKey)
+			cardano.RegisterInterfaces(app.InterfaceRegistry())
+			REGISTER_MODULE()
+			mod = mod.WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+				return app.CommitMultiStore().GetCommitKVStore(cardano.SharedStoreKey).Iterator(nil, nil)
+			})
+			app.ModuleManager.Modules[cardano.ModuleName] = mod
+			app.BasicModuleManager[cardano.ModuleName] = mod.AppModuleBasic
+			app.ModuleManager.SetOrderInitGenesis(append(app.ModuleManager.OrderInitGenesis, cardano.ModuleName)...)
+			app.ModuleManager.SetOrderExportGenesis(append(app.ModuleManager.OrderExportGenesis, cardano.ModuleName)...)
+			mod.RegisterServices(app.Configurator())
+		}
+		if upgrade {
+			app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(2, &storetypes.StoreUpgrades{Added: []string{cardano.ModuleName}}))
+		}
+		if !installed {
+			app.SetInitChainer(func(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
+				response, err := app.InitChainer(ctx, req)
+				if err == nil {
+					params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
+					params.AllowedClients = append(params.AllowedClients, cardano.ModuleName)
+					app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
+				}
+				return response, err
+			})
+		}
+		require.NoError(t, app.LoadLatestVersion())
+		return app
+	}
+	app := open(false, false)
+	validator := cmttypes.NewMockPV()
+	pk, err := validator.GetPubKey()
+	require.NoError(t, err)
+	validators := cmttypes.NewValidatorSet([]*cmttypes.Validator{cmttypes.NewValidator(pk, 1)})
+	genesis, err := simtestutil.GenesisStateWithValSet(app.AppCodec(), app.DefaultGenesis(), validators, []authtypes.GenesisAccount{authtypes.NewBaseAccount(address, key.PubKey(), 0, 0)}, banktypes.Balance{Address: address.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1000000000))})
+	require.NoError(t, err)
+	raw, err := json.Marshal(genesis)
+	require.NoError(t, err)
+
+	_, err = app.InitChain(&abci.RequestInitChain{ChainId: chainID, Time: now, ConsensusParams: simtestutil.DefaultConsensusParams, AppStateBytes: raw})
+	require.NoError(t, err)
+	commit := func(txs ...[]byte) *abci.ResponseFinalizeBlock {
+		t.Helper()
+		now = now.Add(time.Second)
+		response, err := app.FinalizeBlock(&abci.RequestFinalizeBlock{Height: app.LastBlockHeight() + 1, Time: now, NextValidatorsHash: validators.Hash(), Txs: txs})
+		require.NoError(t, err)
+		_, err = app.Commit()
+		require.NoError(t, err)
+		return response
+	}
+	commit()
+	require.NoError(t, app.Close())
+	app = open(true, true)
+	commit()
+	ctx := func() sdk.Context {
+		return app.NewUncachedContext(false, cmtproto.Header{ChainID: chainID, Height: app.LastBlockHeight(), Time: now})
+	}
+	send := func(msg sdk.Msg) {
+		t.Helper()
+		account := app.AccountKeeper.GetAccount(ctx(), address)
+		tx, err := simtestutil.GenSignedMockTx(rand.New(rand.NewSource(1)), app.TxConfig(), []sdk.Msg{msg}, sdk.NewCoins(), 50_000_000, chainID, []uint64{account.GetAccountNumber()}, []uint64{account.GetSequence()}, key)
+		require.NoError(t, err)
+		wire, err := app.TxConfig().TxEncoder()(tx)
+		require.NoError(t, err)
+		response := commit(wire)
+		require.Len(t, response.TxResults, 1)
+		result := response.TxResults[0]
+		require.Zero(t, result.Code, result.Log)
+	}
+	create, err := clienttypes.NewMsgCreateClient(initial, consensus, address.String())
+	require.NoError(t, err)
+	send(create)
+	for _, step := range steps {
+		msg, err := clienttypes.NewMsgUpdateClient(clientID, step, address.String())
+		require.NoError(t, err)
+		send(msg)
+	}
+	require.NoError(t, app.Close())
+	app = open(true, false)
+	defer func() { require.NoError(t, app.Close()) }()
+	send(&cardano.MsgContinueClient{Signer: address.String(), ClientId: clientID, Operation: state.ObservationCleanup})
+	cert := fixture(t, "mithril/mainnet-epoch-661-certificate.json.gz")
+	msg, err := clienttypes.NewMsgUpdateClient(clientID, &cardano.MithrilStakeCertificates{Certificates: []string{string(cert)}}, address.String())
+	require.NoError(t, err)
+	send(msg)
+	stored, found := app.IBCKeeper.ClientKeeper.GetClientState(ctx(), clientID)
+	require.True(t, found)
+	require.Equal(t, uint64(662), stored.(*cardano.ClientState).MithrilEpoch)
+}
