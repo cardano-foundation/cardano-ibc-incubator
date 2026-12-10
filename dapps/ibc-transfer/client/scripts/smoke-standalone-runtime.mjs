@@ -141,7 +141,12 @@ try {
   );
   assert.doesNotMatch(html, /data-cardano-network="(?:devnet|preprod)"/);
 
-  for (const source of ['/', '/swap', '/queries']) {
+  const swapResponse = await fetch(`${origin}${basePath}/swap`, {
+    redirect: 'manual',
+  });
+  assert.equal(swapResponse.status, 404);
+
+  for (const source of ['/', '/queries']) {
     const requestPath =
       source === '/' ? basePath || '/' : `${basePath}${source}`;
     const redirectResponse = await fetch(`${origin}${requestPath}`, {

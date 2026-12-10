@@ -215,11 +215,6 @@ const nextConfig = {
         permanent: false,
       },
       {
-        source: '/swap',
-        destination: '/transfer',
-        permanent: false,
-      },
-      {
         source: '/queries',
         destination: '/transfer',
         permanent: false,
