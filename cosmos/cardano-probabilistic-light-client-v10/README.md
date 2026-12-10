@@ -97,4 +97,4 @@ to Cardano's `consensusStates/<revisionHeight>` format.
 
 ## Certified stake
 
-Every epoch requires Mithril-certified stake before updates or proofs can use it. Missing certificates leave the epoch pending. Elapsed time and host downtime never authenticate stake. No global ante handler or block hook is installed.
+Every epoch requires Mithril-certified stake before updates or proofs can use it. Missing certificates leave the epoch pending. Elapsed time and host downtime never authenticate stake.
