@@ -2,12 +2,33 @@
 
 Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
-This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
+To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
-```text
-cosmos/cardano-probabilistic-light-client-v8
-cosmos/cardano-probabilistic-light-client-v10
-```
+## Build the Mithril verifier
+
+Each partner chain can choose either supported Mithril verifier and should use the same one across its validators. Both `CGO_ENABLED=0` and `CGO_ENABLED=1` use `gnark-crypto` by default. Building with `CGO_ENABLED=1` and `-tags=mithril_blst` selects `blst`. BLS point decoding speed can vary between the two libraries, but both use the same gas schedule.
+
+Choose the build that fits your chain’s existing dependencies. For example, a chain that already uses `gnark-crypto` and builds without cgo can keep `CGO_ENABLED=0` and use the default verifier without adding a C toolchain or `blst`.
+
+For distributed amd64 binaries built with `blst`, set `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"` and `GOAMD64=v1` in the host build. Avoid CPU-specific compiler flags such as `-march=native`. The host build controls the C compiler flags for `blst`.
+
+On Linux with Go, a C compiler and `qemu-user`, run `bash scripts/ci/check-blst-portability.sh` from the incubator checkout. It checks that a non-portable control fails without ADX and verifies signatures and mainnet certificates with and without ADX. The Gateway release job also tests its own packaged preparation binary. For a partner release, test the actual chain binary with its runtime libraries and retain the tested artifact hash. For example, run `qemu-x86_64 -cpu Nehalem ./injectived version`.
+
+## Create a client
+
+Once the adapter and its store are active on the host chain, use the ordinary Hermes client creation command. Gateway's bundled `prepare-client` builds the initial records and bounded imports from the configured Cardano node and history providers. The operator trusts those sources for the initial checkpoint, which must be at or after the creation of the bridge instance's HostState UTxO. Hermes submits and resumes the imports automatically. Keep the Gateway initialization cache volume across restarts.
+
+Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` and `latest_checkpoint_timestamp` at the checkpoint. A consensus timestamp cannot supply a missing checkpoint cursor. The full collections are inputs to preparation. Only the bounded records belong in `ClientState` and `ConsensusState`. For the creation messages and bootstrap sequence, see [client initialization](../../docs/probabilistic-light-client.md#new-client).
+
+## Upgrade an existing client
+
+A compatible host upgrade keeps the original client stores and IDs, connections, channels, escrow and voucher denominations. Test the exact old and new binaries against existing state. Preserve the protobuf type URLs and store keys, verify that the new binary decodes historical state and specify when new verifier rules take effect. Apply any required app migration before normal operation resumes. The adapters support snapshot storage version `2`. Older inline records with `storage_version` set to `0` need a separately audited host migration or new clients and routes. The standard IBC `MsgUpgradeClient` operation is unsupported. See [host-chain software upgrades](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
+
+For `v1.0.0`, coordinate the binary upgrade and remove the old host-continuity installer. Each retained, uncertified stake table needs a matching Mithril certificate before the client can use it for updates or proofs. A conflicting certificate freezes the client. If historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries may need fresh authorization. Recovery can reuse the verified snapshot data in `SharedStoreKey`. [Recovery procedure](../../docs/probabilistic-client-recovery.md) · [Shared-store gas measurements](../../docs/probabilistic-bounded-verification.md)
+
+Verification sessions expire using host block time. Restart an upload if a halt outlasts its remaining session lifetime. The client does not keep a host-wide observation clock.
+
+## Core implementation
 
 The `state` package owns header authentication, settlement qualification, checkpoint and epoch transitions, time checks, misbehaviour, recovery, and consensus metadata. Fix these rules here once for both adapters. The root package owns Cardano block decoding, native verification, HostState extraction, and commitment proof calculation.
 
@@ -35,7 +56,7 @@ cosmos/cardano-probabilistic-light-client-v10/v1.0.0
 
 Until the tags are published, pin the adapter and core together as shown in the [ibc-go v8 instructions](../cardano-probabilistic-light-client-v8/README.md#test-v100) or [ibc-go v10 instructions](../cardano-probabilistic-light-client-v10/README.md#test-v100).
 
-When publishing, tag the core first. Set the core requirement in both adapters' `go.mod` files to `v1.0.0` before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
+Changes confined to external tests or compatibility documentation do not require a new light client module release. When publishing, tag the core first. Set the core requirement in both adapters' `go.mod` files to `v1.0.0` before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
 
 Hermes stages logical evidence from Gateway against pinned destination checkpoints. A completed observation produces an immutable receipt. Challenges submit two verified receipt references. They never reverify two full observations in one transaction. Snapshot-backed proofs reject discarded recovery generations immediately.
 
@@ -47,7 +68,7 @@ Updates, proofs and recovery require Mithril-certified stake. An epoch stays pen
 
 Native cryptography, qualification and nonce regressions also use an independent batch oracle in test code. It has no client update, initialization, storage or recovery implementation. Production authentication runs only through bounded observations.
 
-Mithril certificate acceptance starts at `mithril.VerifyCertificate` through `VerifyCertificates`. The caller authenticates the epoch, aggregate key and protocol parameters against the saved anchor. It checks the protocol message hash and canonical lottery parameter before calling `crypto.StmAggrSig.Verify`. `crypto/wire.go` decodes the aggregate key and signature with strict JSON and validates compressed BLS points. `crypto/stm.go` checks index bounds, uniqueness, quorum and lottery wins. `crypto/merkle_tree.go` checks signer membership against the anchored root. `crypto/multi_sig.go` performs the BLS signature check. Lottery checks run after membership and signature verification. The verifier uses gnark-crypto with either cgo setting. Callers using concrete `blst` point types can select the original implementation with `CGO_ENABLED=1` and `-tags=mithril_blst`. Both implementations read and write the same compressed points. `crypto/helpers.go` supplies the lottery arithmetic. The shared `mithril/internal/merkleindex` package supplies tree index arithmetic.
+Mithril certificate acceptance starts at `mithril.VerifyCertificate` through `VerifyCertificates`. The caller authenticates the epoch, aggregate key and protocol parameters against the saved anchor. It checks the protocol message hash and canonical lottery parameter before calling `crypto.StmAggrSig.Verify`. `crypto/wire.go` decodes the aggregate key and signature with strict JSON and validates compressed BLS points. `crypto/stm.go` checks index bounds, uniqueness, quorum and lottery wins. `crypto/merkle_tree.go` checks signer membership against the anchored root. `crypto/multi_sig.go` performs the BLS signature check. Lottery checks run after membership and signature verification. Both Mithril backends read and write the same compressed points. Callers using concrete `blst` point types need the `blst` build. `crypto/helpers.go` supplies the lottery arithmetic. The shared `mithril/internal/merkleindex` package supplies tree index arithmetic.
 
 The only non-test caller of certificate generation is `mithril/mithriltest.Network`, used by its local aggregator command. It imports `mithril/mithriltest/signing` for `StmInitializer`, `StmSigner`, `StmClerk`, local registration, secret-key operations and Merkle proof construction. The registration trusts locally generated keys and does not implement production signer admission. The core and both adapters' production packages cannot import this support. CI checks that boundary and `go list -deps` can inspect the resulting package graph. This source separation does not measure binary size.
 
