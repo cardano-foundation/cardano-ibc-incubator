@@ -45,6 +45,9 @@ const nextConfig = {
   },
   output: 'standalone',
   outputFileTracingRoot: path.resolve(__dirname, '../../..'),
+  outputFileTracingIncludes: {
+    '/api/cardano/**': ['./.next/server/chunks/*.wasm'],
+  },
   reactStrictMode: true,
   basePath,
   experimental: {
@@ -145,9 +148,8 @@ const nextConfig = {
     config.plugins.push(
       new (class {
         async copyWasm() {
-          const vendorChunksDir = path.resolve(
-            __dirname,
-            '.next/server/vendor-chunks',
+          const chunksDir = path.resolve(
+            __dirname, '.next/server', options.dev ? 'vendor-chunks' : 'chunks',
           );
           const wasmFiles = [
             {
@@ -170,10 +172,10 @@ const nextConfig = {
             },
           ];
 
-          await mkdir(vendorChunksDir, { recursive: true });
+          await mkdir(chunksDir, { recursive: true });
           await Promise.all(
             wasmFiles.map(({ source, target }) =>
-              copyFile(source, join(vendorChunksDir, target)),
+              copyFile(source, join(chunksDir, target)),
             ),
           );
         }

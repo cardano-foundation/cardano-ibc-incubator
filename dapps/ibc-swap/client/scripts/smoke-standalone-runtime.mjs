@@ -140,6 +140,11 @@ try {
   );
   assert.doesNotMatch(html, /data-cardano-network="(?:devnet|preprod)"/);
 
+  const admin = await fetch(`${origin}${basePath}/admin`);
+  assert.equal(admin.status, 200);
+  const invalidSession = await fetch(`${origin}${basePath}/api/cardano/governance/invalid`);
+  assert.equal(invalidSession.status, 404, serverOutput);
+
   for (const source of ['/', '/swap', '/queries']) {
     const requestPath =
       source === '/' ? basePath || '/' : `${basePath}${source}`;

@@ -7,6 +7,8 @@ import type {
   UTxO,
 } from "@lucid-evolution/lucid";
 import WebSocket from "ws";
+import { buildWalletMintLock, readMintLockState, type MintLockAction, type GovernanceAuthority } from "./mintLock";
+export type { MintLockAction } from "./mintLock";
 import { AsyncMutex } from "./asyncMutex";
 import { createKupoConsensusHistoryReader } from "./consensusHistoryKupo";
 import { assertExecutionBudget, parseExecutionLimit } from "./executionBudget";
@@ -108,7 +110,7 @@ type DeploymentTraceRegistry = {
 
 type DeploymentConfig = {
   packetState?: { guardAddress: string };
-  migration: MigrationRuntimeConfig;
+  migration: MigrationRuntimeConfig & { governanceAuthority?: GovernanceAuthority };
   deployedAt: string;
   consensusHistoryFormat: 'proof-backed-v1';
   history?: HistoryBootstrap;
@@ -140,7 +142,7 @@ type DeploymentConfig = {
 
 type BridgeManifest = {
   packet_state?: { format: string; guard: { address: string } };
-  migration: MigrationRuntimeConfig;
+  migration: MigrationRuntimeConfig & { governanceAuthority?: GovernanceAuthority };
   schema_version: number;
   consensus_history_format?: 'proof-backed-v1';
   deployed_at: string;
@@ -513,7 +515,7 @@ export function normalizeBridgeManifest(manifest: BridgeManifest): {
     deployment: {
       ...(manifest.packet_state?.format === 'packet-lanes-v1' ? { packetState: { guardAddress: manifest.packet_state.guard.address } } : {}),
       deployedAt: manifest.deployed_at,
-      migration: requireMigrationConfig(manifest.migration),
+      migration: { ...requireMigrationConfig(manifest.migration), governanceAuthority: manifest.migration.governanceAuthority },
       consensusHistoryFormat: manifest.consensus_history_format,
       ...(manifest.history ? { history: manifest.history } : {}),
       ics20PacketCodec,
@@ -1667,7 +1669,40 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     return { txHash };
   }
 
+  async function getGovernance() {
+    const { lucid, deployment, cardanoNetwork } = await getContext();
+    const { datum, registry, reference, host } = await readMintLockState(lucid, deployment);
+    const mode = datum.control.shutdown;
+    const pending = typeof mode === 'object' && 'MintUnlockPending' in mode ? mode.MintUnlockPending : null;
+    return {
+      network: cardanoNetwork,
+      bridge: deployment.migration.registryUnit,
+      signers: registry.signers,
+      quorum: registry.quorum,
+      registryRef: utxoRef(reference),
+      hostRef: utxoRef(host),
+      state: typeof mode === 'string' ? mode : pending ? 'MintUnlockPending' : 'ShuttingDown',
+      ready: registry.ready,
+      delayMs: Number(registry.delay),
+      unlockAt: pending ? Number(pending.ready_at) : null,
+      unlockValid:
+        !!pending &&
+        pending.registry_nonce === registry.nonce &&
+        pending.emergency_epoch === registry.epoch &&
+        (registry.mask & 1n) === 0n,
+    };
+  }
+
+  async function buildGovernanceTransaction(action: MintLockAction, feeAddress: string, signers: string[]) {
+    return transferBuildQueue.runExclusive(async () => {
+      const { lucid, deployment } = await getContext();
+      return buildWalletMintLock(lucid, deployment, deployment.migration.governanceAuthority, action, feeAddress, signers);
+    });
+  }
+
   return {
+    getGovernance,
+    buildGovernanceTransaction,
     buildUnsignedTransfer,
     submitSignedTransaction,
   };

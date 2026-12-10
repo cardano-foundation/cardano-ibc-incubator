@@ -14,6 +14,14 @@ submission blocks starting another transfer until submission is acknowledged or
 the funded request is observed on chain. Expired transactions are not rebuilt
 automatically.
 
+## Bridge governance
+
+Open `/admin` to see the bridge's current signer keys and quorum. Connect a governor wallet and select an action and the governors who will sign. The selected address needs ADA for fees and collateral. Share the signing link with the other governors. Each wallet reviews and signs the same transaction. Once all selected keys have signed, anyone with the link can submit it. Reopening issuance requires a new vote followed by a separate transaction after the delay.
+
+The dApp reads the signer policy from the live bridge registry. Signing links are specific to one transaction body. If the transaction expires or its bridge inputs change, prepare a new transaction and collect fresh signatures.
+
+The server stores transactions and their public witnesses in SQLite. The Compose service persists them in the `governance-sessions` volume. For another deployment, set `IBC_SWAP_GOVERNANCE_DIR` to a writable persistent directory on the server that handles signing requests.
+
 ## Setup
 Create `.env` files with the following variables. Chain settings are read when
 the server starts; the optional base path is the one exception because Next.js

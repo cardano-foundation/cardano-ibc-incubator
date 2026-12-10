@@ -52,6 +52,9 @@ COPY --from=build --chown=node:node /workspace/dapps/ibc-swap/client/public /app
 COPY --from=build --chown=node:node /workspace/dapps/ibc-swap/client/.next/server/chunks/static /app/dapps/ibc-swap/client/.next/server/chunks/static
 RUN ln -sfn chunks/static /app/dapps/ibc-swap/client/.next/server/static
 
+RUN mkdir -p /var/lib/ibc-governance && chown node:node /var/lib/ibc-governance
+ENV IBC_SWAP_GOVERNANCE_DIR=/var/lib/ibc-governance
+
 USER node
 EXPOSE 3000
 
