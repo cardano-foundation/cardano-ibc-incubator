@@ -100,6 +100,17 @@ func TestLotteryMatchesUpstream(t *testing.T) {
 // Upstream's aggregates verify, and claiming an index that did not win is
 // rejected even when every signature and Merkle path is genuine.
 func TestUpstreamAggregatesVerifyAndLostIndicesAreRejected(t *testing.T) {
+	// Host gas observed with the original blst verifier, for the Rust-signed
+	// aggregate and the same aggregate with an extra losing index.
+	gas := map[string]struct{ signed, changed uint64 }{
+		"mainnet parameters":         {942000, 945648},
+		"phi_f 0.65":                 {2121556, 2125748},
+		"phi_f 1":                    {140300, 0}, // Every index wins.
+		"stakes above 2^53":          {326212, 186536},
+		"stakes above 2^63 in total": {283012, 180902},
+		"small quorum":               {94508, 98156},
+	}
+
 	for _, reference := range loadReferenceCases(t) {
 		t.Run(reference.Name, func(t *testing.T) {
 			require.NotNil(t, reference.Aggregate)
@@ -111,7 +122,9 @@ func TestUpstreamAggregatesVerifyAndLostIndicesAreRejected(t *testing.T) {
 			params := &StmParameters{K: reference.Params.K, M: reference.Params.M, PhiF: reference.Params.PhiF}
 			var aggregate StmAggrSig
 			decodeHexJSON(t, reference.Aggregate.MultiSignature, &aggregate)
-			require.NoError(t, aggregate.Verify(message, &avk, params))
+			meter := NewMeter(nil)
+			require.NoError(t, aggregate.VerifyWithMeter(message, &avk, params, meter))
+			require.Equal(t, gas[reference.Name].signed, meter.Consumed())
 			if reference.Params.PhiF == 1 {
 				return
 			}
@@ -137,7 +150,9 @@ func TestUpstreamAggregatesVerifyAndLostIndicesAreRejected(t *testing.T) {
 			}
 			require.Greater(t, len(signature.Indexes), len(party.Sig.Indexes))
 			forged.Signatures[0] = StmSigRegParty{Sig: &signature, RegParty: party.RegParty}
-			require.ErrorContains(t, forged.Verify(message, &avk, params), "lottery check failed")
+			meter = NewMeter(nil)
+			require.ErrorContains(t, forged.VerifyWithMeter(message, &avk, params, meter), "lottery check failed")
+			require.Equal(t, gas[reference.Name].changed, meter.Consumed())
 		})
 	}
 }
