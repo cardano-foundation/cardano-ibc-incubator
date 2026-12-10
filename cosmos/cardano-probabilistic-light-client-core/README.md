@@ -2,12 +2,31 @@
 
 Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
 
-This module contains shared Cardano/probabilistic verification logic used by the `ibc-go` versioned adapters:
+To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
-```text
-cosmos/cardano-probabilistic-light-client-v8
-cosmos/cardano-probabilistic-light-client-v10
-```
+## Build the Mithril verifier
+
+Hosts using `blst` must build with `CGO_ENABLED=1`. See the [Mithril verifier build requirements](../../docs/probabilistic-light-client.md#mithril-certified-stake).
+
+For distributed amd64 binaries built with `blst`, set `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"` and `GOAMD64=v1` in the host build. Avoid CPU-specific compiler flags such as `-march=native`. The host build controls the C compiler flags for `blst`.
+
+On Linux with Go, a C compiler and `qemu-user`, run `bash scripts/ci/check-blst-portability.sh` from the incubator checkout. It checks that a non-portable control fails without ADX and verifies signatures and mainnet certificates with and without ADX. The Gateway release job also tests its own packaged preparation binary. For a partner release, test the actual chain binary with its runtime libraries and retain the tested artifact hash. For example, run `qemu-x86_64 -cpu Nehalem ./injectived version`.
+
+## Create a client
+
+Once the adapter and its store are active on the host chain, use the ordinary Hermes client creation command. Gateway's bundled `prepare-client` builds the initial records and bounded imports from the configured Cardano node and history providers. The operator trusts those sources for the initial checkpoint, which must be at or after the creation of the bridge instance's HostState UTxO. Hermes submits and resumes the imports automatically. Keep the Gateway initialization cache volume across restarts.
+
+Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` and `latest_checkpoint_timestamp` at the checkpoint. A consensus timestamp cannot supply a missing checkpoint cursor. The full collections are inputs to preparation. Only the bounded records belong in `ClientState` and `ConsensusState`. For the creation messages and bootstrap sequence, see [client initialization](../../docs/probabilistic-light-client.md#new-client).
+
+## Upgrade an existing client
+
+A compatible host upgrade keeps the original client stores and IDs, connections, channels, escrow and voucher denominations. Test the exact old and new binaries against existing state. Preserve the protobuf type URLs and store keys, verify that the new binary decodes historical state and specify when new verifier rules take effect. Apply any required app migration before normal operation resumes. The adapters support snapshot storage version `2`. Older inline records with `storage_version` set to `0` need a separately audited host migration or new clients and routes. The standard IBC `MsgUpgradeClient` operation is unsupported. See [host-chain software upgrades](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
+
+For `v1.0.0`, coordinate the binary upgrade and remove the old host-continuity installer. Each retained, uncertified stake table needs a matching Mithril certificate before the client can use it for updates or proofs. A conflicting certificate freezes the client. If historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries may need fresh authorization. Recovery can reuse the verified snapshot data in `SharedStoreKey`. [Recovery procedure](../../docs/probabilistic-client-recovery.md) · [Shared-store gas measurements](../../docs/probabilistic-bounded-verification.md)
+
+Verification sessions expire using host block time. Restart an upload if a halt outlasts its remaining session lifetime. The client does not keep a host-wide observation clock.
+
+## Core implementation
 
 The `state` package owns header authentication, settlement qualification, checkpoint and epoch transitions, time checks, misbehaviour, recovery, and consensus metadata. Fix these rules here once for both adapters. The root package owns Cardano block decoding, native verification, HostState extraction, and commitment proof calculation.
 
@@ -35,7 +54,7 @@ cosmos/cardano-probabilistic-light-client-v10/v1.0.0
 
 Until the tags are published, pin the adapter and core together as shown in the [ibc-go v8 instructions](../cardano-probabilistic-light-client-v8/README.md#test-v100) or [ibc-go v10 instructions](../cardano-probabilistic-light-client-v10/README.md#test-v100).
 
-When publishing, tag the core first. Set the core requirement in both adapters' `go.mod` files to `v1.0.0` before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
+Changes confined to external tests or compatibility documentation do not require a new light client module release. When publishing, tag the core first. Set the core requirement in both adapters' `go.mod` files to `v1.0.0` before tagging either adapter. Verify each adapter from a separate Go module with `GOWORK=off` and only the adapter pinned. This checks the dependency that partners get when Go ignores the repository's local `replace`.
 
 Hermes stages logical evidence from Gateway against pinned destination checkpoints. A completed observation produces an immutable receipt. Challenges submit two verified receipt references. They never reverify two full observations in one transaction. Snapshot-backed proofs reject discarded recovery generations immediately.
 
