@@ -7,7 +7,7 @@ import type {
   UTxO,
 } from "@lucid-evolution/lucid";
 import WebSocket from "ws";
-import { buildWalletMintLock, readMintLockState, type MintLockAction, type GovernanceAuthority } from "./mintLock";
+import { buildWalletMintLock, readMintLockState, type MintLockAction } from "./mintLock";
 export type { MintLockAction } from "./mintLock";
 import { AsyncMutex } from "./asyncMutex";
 import { createKupoConsensusHistoryReader } from "./consensusHistoryKupo";
@@ -110,7 +110,7 @@ type DeploymentTraceRegistry = {
 
 type DeploymentConfig = {
   packetState?: { guardAddress: string };
-  migration: MigrationRuntimeConfig & { governanceAuthority?: GovernanceAuthority };
+  migration: MigrationRuntimeConfig;
   deployedAt: string;
   consensusHistoryFormat: 'proof-backed-v1';
   history?: HistoryBootstrap;
@@ -142,7 +142,7 @@ type DeploymentConfig = {
 
 type BridgeManifest = {
   packet_state?: { format: string; guard: { address: string } };
-  migration: MigrationRuntimeConfig & { governanceAuthority?: GovernanceAuthority };
+  migration: MigrationRuntimeConfig;
   schema_version: number;
   consensus_history_format?: 'proof-backed-v1';
   deployed_at: string;
@@ -515,7 +515,7 @@ export function normalizeBridgeManifest(manifest: BridgeManifest): {
     deployment: {
       ...(manifest.packet_state?.format === 'packet-lanes-v1' ? { packetState: { guardAddress: manifest.packet_state.guard.address } } : {}),
       deployedAt: manifest.deployed_at,
-      migration: { ...requireMigrationConfig(manifest.migration), governanceAuthority: manifest.migration.governanceAuthority },
+      migration: requireMigrationConfig(manifest.migration),
       consensusHistoryFormat: manifest.consensus_history_format,
       ...(manifest.history ? { history: manifest.history } : {}),
       ics20PacketCodec,

@@ -13,6 +13,7 @@ import {
   type ShutdownState,
 } from "./hostState.ts";
 import {
+  type GovernanceAuthority,
   migrationReference,
   type MigrationRuntimeDeployment,
   registryGovernance,
@@ -22,7 +23,6 @@ export type MintLockAction =
   | "mint-lock"
   | "propose-mint-unlock"
   | "apply-mint-unlock";
-export type GovernanceAuthority = { address: string; refUtxo: OutRef };
 type Deployment = MigrationRuntimeDeployment & {
   validators: { hostStateStt: { refUtxo: OutRef } };
 };
@@ -58,8 +58,12 @@ export async function prepareMintLock(
     lucid,
     deployment,
   );
+  if (!authority) {
+    throw new Error(
+      "The bridge manifest is missing its governance authority reference",
+    );
+  }
   if (
-    !authority ||
     getAddressDetails(authority.address).stakeCredential?.hash !==
       registry.authority
   ) {

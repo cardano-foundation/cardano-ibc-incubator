@@ -1,4 +1,4 @@
-import { Constr, credentialToAddress, Data, getAddressDetails, validatorToScriptHash, type LucidEvolution, type Network, type TxBuilder, type UTxO } from '@lucid-evolution/lucid';
+import { Constr, credentialToAddress, Data, getAddressDetails, validatorToScriptHash, type LucidEvolution, type Network, type OutRef, type TxBuilder, type UTxO } from '@lucid-evolution/lucid';
 
 export class BridgeMigrationInProgressError extends Error {
   constructor() {
@@ -7,7 +7,10 @@ export class BridgeMigrationInProgressError extends Error {
   }
 }
 
+export type GovernanceAuthority = { address: string; refUtxo: OutRef };
+
 export type MigrationRuntimeConfig = {
+  governanceAuthority?: GovernanceAuthority;
   profile: 'cardano-ibc-compatible-v6';
   registryUnit: string;
   registryAddress: string;
@@ -32,7 +35,19 @@ export function requireMigrationConfig(value: unknown): MigrationRuntimeConfig {
     !Array.isArray(input.originalAddresses) || input.originalAddresses.length !== 5 || input.originalAddresses.some((a) => typeof a !== 'string' || !a)) {
     throw new Error('Unsupported or incomplete migration manifest; export the verified upgrade-capable deployment');
   }
-  return { profile: input.profile, registryUnit: input.registryUnit, registryAddress: input.registryAddress,
+  // Gateway discovery returns only the address and out-ref needed to build a vote.
+  const authority = input.governanceAuthority;
+  if (authority !== undefined && (
+    !authority || typeof authority.address !== 'string' || !authority.address ||
+    typeof authority.refUtxo?.txHash !== 'string' || !/^[a-f0-9]{64}$/.test(authority.refUtxo.txHash) ||
+    !Number.isSafeInteger(authority.refUtxo.outputIndex) || authority.refUtxo.outputIndex < 0
+  )) throw new Error('Invalid governance authority reference in bridge manifest');
+  return {
+    ...(authority && { governanceAuthority: {
+      address: authority.address,
+      refUtxo: { txHash: authority.refUtxo.txHash, outputIndex: authority.refUtxo.outputIndex },
+    } }),
+    profile: input.profile, registryUnit: input.registryUnit, registryAddress: input.registryAddress,
     generation: input.generation, compatibility: input.compatibility, originalAddresses: [...input.originalAddresses] };
 }
 
