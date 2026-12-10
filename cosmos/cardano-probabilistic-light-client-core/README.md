@@ -69,6 +69,8 @@ On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [
 
 Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
 
+Earlier Go verifiers carried each signer's index into the next signer's BLS weight. The verifier now hashes the ordered signatures and the current signer's index as `mithril-stm` 0.12.0 does. Chains running the earlier verifier should activate this change at the same height across validators.
+
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
 Mithril charges the host gas meter for [verification work](mithril/crypto/gas.go) and reuses results within one message execution. Standalone certificate verification defaults to 36 million gas per call. The [mainnet worst-case cost](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1229) remains open. [Partner gas guidance](../../docs/probabilistic-light-client.md#mithril-verification-gas) covers certificate updates and bootstrap completion.

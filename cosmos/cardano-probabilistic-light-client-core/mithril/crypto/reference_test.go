@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"slices"
 	"sort"
 	"testing"
 
@@ -317,4 +318,21 @@ func TestCorrectlyRoundedLog(t *testing.T) {
 		got, want := correctlyRoundedLog(x), math.Log(x)
 		require.LessOrEqual(t, math.Abs(got-want), math.Abs(math.Nextafter(want, 0)-want), "x %v", x)
 	}
+}
+
+func TestBLSSignerWeightsMatchUpstream(t *testing.T) {
+	cases := loadReferenceCases(t)
+	i := slices.IndexFunc(cases, func(c referenceCase) bool { return c.Name == "stakes above 2^53" })
+	require.NotEqual(t, -1, i, "missing two-signer reference case")
+	var aggregate StmAggrSig
+	decodeHexJSON(t, cases[i].Aggregate.MultiSignature, &aggregate)
+	require.Len(t, aggregate.Signatures, 2)
+	sigs, keys, err := new(CoreVerifier).CollectSigsVks(aggregate.Signatures)
+	require.NoError(t, err)
+	key, sig, err := new(Signature).Aggregate(keys, sigs)
+	require.NoError(t, err)
+
+	// mithril-stm 0.12.0 BlsSignature::aggregate returned these bytes for this signer order.
+	require.Equal(t, "99dfeb3cb953ff51a7a9393e0b4744e2c8a39372b9821a0d1e6e78e284fc72a05ba5cc62a73e35ffa93df58e56d8c03901bb9b7742714f9dde99e3cc5d49465d16822eb1a54ce7586857027c43c103f7d3cb5e473818adf0f48530af5e69e3bb", hex.EncodeToString(key.ToBytes()))
+	require.Equal(t, "841e2c60eda99a90a98a82aff94bb207dea050fab0cf8b343e6ac84420c699d2a699e6f817e7da340ed7baf4c893749e", hex.EncodeToString(sig.ToBytes()))
 }

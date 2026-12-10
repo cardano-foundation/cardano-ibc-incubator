@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"encoding"
 	"encoding/binary"
 	"fmt"
 
@@ -134,15 +135,24 @@ func (s *Signature) Aggregate(vks []*VerificationKey, sigs []*Signature) (*Verif
 		hashedSigs.Write(sig.ToBytes())
 	}
 
+	// Each signer weight starts with the same ordered signatures.
+	prefixState, err := hashedSigs.(encoding.BinaryMarshaler).MarshalBinary()
+	if err != nil {
+		return nil, nil, err
+	}
+	state := hashedSigs.(encoding.BinaryUnmarshaler)
+
 	var scalars []byte
 	var signatures []*blst.P1Affine
 	for index, sig := range sigs {
-		hasher := hashedSigs
 		indexBytes := make([]byte, 8)
 		binary.BigEndian.PutUint64(indexBytes, uint64(index))
-		hasher.Write(indexBytes)
+		if err := state.UnmarshalBinary(prefixState); err != nil {
+			return nil, nil, err
+		}
+		hashedSigs.Write(indexBytes)
 		signatures = append(signatures, sig.BlstSig)
-		scalars = append(scalars, hasher.Sum(nil)...)
+		scalars = append(scalars, hashedSigs.Sum(nil)...)
 	}
 
 	p1s := []*blst.P1{}
