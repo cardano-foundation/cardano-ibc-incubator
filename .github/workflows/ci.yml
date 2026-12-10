@@ -782,7 +782,7 @@ jobs:
             packages/cardano-ibc-planner/package-lock.json
             packages/cardano-ibc-tx-builder/package-lock.json
             packages/cardano-ibc-trace-registry/package-lock.json
-            dapps/ibc-swap/client/package-lock.json
+            dapps/ibc-transfer/client/package-lock.json
             packages/cardano-ibc-tx-builder-runtime/package-lock.json
 
       - name: Build planner
@@ -812,8 +812,8 @@ jobs:
 
       - name: Test Dapp asset presentation
         run: |
-          npm ci --prefix dapps/ibc-swap/client --ignore-scripts --legacy-peer-deps
-          npm test --prefix dapps/ibc-swap/client
+          npm ci --prefix dapps/ibc-transfer/client --ignore-scripts --legacy-peer-deps
+          npm test --prefix dapps/ibc-transfer/client
 
   deno-offchain:
     name: Cardano Offchain Deno (${{ matrix.suite }})

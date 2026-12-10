@@ -100,7 +100,7 @@ const nextConfig = {
 
     // libsodium-wrappers-sumo ships an ESM entrypoint that imports a sibling
     // file it does not actually publish. Redirect that request to the real
-    // module from libsodium-sumo so the swap UI can compile reliably.
+    // module from libsodium-sumo so the transfer UI can compile reliably.
     config.plugins.push(
       new options.webpack.NormalModuleReplacementPlugin(
         /^\.\/libsodium-sumo\.mjs$/,

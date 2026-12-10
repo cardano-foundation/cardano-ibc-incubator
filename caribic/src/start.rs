@@ -247,7 +247,7 @@ fn cardano_network_switch_blockers(
         (cardano_runtime, "Cardano runtime"),
         (gateway, "Gateway"),
         (relayer, "Hermes relayer"),
-        (dapp, "IBC Swap dapp"),
+        (dapp, "IBC Transfer dApp"),
     ]
     .into_iter()
     .filter_map(|(is_running, label)| is_running.then_some(label))
@@ -2247,7 +2247,7 @@ pub fn start_dapp(
     ibc_swap_base_path()?;
     let dapps_dir = project_root_path.join("dapps");
     if !dapps_dir.join("docker-compose.yml").exists() {
-        return Err("Missing dapps/docker-compose.yml; cannot start IBC Swap dapp".into());
+        return Err("Cannot start the IBC Transfer dApp without dapps/docker-compose.yml".into());
     }
 
     let optional_progress_bar = match logger::get_verbosity() {
@@ -2262,14 +2262,14 @@ pub fn start_dapp(
                 .map_err(|error| format!("Failed to configure progress output: {error}"))?
                 .tick_chars("⠁⠂⠄⡀⢀⠠⠐⠈ "),
         );
-        progress_bar.set_prefix("Starting IBC Swap dapp ...".to_owned());
+        progress_bar.set_prefix("Starting IBC Transfer dApp ...".to_owned());
     } else {
-        log("Starting IBC Swap dapp ...");
+        log("Starting IBC Transfer dApp ...");
     }
 
     if clean {
         log_or_show_progress(
-            "Removing existing IBC Swap dapp container",
+            "Removing existing IBC Transfer dApp container",
             &optional_progress_bar,
         );
         run_dapp_compose_command(
@@ -2280,7 +2280,7 @@ pub fn start_dapp(
     }
 
     log_or_show_progress(
-        "Building and starting IBC Swap dapp container",
+        "Building and starting IBC Transfer dApp container",
         &optional_progress_bar,
     );
     run_dapp_compose_command(
@@ -2290,7 +2290,7 @@ pub fn start_dapp(
     )?;
 
     let mut dapp_ready = false;
-    let mut last_status = "IBC Swap dapp readiness checks have not completed yet".to_string();
+    let mut last_status = "IBC Transfer dApp readiness checks have not completed yet".to_string();
 
     for attempt in 0..IBC_SWAP_DAPP_READINESS_ATTEMPTS {
         let (ready, status) = check_dapp_service_readiness();
@@ -2306,7 +2306,7 @@ pub fn start_dapp(
             ));
             log_or_show_progress(
                 &format!(
-                    "Waiting for IBC Swap dapp readiness... ({}/{})",
+                    "Waiting for IBC Transfer dApp readiness... ({}/{})",
                     attempt + 1,
                     IBC_SWAP_DAPP_READINESS_ATTEMPTS
                 ),
@@ -2321,14 +2321,14 @@ pub fn start_dapp(
             progress_bar.finish_and_clear();
         }
         return Err(format!(
-            "IBC Swap dapp did not become ready in time: {}",
+            "IBC Transfer dApp did not become ready in time: {}",
             last_status
         )
         .into());
     }
 
     log_or_show_progress(
-        &format!("IBC Swap dapp is ready at {}", ibc_swap_dapp_url()),
+        &format!("IBC Transfer dApp is ready at {}", ibc_swap_dapp_url()),
         &optional_progress_bar,
     );
 
@@ -2445,7 +2445,7 @@ fn run_dapp_compose_command(
 
 fn dump_dapp_startup_logs(dapps_dir: &Path, optional_progress_bar: &Option<ProgressBar>) {
     log_or_print_progress(
-        "IBC Swap dapp did not become ready in time. Collecting startup diagnostics",
+        "IBC Transfer dApp did not become ready in time. Collecting startup diagnostics",
         optional_progress_bar,
     );
 
@@ -2456,7 +2456,7 @@ fn dump_dapp_startup_logs(dapps_dir: &Path, optional_progress_bar: &Option<Progr
     ]));
     match compose_ps {
         Ok(output) if !output.trim().is_empty() => {
-            log_or_print_progress("IBC Swap dapp compose status", optional_progress_bar);
+            log_or_print_progress("IBC Transfer dApp compose status", optional_progress_bar);
             logger::log(output.as_str());
         }
         Ok(_) => {}
@@ -2478,7 +2478,7 @@ fn dump_dapp_startup_logs(dapps_dir: &Path, optional_progress_bar: &Option<Progr
     match compose_logs {
         Ok(output) if !output.trim().is_empty() => {
             log_or_print_progress(
-                "IBC Swap dapp compose logs (last 200 lines)",
+                "IBC Transfer dApp compose logs (last 200 lines)",
                 optional_progress_bar,
             );
             logger::log(output.as_str());
@@ -2634,7 +2634,7 @@ impl CoreServiceId {
     fn label(self) -> &'static str {
         match self {
             CoreServiceId::Gateway => "Gateway (NestJS gRPC Server)",
-            CoreServiceId::Dapp => "IBC Swap dapp (Next.js UI)",
+            CoreServiceId::Dapp => "IBC Transfer dApp (Next.js UI)",
             CoreServiceId::Cardano => "Cardano chain access",
             CoreServiceId::Postgres => "PostgreSQL (Gateway app db)",
             CoreServiceId::Yaci => "Yaci Store",
@@ -3825,7 +3825,7 @@ mod tests {
                 "Cardano runtime",
                 "Gateway",
                 "Hermes relayer",
-                "IBC Swap dapp"
+                "IBC Transfer dApp"
             ]
         );
     }

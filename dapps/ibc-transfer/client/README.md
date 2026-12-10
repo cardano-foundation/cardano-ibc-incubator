@@ -1,4 +1,4 @@
-# Cardano IBC Swap
+# IBC Transfer
 
 ## Overview
 This Next.js frontend supports Cardano transfers with the local `v8-classic`

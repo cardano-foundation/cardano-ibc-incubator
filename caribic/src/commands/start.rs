@@ -16,7 +16,7 @@ use crate::{
 
 const HERMES_BUILD_PROGRESS_LOG_INTERVAL_SECS: u64 = 10;
 const HERMES_BUILD_POLL_INTERVAL_SECS: u64 = 2;
-const DEVKIT_DAPP_LIMITATION: &str = "The swap UI is not supported on the local network yet. Use `caribic demo token-transfer --chain cosmos --network v8-classic`.";
+const DEVKIT_DAPP_LIMITATION: &str = "The transfer UI is not supported on the local network yet. Use `caribic demo token-transfer --chain cosmos --network v8-classic`.";
 
 fn requires_injective_testnet_route(network: config::CoreCardanoNetwork) -> bool {
     network.is_public_testnet()
@@ -564,13 +564,13 @@ pub async fn run_start(
     }
 
     if start_all && !start_dapp_target {
-        logger::log(&format!("Skipping swap UI. {DEVKIT_DAPP_LIMITATION}"));
+        logger::log(&format!("Skipping transfer UI. {DEVKIT_DAPP_LIMITATION}"));
     }
     if start_dapp_target {
         ensure_active_cardano_runtime_identity(project_root_path, core_cardano_network)?;
         match start_dapp(project_root_path, clean, core_cardano_network) {
             Ok(_) => logger::log(&format!(
-                "PASS: IBC Swap dapp started (Next.js UI at {})",
+                "PASS: IBC Transfer dApp started (Next.js UI at {})",
                 ibc_swap_dapp_url()
             )),
             Err(error) => {
@@ -578,7 +578,7 @@ pub async fn run_start(
                     project_root_path,
                     StopTarget::Dapp,
                     core_cardano_network,
-                    &format!("ERROR: Failed to start IBC Swap dapp: {}", error),
+                    &format!("ERROR: Failed to start IBC Transfer dApp: {}", error),
                 )
             }
         }

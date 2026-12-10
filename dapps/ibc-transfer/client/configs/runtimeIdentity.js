@@ -102,7 +102,7 @@ const assertKnownValue = (label, value, resolved) => {
 function resolveRuntimeIdentity(environment = {}) {
   const rawMode = firstNonEmpty(environment.NEXT_PUBLIC_IBC_SWAP_MODE);
   const mode = normalizeMode(rawMode) || 'local';
-  assertKnownValue('IBC swap mode', rawMode, normalizeMode(rawMode));
+  assertKnownValue('IBC Transfer mode', rawMode, normalizeMode(rawMode));
 
   const rawNetwork = firstNonEmpty(environment.NEXT_PUBLIC_CARDANO_NETWORK);
   const configuredNetwork = normalizeNetwork(rawNetwork);
@@ -155,7 +155,7 @@ function resolveRuntimeIdentity(environment = {}) {
 
   if (identity.mode !== mode) {
     throw new Error(
-      `IBC swap mode "${mode}" cannot use Cardano ${network}; expected mode "${identity.mode}".`,
+      `IBC Transfer mode "${mode}" cannot use Cardano ${network}. Use mode "${identity.mode}".`,
     );
   }
 

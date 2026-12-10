@@ -139,7 +139,7 @@ fn validate_public_testnet_route_chain_ids(chain_ids: &[String]) -> Result<(), S
     };
 
     Err(format!(
-        "Invalid Hermes route for Cardano public-testnet swaps.\n\
+        "Invalid Hermes route for Cardano public-testnet transfers.\n\
          Found chains: {}\n\
          Configured Cardano public testnets: {}\n\
          Missing chain: {}\n\
