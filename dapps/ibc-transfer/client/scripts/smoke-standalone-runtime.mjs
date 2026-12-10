@@ -20,15 +20,15 @@ async function assertRuntimeReadinessRejectsMissingDemeterKeys() {
         ...process.env,
         HOSTNAME: '127.0.0.1',
         PORT: invalidPort,
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'testnet',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'testnet',
         NEXT_PUBLIC_CARDANO_NETWORK: 'preview',
         NEXT_PUBLIC_CARDANO_CHAIN_ID: '2',
         NEXT_PUBLIC_CARDANO_IBC_CHAIN_ID: 'cardano-preview',
-        IBC_SWAP_KUPMIOS_INTERNAL_URL:
+        IBC_TRANSFER_KUPMIOS_INTERNAL_URL:
           'https://cardano-preview-v2.kupo-m1.dmtr.host,https://cardano-preview-v6.ogmios-m1.dmtr.host',
-        IBC_SWAP_KUPMIOS_URL: '',
-        IBC_SWAP_KUPO_API_KEY: '',
-        IBC_SWAP_OGMIOS_API_KEY: '',
+        IBC_TRANSFER_KUPMIOS_URL: '',
+        IBC_TRANSFER_KUPO_API_KEY: '',
+        IBC_TRANSFER_OGMIOS_API_KEY: '',
         KUPO_API_KEY: '',
         OGMIOS_API_KEY: '',
       },
@@ -85,13 +85,13 @@ const server = spawn(
       ...process.env,
       HOSTNAME: '127.0.0.1',
       PORT: port,
-      NEXT_PUBLIC_IBC_SWAP_MODE: 'testnet',
+      NEXT_PUBLIC_IBC_TRANSFER_MODE: 'testnet',
       NEXT_PUBLIC_CARDANO_NETWORK: 'preview',
       NEXT_PUBLIC_CARDANO_CHAIN_ID: '2',
       NEXT_PUBLIC_CARDANO_IBC_CHAIN_ID: 'cardano-preview',
       NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL:
         'https://example.invalid/cardano-preview-bridge-manifest.json',
-      IBC_SWAP_KUPMIOS_INTERNAL_URL:
+      IBC_TRANSFER_KUPMIOS_INTERNAL_URL:
         'https://kupo.example.invalid,https://ogmios.example.invalid',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -125,6 +125,7 @@ async function waitForServer() {
 
 try {
   const runtimeScript = await waitForServer();
+  assert.match(runtimeScript, /^window\.ibcTransferRuntimeConfig = /);
   assert.match(runtimeScript, /"NEXT_PUBLIC_CARDANO_NETWORK":"preview"/);
   assert.match(runtimeScript, /"NEXT_PUBLIC_CARDANO_CHAIN_ID":"2"/);
   assert.doesNotMatch(runtimeScript, /cardano-preprod|cardano-devnet/);

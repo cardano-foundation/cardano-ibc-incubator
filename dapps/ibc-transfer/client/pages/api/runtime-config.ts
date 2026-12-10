@@ -23,5 +23,5 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   return res
     .status(200)
-    .send(`window.ibcSwapRuntimeConfig = Object.freeze(${serialized});`);
+    .send(`window.ibcTransferRuntimeConfig = Object.freeze(${serialized});`);
 }

@@ -4,7 +4,7 @@ const { copyFileSync, existsSync, mkdirSync } = require('fs');
 const { access, copyFile, mkdir, symlink } = require('fs/promises');
 
 const basePath =
-  process?.env?.BASE_PATH || process?.env?.IBC_SWAP_BASE_PATH || '';
+  process?.env?.BASE_PATH || process?.env?.IBC_TRANSFER_BASE_PATH || '';
 
 // Avoid bundling optional native `ws` addons into Next API routes. The pure JS
 // implementation is sufficient here and avoids webpack interop issues.

@@ -100,7 +100,7 @@ const assertKnownValue = (label, value, resolved) => {
  * @param {Record<string, string | undefined>} environment
  */
 function resolveRuntimeIdentity(environment = {}) {
-  const rawMode = firstNonEmpty(environment.NEXT_PUBLIC_IBC_SWAP_MODE);
+  const rawMode = firstNonEmpty(environment.NEXT_PUBLIC_IBC_TRANSFER_MODE);
   const mode = normalizeMode(rawMode) || 'local';
   assertKnownValue('IBC Transfer mode', rawMode, normalizeMode(rawMode));
 

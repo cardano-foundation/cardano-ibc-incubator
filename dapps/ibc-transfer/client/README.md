@@ -14,7 +14,7 @@ submission blocks starting another transfer until submission is acknowledged or
 the funded request is observed on chain. Expired transactions are not rebuilt
 automatically.
 
-Existing deployments use the Compose service `ibc-swap-client` and environment variables such as `IBC_SWAP_HOST_PORT`. These names still configure IBC Transfer.
+Before upgrading an existing deployment, stop the dApp using the previous checkout. Update your scripts to use the Compose service `ibc-transfer-client` or the published image `cardano-ibc-transfer-client` and rename your environment variables as shown below. Keep the same browser origin so pending transfers can migrate on the next visit.
 
 ## Setup
 Create `.env` files with the following variables. Chain settings are read when
@@ -23,8 +23,8 @@ fixes it while building the application:
 
 | Variable                                | Meaning                                                                                                                                 | Note                                                                     |
 |-----------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------|
-| IBC_SWAP_BASE_PATH                      | Optional URL prefix passed to the container as a build argument                                                                         | Default: empty (served at `/`); an already-built image cannot change this |
-| NEXT_PUBLIC_IBC_SWAP_MODE               | Overall topology                                                                                                                         | `local`, `testnet`, or `mainnet`                                          |
+| IBC_TRANSFER_BASE_PATH                      | Optional URL prefix passed to the container as a build argument                                                                         | Default: empty (served at `/`); an already-built image cannot change this |
+| NEXT_PUBLIC_IBC_TRANSFER_MODE               | Overall topology                                                                                                                         | `local`, `testnet`, or `mainnet`                                          |
 | NEXT_PUBLIC_CARDANO_NETWORK             | Cardano network label used by runtime config and UI                                                                                     | `devnet`, `preprod`, `preview`, or `mainnet`; inferred from chain IDs if unset |
 | NEXT_PUBLIC_CARDANO_CHAIN_ID            | Network magic of Cardano chain                                                                                                          | 42 for local/devnet, 1 for preprod, 2 for preview                        |
 | NEXT_PUBLIC_CARDANO_IBC_CHAIN_ID        | Cardano IBC chain identifier                                                                                                             | `cardano-devnet`, `cardano-preprod`, `cardano-preview`, or `cardano-mainnet` |
@@ -34,9 +34,9 @@ fixes it while building the application:
 | NEXT_PUBLIC_INJECTIVE_REST_ENDPOINT | Injective REST endpoint | Defaults to the public testnet endpoint in `testnet` mode. Required for `mainnet`. |
 | NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT | Rest end-point of gateway                                                                                                               | Default: http://localhost:8000. This is only used as the default bridge-manifest host when `NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL` is unset. |
 | NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL | URL of the public Cardano bridge manifest                                                                                               | Default: `${NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT}/api/bridge-manifest` |
-| IBC_SWAP_KUPMIOS_URL                    | Server-only URLs of Kupo and Ogmios. Never use `NEXT_PUBLIC_` here because an authenticated Demeter hostname may contain its API key.    | Default: "http://localhost:1442,http://localhost:1337"                   |
-| IBC_SWAP_KUPO_API_KEY                   | Server-only Kupo API key                                                                                                                 | Optional for endpoints that do not require authentication                 |
-| IBC_SWAP_OGMIOS_API_KEY                 | Server-only Ogmios API key                                                                                                               | Optional for endpoints that do not require authentication                 |
+| IBC_TRANSFER_KUPMIOS_URL                    | Server-only URLs of Kupo and Ogmios. Never use `NEXT_PUBLIC_` here because an authenticated Demeter hostname may contain its API key.    | Default: "http://localhost:1442,http://localhost:1337"                   |
+| IBC_TRANSFER_KUPO_API_KEY                   | Server-only Kupo API key                                                                                                                 | Optional for endpoints that do not require authentication                 |
+| IBC_TRANSFER_OGMIOS_API_KEY                 | Server-only Ogmios API key                                                                                                               | Optional for endpoints that do not require authentication                 |
 | NEXT_PUBLIC_FORWARD_TIMEOUT             | Timeout for packet forwarding                                                                                                           | Default: "60m"                                                           |
 
 
@@ -62,11 +62,11 @@ caribic stop dapp
 To run it directly through Compose instead:
 
 ```bash
-docker compose -f dapps/docker-compose.yml up --build ibc-swap-client
+docker compose -f dapps/docker-compose.yml up --build ibc-transfer-client
 ```
 
 By default the container is published on `http://localhost:3000`. Override
-that with `IBC_SWAP_HOST_PORT` if needed.
+that with `IBC_TRANSFER_HOST_PORT` if needed.
 
 See [dapps/README.md](../../README.md) for compose variables and default local endpoint wiring.
 

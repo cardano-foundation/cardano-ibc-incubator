@@ -6,7 +6,7 @@ on:
     tags:
       - 'gateway/v*.*.*'
       - 'hermes/v*.*.*'
-      - 'swap-client/v*.*.*'
+      - 'transfer-client/v*.*.*'
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -82,9 +82,9 @@ jobs:
           DIFF_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [[ "${REF_TYPE}" == "tag" ]]; then
-            if [[ ! "${REF_NAME}" =~ ^(gateway|hermes|swap-client)/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            if [[ ! "${REF_NAME}" =~ ^(gateway|hermes|transfer-client)/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
               echo "Image release tags must use <component>/v<semver>." >&2
-              echo "Examples: gateway/v1.2.3, hermes/v1.13.2, swap-client/v0.2.0-rc.1" >&2
+              echo "Examples: gateway/v1.2.3, hermes/v1.13.2, transfer-client/v0.2.0-rc.1" >&2
               exit 1
             fi
 
@@ -95,12 +95,12 @@ jobs:
               hermes)
                 images='[{"component":"hermes","version_directory":"relayer/crates/relayer-cli"}]'
                 ;;
-              swap-client)
-                images='[{"component":"swap-client","display_name":"IBC Transfer","version_directory":"dapps/ibc-transfer/client"}]'
+              transfer-client)
+                images='[{"component":"transfer-client","display_name":"IBC Transfer","version_directory":"dapps/ibc-transfer/client"}]'
                 ;;
             esac
           else
-            images='[{"component":"gateway","version_directory":"cardano/gateway"},{"component":"hermes","version_directory":"relayer/crates/relayer-cli"},{"component":"swap-client","display_name":"IBC Transfer","version_directory":"dapps/ibc-transfer/client"}]'
+            images='[{"component":"gateway","version_directory":"cardano/gateway"},{"component":"hermes","version_directory":"relayer/crates/relayer-cli"},{"component":"transfer-client","display_name":"IBC Transfer","version_directory":"dapps/ibc-transfer/client"}]'
             if [[ -n "${DIFF_BASE_SHA:-}" && -n "${DIFF_HEAD_SHA:-}" ]] &&
                git diff --quiet --ignore-submodules=none --no-ext-diff \
                  "${DIFF_BASE_SHA}...${DIFF_HEAD_SHA}" -- \

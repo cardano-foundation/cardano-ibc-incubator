@@ -259,7 +259,7 @@ function buildRuntimeConfig(mode: IbcTransferMode): RuntimeConfig {
   if (mode === 'mainnet') {
     const disabledReason = mainnetConfigured
       ? undefined
-      : 'Mainnet requires explicit public endpoints, manifests, and NEXT_PUBLIC_ENABLE_MAINNET_IBC_SWAP=true.';
+      : 'Mainnet requires explicit public endpoints, manifests, and NEXT_PUBLIC_ENABLE_MAINNET_IBC_TRANSFER=true.';
     return {
       mode,
       label: 'Mainnet',

@@ -124,7 +124,7 @@ pub(crate) fn dapp_container_name(project_root_path: &Path) -> Option<String> {
     compose_project_container_names(
         project_root_path.join("dapps").as_path(),
         &dapp_project(project_root_path),
-        Some("ibc-swap-client"),
+        Some("ibc-transfer-client"),
         false,
     )
     .into_iter()
@@ -179,7 +179,7 @@ pub fn stop_gateway(project_root_path: &Path) {
 }
 
 pub fn stop_dapp(project_root_path: &Path) {
-    const IBC_TRANSFER_DAPP_SERVICE: &str = "ibc-swap-client";
+    const IBC_TRANSFER_DAPP_SERVICE: &str = "ibc-transfer-client";
     let dapps_path = project_root_path.join("dapps");
     let containers = compose_project_container_names(
         dapps_path.as_path(),
@@ -322,13 +322,13 @@ mod tests {
         let first_checkout = compose_project_container_args(
             Path::new("/workspace/checkout-a/dapps"),
             "dapps",
-            Some("ibc-swap-client"),
+            Some("ibc-transfer-client"),
             true,
         );
         let second_checkout = compose_project_container_args(
             Path::new("/workspace/checkout-b/dapps"),
             "dapps",
-            Some("ibc-swap-client"),
+            Some("ibc-transfer-client"),
             true,
         );
 
@@ -340,7 +340,7 @@ mod tests {
         ));
         assert!(first_checkout.contains(&"label=com.docker.compose.project=dapps".to_string()));
         assert!(first_checkout
-            .contains(&"label=com.docker.compose.service=ibc-swap-client".to_string()));
+            .contains(&"label=com.docker.compose.service=ibc-transfer-client".to_string()));
         assert!(first_checkout.contains(&"--all".to_string()));
         assert_ne!(first_checkout, second_checkout);
     }

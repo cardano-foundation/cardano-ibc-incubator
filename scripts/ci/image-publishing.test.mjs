@@ -178,7 +178,7 @@ for (const event of ['push', 'pull_request']) {
         assert.equal(result.status, 0, result.stderr);
         const images = JSON.parse(readFileSync(output, 'utf8').trim().slice('images='.length));
         assert.deepEqual(images.map(image => image.component), change === 'gateway'
-          ? ['gateway', 'swap-client'] : ['gateway', 'hermes', 'swap-client']);
+          ? ['gateway', 'transfer-client'] : ['gateway', 'hermes', 'transfer-client']);
       } finally {
         rmSync(directory, { recursive: true, force: true });
       }

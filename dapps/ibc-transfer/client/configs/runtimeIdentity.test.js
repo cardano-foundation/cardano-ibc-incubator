@@ -13,7 +13,7 @@ const {
 
 test('preview mode resolves Preview instead of silently falling back to Preprod', () => {
   assert.deepEqual(
-    resolveRuntimeIdentity({ NEXT_PUBLIC_IBC_SWAP_MODE: 'preview' }),
+    resolveRuntimeIdentity({ NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview' }),
     {
       mode: 'testnet',
       network: 'preview',
@@ -27,7 +27,7 @@ test('rejects a mode and Cardano network from different environments', () => {
   assert.throws(
     () =>
       resolveRuntimeIdentity({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'mainnet',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'mainnet',
         NEXT_PUBLIC_CARDANO_NETWORK: 'preview',
       }),
     /inconsistent|cannot use/,
@@ -38,7 +38,7 @@ test('rejects nonnumeric and mismatched Cardano network magic values', () => {
   assert.throws(
     () =>
       resolveRuntimeIdentity({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'testnet',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'testnet',
         NEXT_PUBLIC_CARDANO_CHAIN_ID: 'cardano-preview',
       }),
     /numeric network magic/,
@@ -46,7 +46,7 @@ test('rejects nonnumeric and mismatched Cardano network magic values', () => {
   assert.throws(
     () =>
       resolveRuntimeIdentity({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
         NEXT_PUBLIC_CARDANO_CHAIN_ID: '1',
       }),
     /inconsistent/,
@@ -66,7 +66,7 @@ test('rejects a mismatched Cardano IBC chain ID', () => {
 
 test('accepts a manifest matching all configured Cardano identity fields', () => {
   const identity = resolveRuntimeIdentity({
-    NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
+    NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
   });
   assert.doesNotThrow(() =>
     assertBridgeManifestMatchesIdentity(
@@ -84,7 +84,7 @@ test('accepts a manifest matching all configured Cardano identity fields', () =>
 
 test('normalizes local manifest labels while retaining strict IDs and magic', () => {
   const identity = resolveRuntimeIdentity({
-    NEXT_PUBLIC_IBC_SWAP_MODE: 'local',
+    NEXT_PUBLIC_IBC_TRANSFER_MODE: 'local',
   });
   for (const network of ['Custom', 'cardano-devnet']) {
     assert.doesNotThrow(() =>
@@ -118,7 +118,7 @@ test('normalizes local manifest labels while retaining strict IDs and magic', ()
 
 test('rejects a bridge manifest for a different Cardano network', () => {
   const identity = resolveRuntimeIdentity({
-    NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
+    NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
   });
   assert.throws(
     () =>
@@ -142,10 +142,10 @@ test('browser runtime config never exposes Kupmios endpoints or credentials', ()
       NEXT_PUBLIC_CARDANO_NETWORK: 'preview',
       NEXT_PUBLIC_KUPMIOS_URL:
         'https://secret-in-hostname.preview-v2.kupo-m1.dmtr.host,https://ogmios.example',
-      IBC_SWAP_KUPMIOS_URL:
+      IBC_TRANSFER_KUPMIOS_URL:
         'https://server-only-kupo,https://server-only-ogmios',
-      IBC_SWAP_KUPO_API_KEY: 'kupo-secret',
-      IBC_SWAP_OGMIOS_API_KEY: 'ogmios-secret',
+      IBC_TRANSFER_KUPO_API_KEY: 'kupo-secret',
+      IBC_TRANSFER_OGMIOS_API_KEY: 'ogmios-secret',
       KUPO_API_KEY: 'legacy-kupo-secret',
       OGMIOS_API_KEY: 'legacy-ogmios-secret',
     }),
@@ -162,25 +162,25 @@ test('browser startup fails closed when its runtime script did not load', () => 
 
 test('runtime readiness rejects unauthenticated Demeter endpoints without keys', () => {
   const environment = {
-    NEXT_PUBLIC_IBC_SWAP_MODE: ' Preview ',
-    IBC_SWAP_KUPMIOS_URL:
+    NEXT_PUBLIC_IBC_TRANSFER_MODE: ' Preview ',
+    IBC_TRANSFER_KUPMIOS_URL:
       'https://cardano-preview-v2.kupo-m1.dmtr.host,https://cardano-preview-v6.ogmios-m1.dmtr.host',
   };
   assert.throws(
     () => validateRemoteKupmiosAuth(environment),
-    /IBC_SWAP_KUPO_API_KEY, IBC_SWAP_OGMIOS_API_KEY/,
+    /IBC_TRANSFER_KUPO_API_KEY, IBC_TRANSFER_OGMIOS_API_KEY/,
   );
   assert.doesNotThrow(() =>
     validateRemoteKupmiosAuth({
       ...environment,
-      IBC_SWAP_KUPO_API_KEY: 'kupo-key',
-      IBC_SWAP_OGMIOS_API_KEY: 'ogmios-key',
+      IBC_TRANSFER_KUPO_API_KEY: 'kupo-key',
+      IBC_TRANSFER_OGMIOS_API_KEY: 'ogmios-key',
     }),
   );
   assert.doesNotThrow(() =>
     validateRemoteKupmiosAuth({
       ...environment,
-      IBC_SWAP_KUPMIOS_URL:
+      IBC_TRANSFER_KUPMIOS_URL:
         'https://kupo1authenticated.cardano-preview-v2.kupo-m1.dmtr.host,https://ogmios1authenticated.cardano-preview-v6.ogmios-m1.dmtr.host',
     }),
   );
@@ -190,31 +190,31 @@ test('public runtime readiness requires a valid Kupo and Ogmios endpoint pair', 
   assert.throws(
     () =>
       validateRemoteKupmiosAuth({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
       }),
-    /requires IBC_SWAP_KUPMIOS/,
+    /requires IBC_TRANSFER_KUPMIOS/,
   );
   assert.throws(
     () =>
       validateRemoteKupmiosAuth({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
-        IBC_SWAP_KUPMIOS_URL: 'not-a-url',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
+        IBC_TRANSFER_KUPMIOS_URL: 'not-a-url',
       }),
     /exactly one Kupo URL and one Ogmios URL/,
   );
   assert.throws(
     () =>
       validateRemoteKupmiosAuth({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
-        IBC_SWAP_KUPMIOS_URL: 'not-a-url,https://ogmios.example.invalid',
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
+        IBC_TRANSFER_KUPMIOS_URL: 'not-a-url,https://ogmios.example.invalid',
       }),
     /invalid Kupo URL/,
   );
   assert.throws(
     () =>
       validateRemoteKupmiosAuth({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
-        IBC_SWAP_KUPMIOS_URL:
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
+        IBC_TRANSFER_KUPMIOS_URL:
           'wss://kupo.example.invalid,https://ogmios.example.invalid',
       }),
     /invalid Kupo URL/,
@@ -222,8 +222,8 @@ test('public runtime readiness requires a valid Kupo and Ogmios endpoint pair', 
   assert.throws(
     () =>
       validateRemoteKupmiosAuth({
-        NEXT_PUBLIC_IBC_SWAP_MODE: 'preview',
-        IBC_SWAP_KUPMIOS_URL:
+        NEXT_PUBLIC_IBC_TRANSFER_MODE: 'preview',
+        IBC_TRANSFER_KUPMIOS_URL:
           'https://kupo.example.invalid,wss://ogmios.example.invalid',
       }),
     /invalid Ogmios URL/,

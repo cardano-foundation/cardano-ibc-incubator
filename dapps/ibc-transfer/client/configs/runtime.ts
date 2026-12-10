@@ -5,14 +5,14 @@ import {
 import { requireBrowserRuntimeEnvironment } from '@/configs/publicRuntimeConfig';
 
 type RuntimeWindow = Window & {
-  ibcSwapRuntimeConfig?: Readonly<Record<string, string>>;
+  ibcTransferRuntimeConfig?: Readonly<Record<string, string>>;
 };
 
 const browserRuntimeEnvironment =
   typeof window === 'undefined'
     ? undefined
     : requireBrowserRuntimeEnvironment(
-        (window as RuntimeWindow).ibcSwapRuntimeConfig,
+        (window as RuntimeWindow).ibcTransferRuntimeConfig,
       );
 
 const publicRuntimeValue = (key: string): string | undefined =>
@@ -31,7 +31,7 @@ const serverFirstNonEmpty = (
   isServerRuntime ? firstNonEmpty(...values) : undefined;
 
 const runtimeIdentity = resolveRuntimeIdentity({
-  NEXT_PUBLIC_IBC_SWAP_MODE: publicRuntimeValue('NEXT_PUBLIC_IBC_SWAP_MODE'),
+  NEXT_PUBLIC_IBC_TRANSFER_MODE: publicRuntimeValue('NEXT_PUBLIC_IBC_TRANSFER_MODE'),
   NEXT_PUBLIC_CARDANO_NETWORK: publicRuntimeValue(
     'NEXT_PUBLIC_CARDANO_NETWORK',
   ),
@@ -83,8 +83,8 @@ export const INJECTIVE_REST_ENDPOINT =
 
 export const GATEWAY_TX_BUILDER_ENDPOINT =
   serverFirstNonEmpty(
-    process.env.IBC_SWAP_GATEWAY_TX_BUILDER_ENDPOINT,
-    process.env.IBC_SWAP_GATEWAY_ENDPOINT,
+    process.env.IBC_TRANSFER_GATEWAY_TX_BUILDER_ENDPOINT,
+    process.env.IBC_TRANSFER_GATEWAY_ENDPOINT,
   ) ||
   firstNonEmpty(
     publicRuntimeValue('NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT'),
@@ -92,7 +92,7 @@ export const GATEWAY_TX_BUILDER_ENDPOINT =
   'http://localhost:8000';
 
 export const CARDANO_BRIDGE_MANIFEST_URL =
-  serverFirstNonEmpty(process.env.IBC_SWAP_CARDANO_BRIDGE_MANIFEST_URL) ||
+  serverFirstNonEmpty(process.env.IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_URL) ||
   firstNonEmpty(
     publicRuntimeValue('NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL'),
   ) ||
@@ -103,16 +103,16 @@ export const HAS_EXPLICIT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL = Boolean(
 );
 
 export const KUPMIOS_URL =
-  serverFirstNonEmpty(process.env.IBC_SWAP_KUPMIOS_URL) ||
+  serverFirstNonEmpty(process.env.IBC_TRANSFER_KUPMIOS_URL) ||
   'http://localhost:1442,http://localhost:1337';
 
 const KUPMIOS_KUPO_API_KEY = serverFirstNonEmpty(
-  process.env.IBC_SWAP_KUPO_API_KEY,
+  process.env.IBC_TRANSFER_KUPO_API_KEY,
   process.env.KUPO_API_KEY,
 );
 
 const KUPMIOS_OGMIOS_API_KEY = serverFirstNonEmpty(
-  process.env.IBC_SWAP_OGMIOS_API_KEY,
+  process.env.IBC_TRANSFER_OGMIOS_API_KEY,
   process.env.OGMIOS_API_KEY,
 );
 
@@ -127,7 +127,7 @@ export const KUPMIOS_AUTH_HEADERS = serverFirstNonEmpty(KUPMIOS_URL)
   : undefined;
 
 export const ENABLE_MAINNET_IBC_TRANSFER =
-  publicRuntimeValue('NEXT_PUBLIC_ENABLE_MAINNET_IBC_SWAP') === 'true';
+  publicRuntimeValue('NEXT_PUBLIC_ENABLE_MAINNET_IBC_TRANSFER') === 'true';
 
 export const FORWARD_TIMEOUT =
   firstNonEmpty(publicRuntimeValue('NEXT_PUBLIC_FORWARD_TIMEOUT')) || '60m';

@@ -1,5 +1,5 @@
 const PUBLIC_RUNTIME_KEYS = Object.freeze([
-  'NEXT_PUBLIC_IBC_SWAP_MODE',
+  'NEXT_PUBLIC_IBC_TRANSFER_MODE',
   'NEXT_PUBLIC_CARDANO_NETWORK',
   'NEXT_PUBLIC_CARDANO_CHAIN_ID',
   'NEXT_PUBLIC_CARDANO_IBC_CHAIN_ID',
@@ -9,7 +9,7 @@ const PUBLIC_RUNTIME_KEYS = Object.freeze([
   'NEXT_PUBLIC_INJECTIVE_REST_ENDPOINT',
   'NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT',
   'NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL',
-  'NEXT_PUBLIC_ENABLE_MAINNET_IBC_SWAP',
+  'NEXT_PUBLIC_ENABLE_MAINNET_IBC_TRANSFER',
   'NEXT_PUBLIC_FORWARD_TIMEOUT',
 ]);
 
@@ -32,20 +32,20 @@ function isUnauthenticatedDemeterEndpoint(endpoint, authenticatedPrefix) {
 
 function validateRemoteKupmiosAuth(environment) {
   const mode = firstNonEmpty(
-    environment.NEXT_PUBLIC_IBC_SWAP_MODE,
-    environment.IBC_SWAP_MODE,
+    environment.NEXT_PUBLIC_IBC_TRANSFER_MODE,
+    environment.IBC_TRANSFER_MODE,
   )
     ?.trim()
     .toLowerCase();
   if (!['testnet', 'preprod', 'preview', 'mainnet'].includes(mode)) return;
 
   const kupmiosUrl = firstNonEmpty(
-    environment.IBC_SWAP_KUPMIOS_INTERNAL_URL,
-    environment.IBC_SWAP_KUPMIOS_URL,
+    environment.IBC_TRANSFER_KUPMIOS_INTERNAL_URL,
+    environment.IBC_TRANSFER_KUPMIOS_URL,
   );
   if (!kupmiosUrl) {
     throw new Error(
-      'Public IBC Transfer mode requires IBC_SWAP_KUPMIOS_INTERNAL_URL or IBC_SWAP_KUPMIOS_URL.',
+      'Public IBC Transfer mode requires IBC_TRANSFER_KUPMIOS_INTERNAL_URL or IBC_TRANSFER_KUPMIOS_URL.',
     );
   }
 
@@ -73,18 +73,18 @@ function validateRemoteKupmiosAuth(environment) {
 
   if (
     isUnauthenticatedDemeterEndpoint(kupoEndpoint, 'kupo') &&
-    !firstNonEmpty(environment.IBC_SWAP_KUPO_API_KEY, environment.KUPO_API_KEY)
+    !firstNonEmpty(environment.IBC_TRANSFER_KUPO_API_KEY, environment.KUPO_API_KEY)
   ) {
-    missing.push('IBC_SWAP_KUPO_API_KEY');
+    missing.push('IBC_TRANSFER_KUPO_API_KEY');
   }
   if (
     isUnauthenticatedDemeterEndpoint(ogmiosEndpoint, 'ogmios') &&
     !firstNonEmpty(
-      environment.IBC_SWAP_OGMIOS_API_KEY,
+      environment.IBC_TRANSFER_OGMIOS_API_KEY,
       environment.OGMIOS_API_KEY,
     )
   ) {
-    missing.push('IBC_SWAP_OGMIOS_API_KEY');
+    missing.push('IBC_TRANSFER_OGMIOS_API_KEY');
   }
 
   if (missing.length > 0) {

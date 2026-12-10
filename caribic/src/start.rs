@@ -29,7 +29,7 @@ use zeroize::Zeroizing;
 
 const GATEWAY_HTTP_READINESS_ATTEMPTS: u32 = 4;
 const GATEWAY_HTTP_READINESS_RETRY_INTERVAL_MILLIS: u64 = 5000;
-const IBC_TRANSFER_DAPP_SERVICE: &str = "ibc-swap-client";
+const IBC_TRANSFER_DAPP_SERVICE: &str = "ibc-transfer-client";
 const IBC_TRANSFER_DAPP_DEFAULT_HOST_PORT: u16 = 3000;
 const IBC_TRANSFER_DAPP_READINESS_ATTEMPTS: u32 = 60;
 const IBC_TRANSFER_DAPP_READINESS_INTERVAL_MILLIS: u64 = 2000;
@@ -86,13 +86,13 @@ fn ibc_transfer_mode(network: config::CoreCardanoNetwork) -> &'static str {
 }
 
 fn ibc_transfer_host_port() -> Result<u16, String> {
-    match std::env::var("IBC_SWAP_HOST_PORT")
+    match std::env::var("IBC_TRANSFER_HOST_PORT")
         .ok()
-        .or_else(|| running_dapp_env_value("IBC_SWAP_HOST_PORT"))
+        .or_else(|| running_dapp_env_value("IBC_TRANSFER_HOST_PORT"))
     {
         Some(value) if !value.trim().is_empty() => value.trim().parse::<u16>().map_err(|_| {
             format!(
-                "IBC_SWAP_HOST_PORT must be a numeric host port, got '{}'",
+                "IBC_TRANSFER_HOST_PORT must be a numeric host port, got '{}'",
                 value.trim()
             )
         }),
@@ -112,16 +112,16 @@ fn normalize_ibc_transfer_base_path(value: Option<&str>) -> Result<String, Strin
         || base_path.contains(['?', '#'])
     {
         return Err(format!(
-            "IBC_SWAP_BASE_PATH must be empty or a single URL path prefix such as '/ibc' (no trailing slash), got '{base_path}'"
+            "IBC_TRANSFER_BASE_PATH must be empty or a single URL path prefix such as '/ibc' (no trailing slash), got '{base_path}'"
         ));
     }
     Ok(base_path.to_string())
 }
 
 fn ibc_transfer_base_path() -> Result<String, String> {
-    let configured = std::env::var("IBC_SWAP_BASE_PATH")
+    let configured = std::env::var("IBC_TRANSFER_BASE_PATH")
         .ok()
-        .or_else(|| running_dapp_env_value("IBC_SWAP_BASE_PATH"));
+        .or_else(|| running_dapp_env_value("IBC_TRANSFER_BASE_PATH"));
     normalize_ibc_transfer_base_path(configured.as_deref())
 }
 
@@ -2350,13 +2350,13 @@ fn run_dapp_compose_command(
     let mut command = Command::new("docker");
     command
         .current_dir(dapps_dir)
-        .env("IBC_SWAP_MODE", dapp_mode)
+        .env("IBC_TRANSFER_MODE", dapp_mode)
         .env(
-            "IBC_SWAP_CARDANO_NETWORK",
+            "IBC_TRANSFER_CARDANO_NETWORK",
             core_cardano_network.runtime_dir(),
         )
-        .env("IBC_SWAP_CARDANO_CHAIN_ID", cardano_chain_id)
-        .env("IBC_SWAP_CARDANO_IBC_CHAIN_ID", cardano_ibc_chain_id);
+        .env("IBC_TRANSFER_CARDANO_CHAIN_ID", cardano_chain_id)
+        .env("IBC_TRANSFER_CARDANO_IBC_CHAIN_ID", cardano_ibc_chain_id);
 
     let project_root = dapps_dir.parent().ok_or("Failed to derive project root")?;
     if core_cardano_network == config::CoreCardanoNetwork::Local {
@@ -2373,7 +2373,7 @@ fn run_dapp_compose_command(
         command.env("CARDANO_DOCKER_NETWORK_EXTERNAL", "true");
         command.env("COMPOSE_PROJECT_NAME", required("DAPP_COMPOSE_PROJECT")?);
         command.env(
-            "IBC_SWAP_KUPMIOS_INTERNAL_URL",
+            "IBC_TRANSFER_KUPMIOS_INTERNAL_URL",
             format!(
                 "{},{}",
                 required("KUPO_ENDPOINT")?,
@@ -2393,20 +2393,20 @@ fn run_dapp_compose_command(
         // The authenticated Kupmios endpoint is server-only. In particular, do not
         // let a caller's environment populate the compose input that used to map to
         // NEXT_PUBLIC_KUPMIOS_URL and expose Demeter credentials in the browser.
-        command.env_remove("IBC_SWAP_KUPMIOS_URL");
+        command.env_remove("IBC_TRANSFER_KUPMIOS_URL");
         command
-            .env_remove("IBC_SWAP_KUPO_API_KEY")
-            .env_remove("IBC_SWAP_OGMIOS_API_KEY");
+            .env_remove("IBC_TRANSFER_KUPO_API_KEY")
+            .env_remove("IBC_TRANSFER_OGMIOS_API_KEY");
         if let Some(kupmios_url) = read_public_testnet_kupmios_url(gateway_env_path.as_path())? {
-            command.env("IBC_SWAP_KUPMIOS_INTERNAL_URL", kupmios_url.as_str());
+            command.env("IBC_TRANSFER_KUPMIOS_INTERNAL_URL", kupmios_url.as_str());
         }
         let (kupo_api_key, ogmios_api_key) =
             read_public_testnet_kupmios_api_keys(gateway_env_path.as_path())?;
         if let Some(kupo_api_key) = kupo_api_key {
-            command.env("IBC_SWAP_KUPO_API_KEY", kupo_api_key);
+            command.env("IBC_TRANSFER_KUPO_API_KEY", kupo_api_key);
         }
         if let Some(ogmios_api_key) = ogmios_api_key {
-            command.env("IBC_SWAP_OGMIOS_API_KEY", ogmios_api_key);
+            command.env("IBC_TRANSFER_OGMIOS_API_KEY", ogmios_api_key);
         }
     }
 
