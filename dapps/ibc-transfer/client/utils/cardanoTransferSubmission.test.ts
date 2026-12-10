@@ -28,7 +28,7 @@ async function withBrowser(
 ) {
   const original = (globalThis as any).window;
   const values = new Map<string, string>();
-  const location = { href: 'https://swap.example/transfer', search: '' };
+  const location = { href: 'https://transfer.example/transfer', search: '' };
   (globalThis as any).window = {
     localStorage: {
       setItem: (key: string, value: string) => values.set(key, value),

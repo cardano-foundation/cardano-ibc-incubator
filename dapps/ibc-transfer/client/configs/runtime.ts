@@ -20,7 +20,7 @@ const publicRuntimeValue = (key: string): string | undefined =>
     ? process.env[key]
     : browserRuntimeEnvironment?.[key];
 
-export type IbcSwapMode = 'local' | 'testnet' | 'mainnet';
+export type IbcTransferMode = 'local' | 'testnet' | 'mainnet';
 export type CardanoNetwork = 'devnet' | 'preprod' | 'preview' | 'mainnet';
 
 const isServerRuntime = typeof window === 'undefined';
@@ -43,7 +43,7 @@ const runtimeIdentity = resolveRuntimeIdentity({
   ),
 });
 
-export const IBC_SWAP_MODE = runtimeIdentity.mode as IbcSwapMode;
+export const IBC_TRANSFER_MODE = runtimeIdentity.mode as IbcTransferMode;
 
 export const LOCAL_CARDANO_CHAIN_ID = '42';
 export const LOCAL_CARDANO_IBC_CHAIN_ID = 'cardano-devnet';
@@ -71,13 +71,13 @@ export const LOCAL_COSMOS_REST_ENDPOINT =
 
 export const INJECTIVE_RPC_ENDPOINT =
   firstNonEmpty(publicRuntimeValue('NEXT_PUBLIC_INJECTIVE_RPC_ENDPOINT')) ||
-  (IBC_SWAP_MODE === 'testnet'
+  (IBC_TRANSFER_MODE === 'testnet'
     ? 'https://testnet.sentry.tm.injective.network:443'
     : '');
 
 export const INJECTIVE_REST_ENDPOINT =
   firstNonEmpty(publicRuntimeValue('NEXT_PUBLIC_INJECTIVE_REST_ENDPOINT')) ||
-  (IBC_SWAP_MODE === 'testnet'
+  (IBC_TRANSFER_MODE === 'testnet'
     ? 'https://testnet.sentry.lcd.injective.network:443'
     : '');
 
@@ -126,7 +126,7 @@ export const KUPMIOS_AUTH_HEADERS = serverFirstNonEmpty(KUPMIOS_URL)
     }
   : undefined;
 
-export const ENABLE_MAINNET_IBC_SWAP =
+export const ENABLE_MAINNET_IBC_TRANSFER =
   publicRuntimeValue('NEXT_PUBLIC_ENABLE_MAINNET_IBC_SWAP') === 'true';
 
 export const FORWARD_TIMEOUT =

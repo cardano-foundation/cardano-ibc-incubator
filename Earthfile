@@ -10,7 +10,7 @@ IMPORT --allow-privileged github.com/cardano-foundation/cf-gha-workflows/./earth
 # `injective` is not included because its build context
 # (chains/injective/injective-core) is neither vendored in this repo nor
 # declared as a git submodule.
-# Gateway, Hermes and swap-client share .github/workflows/publish.yaml.
+# Gateway, Hermes and IBC Transfer share .github/workflows/publish.yaml.
 ARG --global DOCKER_IMAGES_TARGETS="gateway hermes swap-client"
 ARG --global DOCKER_IMAGES_PREFIX="cardano-ibc"
 ARG --global DOCKER_IMAGES_EXTRA_TAGS=""

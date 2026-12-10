@@ -5,15 +5,15 @@ import {
   CARDANO_CHAIN_ID,
   CARDANO_IBC_CHAIN_ID,
   CARDANO_NETWORK,
-  ENABLE_MAINNET_IBC_SWAP,
+  ENABLE_MAINNET_IBC_TRANSFER,
   HAS_EXPLICIT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL,
-  IBC_SWAP_MODE,
+  IBC_TRANSFER_MODE,
   INJECTIVE_REST_ENDPOINT,
   INJECTIVE_RPC_ENDPOINT,
   LOCAL_COSMOS_REST_ENDPOINT,
   LOCAL_COSMOS_RPC_ENDPOINT,
   type CardanoNetwork,
-  type IbcSwapMode,
+  type IbcTransferMode,
 } from '@/configs/runtime';
 
 export type RuntimeChainKind = 'cardano' | 'cosmos';
@@ -60,7 +60,7 @@ export type RuntimeRouteConfig = {
 };
 
 export type RuntimeConfig = {
-  mode: IbcSwapMode;
+  mode: IbcTransferMode;
   label: string;
   description: string;
   enabled: boolean;
@@ -183,7 +183,7 @@ const mainnetConfigured = Boolean(
   HAS_EXPLICIT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL &&
     INJECTIVE_RPC_ENDPOINT &&
     INJECTIVE_REST_ENDPOINT &&
-    ENABLE_MAINNET_IBC_SWAP,
+    ENABLE_MAINNET_IBC_TRANSFER,
 );
 
 const injectiveMainnetChain: RuntimeChainConfig = {
@@ -231,7 +231,7 @@ function bidirectionalRoutes(
   ];
 }
 
-function buildRuntimeConfig(mode: IbcSwapMode): RuntimeConfig {
+function buildRuntimeConfig(mode: IbcTransferMode): RuntimeConfig {
   if (mode === 'testnet') {
     return {
       mode,
@@ -317,7 +317,7 @@ function buildRuntimeConfig(mode: IbcSwapMode): RuntimeConfig {
   };
 }
 
-export const activeRuntimeConfig = buildRuntimeConfig(IBC_SWAP_MODE);
+export const activeRuntimeConfig = buildRuntimeConfig(IBC_TRANSFER_MODE);
 
 export const selectableRuntimeChains = activeRuntimeConfig.chains.filter(
   (chain) => chain.visibleInSelector,

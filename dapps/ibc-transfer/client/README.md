@@ -14,6 +14,8 @@ submission blocks starting another transfer until submission is acknowledged or
 the funded request is observed on chain. Expired transactions are not rebuilt
 automatically.
 
+Existing deployments use the Compose service `ibc-swap-client` and environment variables such as `IBC_SWAP_HOST_PORT`. These names still configure IBC Transfer.
+
 ## Setup
 Create `.env` files with the following variables. Chain settings are read when
 the server starts; the optional base path is the one exception because Next.js
