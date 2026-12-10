@@ -16,7 +16,6 @@ test('Next applies a nonempty base path exactly once to redirects', async () => 
       redirects.map(({ source, destination }) => ({ source, destination })),
       [
         { source: '/', destination: '/transfer' },
-        { source: '/swap', destination: '/transfer' },
         { source: '/queries', destination: '/transfer' },
       ],
     );

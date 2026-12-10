@@ -31,12 +31,6 @@ export const routes: Array<{
     badge: 'Coming soon',
   },
   {
-    name: 'Swap',
-    path: '/swap',
-    disabled: true,
-    badge: 'Coming soon',
-  },
-  {
     name: 'Transfer',
     path: '/transfer',
   },
