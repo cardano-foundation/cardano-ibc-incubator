@@ -132,7 +132,7 @@ try {
   const htmlResponse = await fetch(`${origin}${basePath}/transfer`);
   assert.equal(htmlResponse.status, 200);
   const html = await htmlResponse.text();
-  assert.match(html, /<title>IBC Transfer<\/title>/);
+  assert.match(html, /<title\b[^>]*>IBC Transfer<\/title>/);
   assert.match(html, /data-cardano-network="preview"/);
   assert.match(html, /data-cardano-chain-id="2"/);
   assert.match(
