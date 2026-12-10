@@ -4,18 +4,31 @@ import json
 import os
 import platform
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
 import run as replay
 
 
-def compare(build, seed, rounds):
-    rows = {name: {kind: [] for kind in ("ordinary", "mithril-661")} for name in ("blst", "gnark")}
+def verified_binaries(build):
+    nodes = {"blst": build / "injectived", "gnark": build / "injectived-gnark"}
+    for name, node in nodes.items():
+        # Check the built executable even when replaying an existing fixture.
+        info = json.loads(subprocess.check_output(["go", "version", "-m", "-json", node]))
+        settings = {item["Key"]: item.get("Value", "") for item in info["Settings"]}
+        cgo, tags = settings.get("CGO_ENABLED"), settings.get("-tags", "")
+        if cgo != "1" or ("mithril_blst" in tags.split(",")) != (name == "blst"):
+            raise RuntimeError(f"expected {name} in {node}, found CGO_ENABLED={cgo} and -tags={tags}")
+    return nodes
+
+
+def compare(nodes, seed, rounds):
+    rows = {name: {kind: [] for kind in ("ordinary", "mithril-661")} for name in nodes}
     expected = {}
     for i in range(rounds):
         for name in (list(rows) if i % 2 == 0 else reversed(rows)):
-            node = build / ("injectived-blst" if name == "blst" else "injectived")
+            node = nodes[name]
             for kind, samples in rows[name].items():
                 with tempfile.TemporaryDirectory() as tmp:
                     trial = Path(tmp)
@@ -50,10 +63,11 @@ if __name__ == "__main__":
     if args.samples < 1:
         parser.error("samples must be positive")
     build, seed = args.build.resolve(), args.seed.resolve()
+    nodes = verified_binaries(build)
     if args.prepare:
         seed.mkdir(parents=True, exist_ok=False)
         replay.prepare(build, seed)
-    result = compare(build, seed, args.samples)
+    result = compare(nodes, seed, args.samples)
     summary = dict(machine=platform.machine(), platform=platform.platform(), samples=args.samples, workloads=result)
     if args.prepare:
         replay.write(seed / "bls-comparison.json", summary)
