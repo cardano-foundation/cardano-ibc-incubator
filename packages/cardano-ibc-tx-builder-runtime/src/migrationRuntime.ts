@@ -40,6 +40,44 @@ function record(data: Data, length: number, index = 0): Data[] {
   if (!(data instanceof Constr) || data.index !== index || data.fields.length !== length) throw new Error('Unsupported migration registry datum');
   return data.fields;
 }
+
+/** Read signer policy from the registry UTxO authenticated by migrationReference. */
+export function registryGovernance(reference: UTxO) {
+  const [, , , policy, nonce, , phase, emergency, authority] = record(
+    Data.from(reference.datum!),
+    9
+  );
+  const [signers, quorum, delay] = record(policy, 3);
+  const [, epoch, mask] = record(emergency, 4);
+  if (
+    !Array.isArray(signers) ||
+    !signers.every(
+      (key): key is string =>
+        typeof key === 'string' && /^[0-9a-f]{56}$/.test(key)
+    ) ||
+    typeof quorum !== 'bigint' ||
+    quorum < 1n ||
+    quorum > BigInt(signers.length) ||
+    typeof delay !== 'bigint' ||
+    typeof nonce !== 'bigint' ||
+    typeof epoch !== 'bigint' ||
+    typeof mask !== 'bigint' ||
+    typeof authority !== 'string' ||
+    !(phase instanceof Constr)
+  )
+    throw new Error('Invalid bridge governance policy');
+  return {
+    signers,
+    quorum: Number(quorum),
+    delay,
+    nonce,
+    epoch,
+    mask,
+    authority,
+    ready: phase.index === 0,
+  };
+}
+
 function credential(data: Data) {
   if (!(data instanceof Constr) || ![0, 1].includes(data.index) || data.fields.length !== 1 || typeof data.fields[0] !== 'string' || !/^[0-9a-f]{56}$/.test(data.fields[0])) throw new Error('Invalid registry address credential');
   return {type: data.index === 0 ? 'Key' as const : 'Script' as const, hash: data.fields[0]};

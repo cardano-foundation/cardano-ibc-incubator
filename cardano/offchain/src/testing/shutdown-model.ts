@@ -22,7 +22,11 @@ import {
   walletFromSeed,
 } from "@lucid-evolution/lucid";
 import { Emulator } from "@lucid-evolution/provider";
-import { createDeployment, DeploymentIbcTree } from "../deployment.ts";
+import {
+  createDeployment,
+  DeploymentIbcTree,
+  type DeploymentOptions,
+} from "../deployment.ts";
 import { EMULATOR_ENV } from "../constants.ts";
 import {
   HostStateDatum,
@@ -116,7 +120,9 @@ export type ClientBootstrap = {
 };
 
 /** A real deployment funded only at genesis; every subsequent output is submitted. */
-export async function deploymentScenario(options: { now?: number } = {}) {
+export async function deploymentScenario(
+  options: { now?: number; migration?: DeploymentOptions["migration"] } = {},
+) {
   const seedPhrase = "abandon ".repeat(11) + "about";
   const address = walletFromSeed(seedPhrase, { network: "Custom" }).address;
   const initialLovelace = 10_000_000_000n;
@@ -183,7 +189,7 @@ export async function deploymentScenario(options: { now?: number } = {}) {
   try {
     const deployment = await createDeployment(lucid, EMULATOR_ENV, {
       heartbeatSchedule: { epochOriginMs: 0, epochLengthMs: 3_600_000 },
-      migration: await testDeploymentGovernance(lucid),
+      migration: options.migration ?? await testDeploymentGovernance(lucid),
     });
     registryReferences = await shutdownRegistryReference(lucid, deployment);
     lucid.overrideUTxOs(await emulator.getUtxos(address));
