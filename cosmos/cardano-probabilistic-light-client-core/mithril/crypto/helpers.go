@@ -4,31 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"math/big"
-
-	blst "github.com/supranational/blst/bindings/go"
 )
-
-func vkFromP2Affine(vk *VerificationKey) *blst.P2 {
-	projectiveP2 := &blst.P2{}
-	projectiveP2.FromAffine(vk.BlstVk)
-	return projectiveP2
-}
-
-func sigToP1(sig *BlstSig) *blst.P1 {
-	projectiveP1 := blst.P1{}
-	projectiveP1.FromAffine(sig)
-	return &projectiveP1
-}
-
-func p2AffineToVk(groupedVks *blst.P2) *BlstVk {
-	p2Affine := groupedVks.ToAffine()
-	return p2Affine
-}
-
-func p1AffineToSig(groupedSigs *blst.P1) *BlstSig {
-	p1Affine := groupedSigs.ToAffine()
-	return p1Affine
-}
 
 func toByteSlice(indices []uint64) []byte {
 	result := make([]byte, 8*len(indices))

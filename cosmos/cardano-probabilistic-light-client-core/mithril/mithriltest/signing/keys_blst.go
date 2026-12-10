@@ -1,3 +1,5 @@
+//go:build cgo && mithril_blst
+
 package signing
 
 import (
@@ -21,7 +23,11 @@ func Gen(ikm []byte) (*SigningKey, error) {
 }
 
 func (sk *SigningKey) Sign(msg []byte) *crypto.Signature {
-	return &crypto.Signature{BlstSig: new(blst.P1Affine).Sign(sk.secret, msg, nil)}
+	sig, err := new(crypto.Signature).FromBytes(new(blst.P1Affine).Sign(sk.secret, msg, nil).Compress())
+	if err != nil {
+		panic(err)
+	}
+	return sig
 }
 
 func (sk *SigningKey) VerificationKey() (*crypto.VerificationKey, error) {
@@ -29,5 +35,5 @@ func (sk *SigningKey) VerificationKey() (*crypto.VerificationKey, error) {
 	if key == nil {
 		return nil, fmt.Errorf("invalid signing key")
 	}
-	return &crypto.VerificationKey{BlstVk: key}, nil
+	return new(crypto.VerificationKey).FromBytes(key.Compress())
 }

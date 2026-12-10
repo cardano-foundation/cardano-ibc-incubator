@@ -13,9 +13,9 @@ go build -o "$work/cpu-probe" "$root/scripts/ci/blst-cpu-probe.go"
 "$qemu" -cpu Nehalem "$work/cpu-probe" -adx=false -bmi2=false
 "$qemu" -cpu Broadwell "$work/cpu-probe" -adx=true -bmi2=true
 flags='-linkmode external -extldflags -static'
-go test -c -tags netgo,osusergo -ldflags "$flags" -o "$work/portable-crypto.test" ./mithril/crypto
-go test -c -tags netgo,osusergo -ldflags "$flags" -o "$work/portable-mithril.test" ./mithril
-CGO_CFLAGS=-O2 go test -c -tags netgo,osusergo -ldflags "$flags" -o "$work/nonportable.test" ./mithril/crypto
+go test -c -tags netgo,osusergo,mithril_blst -ldflags "$flags" -o "$work/portable-crypto.test" ./mithril/crypto
+go test -c -tags netgo,osusergo,mithril_blst -ldflags "$flags" -o "$work/portable-mithril.test" ./mithril
+CGO_CFLAGS=-O2 go test -c -tags netgo,osusergo,mithril_blst -ldflags "$flags" -o "$work/nonportable.test" ./mithril/crypto
 # Prove the default build is executable, then prove the old-CPU test detects
 # its illegal-instruction startup failure rather than a loader problem.
 # QEMU versions may report the target signal instead of BLST's own diagnostic.

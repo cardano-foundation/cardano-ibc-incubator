@@ -417,12 +417,11 @@ If the substitute's latest proof-bearing checkpoint is from an earlier epoch, re
 
 Activation installs the pinned roots in a new verification generation. Roots held only by the subject stay in its old generation. A relayer can submit certificates beyond the adopted anchor again. [Substitute-client recovery](#substitute-client-recovery)
 
-The verifier links blst through cgo, so chain binaries must be built with
-`CGO_ENABLED=1`. On amd64, blst's Go binding uses ADX instructions unless it is
-built portable. Build distributed binaries with
-`CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"`, which picks the instructions at run
-time, as mithril-stm's own blst build does. CI runs the verifier tests on amd64
-in both builds, on arm64 Linux and on macOS.
+Each partner chain can choose either supported Mithril verifier and should use the same one across its validators. Both `CGO_ENABLED=0` and `CGO_ENABLED=1` use `gnark-crypto` by default. Building with `CGO_ENABLED=1` and `-tags=mithril_blst` selects `blst`. BLS point decoding speed can vary between the two libraries, but both use the same gas schedule.
+
+Choose the build that fits your chain’s existing dependencies. For example, a chain that already uses `gnark-crypto` and builds without cgo can keep `CGO_ENABLED=0` and use the default verifier without adding a C toolchain or `blst`.
+
+For distributed amd64 binaries built with `blst`, set `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"` and `GOAMD64=v1` in the host build. Avoid CPU-specific compiler flags such as `-march=native`. The host build controls the C compiler flags for `blst`.
 
 This adds Mithril's assumptions: the genesis key behind the anchor and an
 honest majority of the stake that signs Mithril certificates. A client cannot

@@ -1649,7 +1649,7 @@ jobs:
             go vet "${packages[@]}"
           fi
 
-  # The probabilistic clients link blst through cgo. blst's Go binding assumes
+  # The optional blst verifier links through cgo. blst's Go binding assumes
   # ADX on amd64 unless built portable, so distributed binaries use
   # -D__BLST_PORTABLE__. Every supported build must reach the same results on
   # the mithril-stm reference vectors and mainnet certificates.
@@ -1699,7 +1699,14 @@ jobs:
           BLST_CGO_CFLAGS: ${{ matrix.cflags }}
         run: |
           if [ -n "$BLST_CGO_CFLAGS" ]; then export CGO_CFLAGS="$BLST_CGO_CFLAGS"; fi
-          go test -count=1 ./mithril/...
+          go test -tags mithril_blst -count=1 ./mithril/...
+
+      - name: Verify Mithril fixtures without cgo
+        if: matrix.blst == 'portable'
+        env:
+          GOWORK: off
+          CGO_ENABLED: "0"
+        run: go test -count=1 ./mithril/...
 
       - name: Install CPU emulator
         if: matrix.blst == 'portable'
