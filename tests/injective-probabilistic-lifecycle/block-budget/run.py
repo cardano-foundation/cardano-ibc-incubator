@@ -32,7 +32,7 @@ def run(args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 
 
-def prepare(build, root):
+def prepare(build, root, certificate=None):
     probe = build / 'probe'
     address = subprocess.check_output([probe, 'address'], text=True).strip()
     env = dict(os.environ, GOWORK='off', GOTOOLCHAIN='go1.26.11', CGO_ENABLED='1',
@@ -40,13 +40,22 @@ def prepare(build, root):
                INJECTIVE_LIFECYCLE_FIXTURE_DIR=str(root), INJECTIVE_LIFECYCLE_RECEIVER=address)
     run(['go', 'test', '-run', '^TestExportInjectiveLifecycleHistory$', '-count=1'],
         cwd=REPO / 'cosmos/cardano-probabilistic-light-client-v8', env=env)
-    prepare_seed(build, root, address)
+    prepare_seed(build, root, address, certificate)
 
 
-def prepare_seed(build, root, address):
+def prepare_seed(build, root, address, certificate=None):
     node, probe = build / 'injectived', build / 'probe'
     home = root / 'seed'
-    run([probe, 'checkpoint-prepare', root])
+    certs = REPO / 'cosmos/cardano-probabilistic-light-client-core/testdata/mithril'
+    if certificate is None:
+        with gzip.open(certs / 'mainnet-epoch-660-certificate.json.gz') as stream:
+            parts = json.load(stream)['protocol_message']['message_parts']
+        anchor = ('661', parts['next_aggregate_verification_key'], parts['next_protocol_parameters'])
+        with gzip.open(certs / 'mainnet-epoch-661-certificate.json.gz') as stream:
+            raw_certificate = stream.read()
+    else:
+        anchor, raw_certificate = certificate
+    run([probe, 'checkpoint-prepare', root, anchor[1], anchor[2], anchor[0]])
     run([probe, 'key', root / 'operator.hex'])
 
     def cli(*args, **kwargs):
@@ -65,15 +74,7 @@ def prepare_seed(build, root, address):
     app = genesis['app_state']
     app['txfees']['params'] = read(PROFILE / 'txfees-params.json')['params']
     bootstrap = read(root / 'bootstrap.json')
-    # A separate fixture client trusts the signing state recorded in mainnet epoch 660.
-    certs = REPO / 'cosmos/cardano-probabilistic-light-client-core/testdata/mithril'
-    with gzip.open(certs / 'mainnet-epoch-660-certificate.json.gz') as stream:
-        parts = json.load(stream)['protocol_message']['message_parts']
-    bootstrap['clients'][1]['client_state'].update(mithril_epoch='661',
-        mithril_aggregate_verification_key=parts['next_aggregate_verification_key'],
-        mithril_protocol_parameters_hash=parts['next_protocol_parameters'])
-    with gzip.open(certs / 'mainnet-epoch-661-certificate.json.gz') as stream:
-        (root / 'certificate.json').write_bytes(stream.read())
+    (root / 'certificate.json').write_bytes(raw_certificate)
     app['08-cardano-probabilistic'] = bootstrap['shared_objects']
     ibc = app['ibc']
     ibc['client_genesis'].update(clients=bootstrap['clients'], clients_consensus=bootstrap['consensuses'],
@@ -95,7 +96,7 @@ def prepare_seed(build, root, address):
                 time.sleep(.1)
             else:
                 raise RuntimeError(f'seed server did not start, see {log.name}')
-            run([probe, 'budget-plan', root], env=env)
+            run([probe, 'budget-plan' if certificate is None else 'certificate-plan', root], env=env)
         finally:
             if server.poll() is None:
                 server.terminate()

@@ -17,6 +17,10 @@ var localMithril = func() *mithriltest.Network {
 // certifyBootstrap anchors a trusted client to the local Mithril network and
 // returns the certificate that completes its bootstrap.
 func certifyBootstrap(client *lc.ClientState) []byte {
+	return certifyBootstrapTo(client, localMithril)
+}
+
+func certifyBootstrapTo(client *lc.ClientState, next *mithriltest.Network) []byte {
 	var table []mithril.StakeEntry
 	for _, context := range client.EpochContexts {
 		if context != nil && context.Epoch == client.CurrentEpoch {
@@ -27,7 +31,8 @@ func certifyBootstrap(client *lc.ClientState) []byte {
 	}
 	root, err := mithril.StakeDistributionRoot(table)
 	must(err)
-	anchor, certificate, err := localMithril.Bootstrap(client.CurrentEpoch, root)
+	anchor := localMithril.Anchor(client.CurrentEpoch - 1)
+	certificate, err := localMithril.StakeCertificate(anchor.Epoch, next, root)
 	must(err)
 	client.MithrilEpoch = anchor.Epoch
 	client.MithrilAggregateVerificationKey = anchor.AggregateVerificationKey
