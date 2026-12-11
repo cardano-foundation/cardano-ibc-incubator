@@ -68,3 +68,51 @@ python3 tests/injective-probabilistic-lifecycle/block-budget/run.py /tmp/injecti
 Injective checks each proposal during setup. Each sample starts a fresh process, reopens a copy of the same populated database and executes one signed block through `FinalizeBlock` and `Commit`. Ordinary bank transfers fill the remaining requested gas in each block. The other workloads include the mainnet epoch 661 Mithril certificate, two consecutive continuations over a signed 257-registration fixture, and an IBC packet with either a protobuf or legacy JSON proof. The runner records actual gas, execution and commit times, and the process RSS high-water mark through commit in `samples.jsonl`. It writes percentiles and host details to `summary.json`. These timings cover application execution with a controlled block clock and exclude CometBFT proposal and network time.
 
 The [local Apple M5 results](evidence/block-budget-macos-arm64/summary.json) include [all 500 samples](evidence/block-budget-macos-arm64/samples.jsonl.gz).
+
+### Mithril certificate workloads
+
+With mainnet parameters, a 315,425-byte certificate with 250 contributing signers used 23,262,241 gas in the Go core. A 617,473-byte certificate with 504 contributing signers used 38,843,017. The second fits the 880,000-byte message limit and exceeds the 36 million offline verification default. The Rust reference harness generated and verified both proofs with 2,661 registered signers. They use synthetic stake and omit optional aggregator metadata. JP's simulation with the real stake distribution selected about 250 signers and averaged 527 KiB for the full certificate. [Fixture generator](../mithril-reference/README.md) · [Upstream simulation](https://github.com/IntersectMBO/mithril/issues/3748#issuecomment-7479104481)
+
+The tables use medians of five runs on an Apple M5 with macOS 26.4 and Go 1.26.11. Both binaries use the blst backend from [light client revision `ccfef1b`](https://github.com/cardano-foundation/cardano-ibc-incubator/tree/ccfef1bea86fc8b23a07d3ced3d960f82fdd1a76/cosmos/cardano-probabilistic-light-client-core). Each core sample runs one verification in a new process with a meter large enough to finish. CPU includes all process threads during verification. Peak resident memory includes process startup and fixture setup. Allocated memory counts cumulative allocation during verification. [Raw core samples](evidence/mithril-certificate-workloads/core.jsonl)
+
+| Core workload | Certificate bytes | Core gas | CPU ms | Allocated MiB | Peak resident MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Valid, 250 signers | 315,425 | 23,262,241 | 170 | 31.2 | 32.9 |
+| Valid, 504 signers | 617,473 | 38,843,017 | 283 | 52.7 | 35.1 |
+| Invalid Merkle proof | 315,425 | 13,165,825 | 118 | 21.5 | 33.2 |
+| Invalid aggregate signature | 315,417 | 15,715,817 | 132 | 21.8 | 32.5 |
+| Final lottery check fails | 315,419 | 23,262,235 | 161 | 31.2 | 33.8 |
+| Invalid final JSON byte | 880,000 | 1,080,000 | 3 | 0.8 | 31.2 |
+| Wrong JSON field type | 880,000 | 1,080,000 | 3 | 1.2 | 30.6 |
+| Eight valid certificates | 880,000 | 139,509,356 | 674 | 191.4 | 34.8 |
+| Eighth certificate fails its final lottery check | 880,000 | 139,509,356 | 664 | 191.4 | 35.2 |
+
+The 250-signer proof contains 1,944 distinct lottery indices and 31 Merkle proof nodes. The 504-signer proof contains 1,946 indices and 85 nodes. The batch covers eight consecutive epochs and includes the 250-signer certificate last. Its compact certificates total 586,566 bytes. Trailing JSON whitespace brings both batch cases to the byte limit. The core alone charges more than the captured Injective per-transaction limit of 75 million, so this batch would need to be split. Other signer distributions and proof shapes can cost more.
+
+On [Injective revision `6632cef`](https://github.com/InjectiveFoundation/injective-core/commit/6632cef271f7482f39f9c5d4b085adc1370e8b7e) the 250-signer certificate produced a 315,868-byte signed update. Each host trial opened a copy of the same database in a new process. Warm trials simulated that transaction once before measurement. Every recheck required an unmeasured admission and empty block commit. Cold here means no extra simulation. The operating system could cache files throughout. Within each phase all ten runs charged identical gas and all committed trials produced the same application hash. [Raw host samples](evidence/mithril-certificate-workloads/host.jsonl)
+
+| Host path | Transaction gas | Cold CPU ms | Warm CPU ms | Cold peak MiB | Warm peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Simulation | 27,558,039 | 187 | 174 | 180.1 | 188.3 |
+| `CheckTx` | 27,235,955 | 177 | 176 | 179.1 | 190.5 |
+| `ReCheckTx` | 26,916,669 | 172 | 165 | 194.8 | 195.8 |
+| `FinalizeBlock` and `Commit` | 27,563,059 | 175 | 172 | 183.2 | 191.7 |
+
+#### Conservative upper bound for one valid certificate
+
+Under these mainnet parameters each contributing signer has at least one distinct winning index. The verifier accepts at most `m = 16,948` distinct indices. A valid certificate therefore pays for at most 16,948 signer entries and lottery checks. The 880,000-byte limit caps the base, byte and fixed aggregate charges at 1,130,000 gas. Each signer needs two point decodes and one aggregation charge. Its Merkle path can cost one leaf hash and at most two hashes at each of 64 levels. Each index is visited twice.
+
+The lottery accounts for most of the uncertainty. Its Taylor comparison stops after at most 1,000 terms. For `phi_f = 0.2` the binary64 value of `-ln(1 - phi_f)` has a denominator at most `2^55`. Multiplication by a signer's share of registered stake gives an argument `x < 1/4` with denominator `d < 2^119`. At term `n` the term and partial sum have denominators dividing `d^n × n!`. Since the sum is less than two and `n! ≤ 2^(10n)`, each tracked numerator and denominator fits in 2,048 words of 64 bits. The comparison value uses at most 513 bits.
+
+Using the [current gas charges](../../cosmos/cardano-probabilistic-light-client-core/mithril/crypto/gas.go) gives a conservative ceiling of `1,130,000 + 16,948 × (60,000 + 129 × 100 + 2 × 50 + 1,500 + 1,000 × 32 × 2,048²) = 2,274,723,317,900,000` core gas. This assumes every index uses every Taylor term at the largest word size. It is too loose to size a transaction. The 38,843,017-gas fixture demonstrates that the offline default can be exceeded in practice. Host transaction overhead is measured separately above.
+
+#### Reproduce the measurements
+
+Run all nine workloads from the Go core. To reproduce a process peak, run one named case per invocation, for example with `-bench '^BenchmarkMithrilCertificateWorkloads$/^large$'`. The host benchmark needs a fresh output directory and the pinned build from the whole-block benchmark above.
+
+```sh
+(cd cosmos/cardano-probabilistic-light-client-core && \
+  go test ./state -run '^$' -bench '^BenchmarkMithrilCertificateWorkloads$' -benchtime=1x -benchmem)
+python3 tests/injective-probabilistic-lifecycle/block-budget/mithril.py \
+  /tmp/injective-budget-build /tmp/mithril-host-results --samples 5
+```

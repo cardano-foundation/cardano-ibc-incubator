@@ -193,7 +193,7 @@ func main() {
 		boundedRun(encoding, key, address)
 		return
 	}
-	if os.Args[1] == "budget-plan" {
+	if os.Args[1] == "budget-plan" || os.Args[1] == "certificate-plan" {
 		budgetPlan(encoding, key, address)
 		return
 	}

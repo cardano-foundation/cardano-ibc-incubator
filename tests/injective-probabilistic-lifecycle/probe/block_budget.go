@@ -38,6 +38,15 @@ func budgetPlan(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 	must(err)
 	d := boundedDriver{client: client, encoding: encoding, key: key, address: address, fullAdmission: true, validators: init.Validators, now: genesis.GenesisTime, output: filepath.Join(dir, "setup-transactions.json")}
 	d.block()
+	if os.Args[1] == "certificate-plan" {
+		cert, err := os.ReadFile(filepath.Join(dir, "certificate.json"))
+		must(err)
+		msg, err := clienttypes.NewMsgUpdateClient(lc.ModuleName+"-1", &lc.MithrilStakeCertificates{Certificates: []string{string(cert)}}, address)
+		must(err)
+		tx := d.sign(msg, 75_000_000)
+		write(filepath.Join(dir, "certificate.block.json"), d.nextBlock([][]byte{tx}))
+		return
+	}
 	d.sendPrepared(dir, "channel-init")
 	d.sendPrepared(dir, "channel-ack")
 
