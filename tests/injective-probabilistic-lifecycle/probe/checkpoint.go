@@ -19,6 +19,8 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	injcodec "github.com/InjectiveLabs/injective-core/injective-chain/codec/types"
 	lc "github.com/InjectiveLabs/injective-core/injective-chain/modules/cardano-probabilistic-light-client"
+	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/mithriltest"
+	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	dbm "github.com/cosmos/cosmos-db"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
@@ -43,19 +45,30 @@ func checkpointPrepare(encoding injcodec.EncodingConfig, address string) {
 	f.Client.TrustingPeriod = 96 * time.Hour
 	database := dbm.NewMemDB()
 	ms := store.NewCommitMultiStore(database, log.NewNopLogger(), metrics.NewNoOpMetrics())
-	ms.MountStoreWithDB(lc.SharedStoreKey, storetypes.StoreTypeIAVL, database)
+	ms.MountStoreWithDB(lc.SharedStoreKey, storetypes.StoreTypeIAVL, nil)
 	keys := []*storetypes.KVStoreKey{storetypes.NewKVStoreKey("subject"), storetypes.NewKVStoreKey("control")}
 	if os.Args[1] == "readiness-prepare" {
 		keys = nil // Client creation and imports must go through Hermes and the keeper.
 	}
 	for _, key := range keys {
-		ms.MountStoreWithDB(key, storetypes.StoreTypeIAVL, database)
+		ms.MountStoreWithDB(key, storetypes.StoreTypeIAVL, nil)
 	}
 	must(ms.LoadLatestVersion())
 	ctx := sdk.Context{}.WithMultiStore(ms).WithBlockTime(time.Unix(0, int64(f.Consensus.Timestamp))).WithBlockHeight(1).WithChainID("injective-777").WithGasMeter(storetypes.NewInfiniteGasMeter()).WithEventManager(sdk.NewEventManager())
 	clients, consensuses, metadatas := []any{}, []any{}, []any{}
 	for i, key := range keys {
-		cs, consensus, err := lc.InitializeFromTrustedCheckpoint(ctx, encoding.Codec, ctx.KVStore(key), f.Client, f.Consensus, certifyBootstrap(f.Client))
+		next := localMithril
+		if i == 1 && len(os.Args) == 5 {
+			// Only the benchmark control uses the mainnet signing state. Set it
+			// before initialization so both stores commit the same checkpoint.
+			const epoch = 661
+			cs, cons := f.Client, f.Consensus
+			cs.CurrentEpoch, cs.LatestCheckpointEpoch, cs.EpochContexts[0].Epoch = epoch, epoch, epoch
+			cs.LatestCheckpointPoolRegistry.Epoch, cs.LatestCheckpointPoolProduction.Epoch, cs.LatestCheckpointSettlementCredit.Epoch = epoch, epoch, epoch
+			cons.AcceptedEpoch, cons.PoolRegistry.Epoch, cons.PoolProduction.Epoch, cons.SettlementCredit.Epoch = epoch, epoch, epoch, epoch
+			next = &mithriltest.Network{AggregateVerificationKey: os.Args[3], ProtocolParametersHash: os.Args[4]}
+		}
+		cs, consensus, err := lc.InitializeFromTrustedCheckpoint(ctx, encoding.Codec, ctx.KVStore(key), f.Client, f.Consensus, certifyBootstrapTo(f.Client, next))
 		must(err)
 		id := lc.ModuleName + "-" + string(rune('0'+i))
 		clients = append(clients, map[string]any{"client_id": id, "client_state": anyJSON(encoding.Codec, cs)})
@@ -68,7 +81,8 @@ func checkpointPrepare(encoding injcodec.EncodingConfig, address string) {
 		must(it.Close())
 		metadatas = append(metadatas, clienttypes.NewIdentifiedGenesisMetadata(id, metadata))
 	}
-	shared := lc.NewAppModule().ExportGenesis(ctx, encoding.Codec)
+	shared, err := state.ExportSnapshotGenesisWithIterator(ctx.KVStore(lc.SharedStoreKey), ms.GetCommitKVStore(lc.SharedStoreKey).Iterator(nil, nil))
+	must(err)
 	connection := connectiontypes.NewConnectionEnd(connectiontypes.OPEN, lc.ModuleName+"-0", connectiontypes.NewCounterparty("07-tendermint-0", "connection-0", commitmenttypes.NewMerklePrefix([]byte("ibc"))), connectiontypes.GetCompatibleVersions(), 0)
 	var channelProof struct{ Proof []byte }
 	raw, err = os.ReadFile(filepath.Join(dir, "channel-proof.json"))
