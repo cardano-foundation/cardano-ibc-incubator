@@ -23,6 +23,12 @@ func observationBlockDigest(previous [32]byte, block *ProbabilisticBlock, anchor
 	if block == nil || block.Height == nil || block.Height.RevisionNumber != 0 {
 		return [32]byte{}, fmt.Errorf("invalid observation block height")
 	}
+	if err := validateProbabilisticBlockWitness(block, "transcript", block.Height.RevisionHeight <= anchor); err != nil {
+		return [32]byte{}, err
+	}
+	if block.Height.RevisionHeight > anchor && len(block.OpeningCbor) > 0 {
+		return [32]byte{}, fmt.Errorf("descendant cannot use an opening")
+	}
 	copy := *block
 	if block.Height.RevisionHeight > anchor && len(block.BlockCbor) > 0 {
 		envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
@@ -31,9 +37,6 @@ func observationBlockDigest(previous [32]byte, block *ProbabilisticBlock, anchor
 		}
 		copy.HeaderCbor = bytes.Clone(envelope.Header().Cbor())
 		copy.BlockCbor = nil
-	}
-	if copy.Height == nil || copy.Height.RevisionNumber != 0 {
-		return [32]byte{}, fmt.Errorf("invalid observation block height")
 	}
 	hash, err := decodeBlockHash(copy.Hash)
 	if err != nil {
@@ -44,7 +47,7 @@ func observationBlockDigest(previous [32]byte, block *ProbabilisticBlock, anchor
 		raw = binary.BigEndian.AppendUint64(raw, value)
 	}
 	raw = append(raw, hash[:]...)
-	witness := copy.BlockCbor
+	witness := copy.bodyWitness()
 	if len(witness) == 0 {
 		witness = copy.HeaderCbor
 	}
@@ -107,11 +110,16 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if block == nil || block.Height == nil || block.Height.RevisionNumber != 0 || block.Height.RevisionHeight != session.Working.Height+1 {
 		return fmt.Errorf("staged block does not follow the verified cursor")
 	}
-	full := block.Height.RevisionHeight <= session.AnchorHeight
-	if err := validateProbabilisticBlockWitness(block, "staged", full); err != nil {
+	requiresBody := block.Height.RevisionHeight <= session.AnchorHeight
+	if err := validateProbabilisticBlockWitness(block, "staged", requiresBody); err != nil {
 		return err
 	}
+	if !requiresBody && len(block.OpeningCbor) > 0 {
+		return fmt.Errorf("descendant cannot use an opening")
+	}
+	var body *core.TransactionBlock
 	var decoded ledger.Block
+	var opening *core.OpeningEnvelope
 	var envelope *core.BlockEnvelope
 	var header *ledger.BabbageBlockHeader
 	var err error
@@ -121,6 +129,12 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 			return err
 		}
 		header = envelope.Header()
+	} else if len(block.OpeningCbor) > 0 {
+		opening, err = core.DecodeOpeningEnvelope(block.OpeningCbor)
+		if err != nil {
+			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
+		}
+		header = opening.Header()
 	} else {
 		header, err = core.DecodeLedgerHeader(block.HeaderCbor)
 		if err != nil {
@@ -224,6 +238,13 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 			return err
 		}
 		emitBlockDecodeFallback(ctx, decoded)
+		body = core.FullTransactionBlock(decoded)
+	} else if opening != nil {
+		chargeBlockDecode(ctx, block.OpeningCbor)
+		body, err = opening.DecodeBody()
+		if err != nil {
+			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
+		}
 	}
 	session.Working.Counters, err = counterMap.Put(session.Working.Counters, key, binary.BigEndian.AppendUint64(nil, counter))
 	if err != nil {
@@ -242,7 +263,11 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if err != nil {
 		return err
 	}
-	if full {
+	if requiresBody {
+		if opening != nil {
+			// DecodeBody rejects every valid transaction requiring pool signatures.
+			return finishObservationBody(store, cs, session, block, body, key)
+		}
 		certificates, err := core.AuthenticatedPoolCertificates(decoded)
 		if err != nil {
 			return err
@@ -269,7 +294,7 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 		if err := applyObservationCertificates(store, session, certificates); err != nil {
 			return err
 		}
-		return finishObservationBody(store, cs, session, block, decoded, key)
+		return finishObservationBody(store, cs, session, block, body, key)
 	}
 	if session.Anchor == nil {
 		return fmt.Errorf("descendants cannot precede the completely processed anchor")
@@ -401,7 +426,7 @@ func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, ses
 	if err != nil {
 		return err
 	}
-	if err := finishObservationBody(store, cs, session, &block, decoded, key); err != nil {
+	if err := finishObservationBody(store, cs, session, &block, core.FullTransactionBlock(decoded), key); err != nil {
 		return err
 	}
 	session.PendingBlock = nil
@@ -409,7 +434,7 @@ func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, ses
 	session.PendingCertificate = 0
 	return nil
 }
-func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *observationSession, block *ProbabilisticBlock, decoded ledger.Block, pool []byte) error {
+func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *observationSession, block *ProbabilisticBlock, decoded *core.TransactionBlock, pool []byte) error {
 	reference, hostRoot, err := advancePacketCheckpoint(store, session.Working.Scope, session.Working.PacketReference, decoded, cs)
 	if err != nil {
 		return err
@@ -431,7 +456,7 @@ func finishObservationBody(store storetypes.KVStore, cs *ClientState, session *o
 	}
 	if session.Working.Height == session.AnchorHeight {
 		if session.HostTxHash != "" {
-			if _, err := core.ExtractHostStateTxBodyCborFromBlock(decoded, session.HostTxHash); err != nil {
+			if _, err := decoded.HostStateTxBody(session.HostTxHash); err != nil {
 				return hostStateExtractionError(err)
 			}
 		}

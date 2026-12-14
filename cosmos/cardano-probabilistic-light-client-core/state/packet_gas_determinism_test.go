@@ -124,7 +124,7 @@ func runPacketGas(t *testing.T, snapshot core.PacketStateSnapshot, block ledger.
 		result.Gas = meter.GasConsumed()
 		result.State = observationStoreContents(t, raw)
 	}()
-	result.Reference, result.Root, err = advancePacketCheckpoint(store, scope, reference, block, client)
+	result.Reference, result.Root, err = advancePacketCheckpoint(store, scope, reference, core.FullTransactionBlock(block), client)
 	if err != nil {
 		result.Error = err.Error()
 	}

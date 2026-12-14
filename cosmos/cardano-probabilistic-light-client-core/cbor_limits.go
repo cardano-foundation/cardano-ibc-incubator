@@ -50,16 +50,24 @@ func validateBlockDecodeShape(raw []byte) error {
 	if len(fields.Header) > MaxHeaderCBORBytes {
 		return fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
 	}
-	var transactions []cbor.RawMessage
-	if _, err := cbor.Decode(fields.Transactions, &transactions); err != nil {
+	count, err := validateTransactionBodies(fields.Transactions)
+	if err != nil {
 		return err
+	}
+	return validateWitnessSetCount(fields.Witnesses, count)
+}
+
+func validateTransactionBodies(raw []byte) (int, error) {
+	var transactions []cbor.RawMessage
+	if _, err := cbor.Decode(raw, &transactions); err != nil {
+		return 0, err
 	}
 	for _, tx := range transactions {
 		if len(tx) < 7 {
-			return fmt.Errorf("transaction body is shorter than its required fields")
+			return 0, fmt.Errorf("transaction body is shorter than its required fields")
 		}
 	}
-	return validateWitnessSetCount(fields.Witnesses, len(transactions))
+	return len(transactions), nil
 }
 
 // The raw era decoders also accept a sparse map keyed by transaction index.

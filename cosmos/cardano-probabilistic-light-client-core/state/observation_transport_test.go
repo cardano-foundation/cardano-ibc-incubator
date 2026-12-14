@@ -23,7 +23,7 @@ func TestCrossLanguageObservationSegmentCommitments(t *testing.T) {
 	require.NoError(t, err)
 	client := &ClientState{StorageVersion: StorageVersion, CurrentEpoch: 7, CheckpointReference: bytes.Repeat([]byte{2}, 32), StorageNamespace: bytes.Repeat([]byte{1}, 32), VerificationGeneration: 7}
 	header := &ProbabilisticHeader{
-		AnchorBlock:      &ProbabilisticBlock{Height: NewHeight(0, 42), Slot: 100, Epoch: 8, Timestamp: 1234, Hash: hex.EncodeToString(bytes.Repeat([]byte{3}, 32)), HeaderCbor: []byte{4, 5}},
+		AnchorBlock:      &ProbabilisticBlock{Height: NewHeight(0, 42), Slot: 100, Epoch: 8, Timestamp: 1234, Hash: hex.EncodeToString(bytes.Repeat([]byte{3}, 32)), OpeningCbor: []byte{4, 5}},
 		DescendantBlocks: []*ProbabilisticBlock{{Height: NewHeight(0, 43), Slot: 101, Epoch: 8, Timestamp: 1235, Hash: hex.EncodeToString(bytes.Repeat([]byte{6}, 32)), HeaderCbor: []byte{7, 8}}},
 		NewEpochContext:  &EpochContext{Epoch: 8, StakeDistribution: []*StakeDistributionEntry{{PoolId: first, Stake: 10}, {PoolId: second, Stake: 20}}},
 	}
@@ -38,4 +38,19 @@ func TestCrossLanguageObservationSegmentCommitments(t *testing.T) {
 	root, err := observationSegmentCommitment(plan.Steps[1].ObservationChunk, 42)
 	require.NoError(t, err)
 	require.Equal(t, plan.Steps[0].ObservationChunk.EvidenceDigest, root[:])
+}
+
+func TestObservationOpeningRoles(t *testing.T) {
+	block := &ProbabilisticBlock{Height: NewHeight(0, 42), Hash: hex.EncodeToString(make([]byte, 32)), OpeningCbor: []byte{4, 5}}
+	before, err := observationBlockDigest([32]byte{}, block, 42)
+	require.NoError(t, err)
+	block.OpeningCbor[1] ^= 1
+	after, err := observationBlockDigest([32]byte{}, block, 42)
+	require.NoError(t, err)
+	require.NotEqual(t, before, after)
+	_, err = observationBlockDigest([32]byte{}, block, 41)
+	require.ErrorContains(t, err, "descendant cannot use an opening")
+	block.HeaderCbor, block.OpeningCbor = block.OpeningCbor, nil
+	_, err = observationBlockDigest([32]byte{}, block, 42)
+	require.ErrorContains(t, err, "requires full block_cbor or opening_cbor")
 }

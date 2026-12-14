@@ -84,6 +84,11 @@ func TestObservationPraosCounterTransition(t *testing.T) {
 }
 
 func TestStagedNativeBoundaryDifferential(t *testing.T) {
+	t.Run("full", func(t *testing.T) { checkNativeBoundary(t, false) })
+	t.Run("openings", func(t *testing.T) { checkNativeBoundary(t, true) })
+}
+
+func checkNativeBoundary(t *testing.T, openings bool) {
 	fixture := makeNativeBoundaryFixture(t, false, 80*1024)
 	fixture.Client.TrustingPeriod = 7 * 24 * time.Hour
 	// This logical window deliberately exceeds a one-transaction header limit.
@@ -99,7 +104,24 @@ func TestStagedNativeBoundaryDifferential(t *testing.T) {
 	ctx.Time = ctx.Time.Add(VerificationRetentionGracePeriod + 2*time.Second)
 	base := bytes.Clone(client.CheckpointReference)
 	certifyTestEpoch(t, ctx, cdc, private, client, fixture.Header.NewEpochContext)
-	plan, err := BuildObservationPlan(client, fixture.Header, nil, uint64(len(fixture.Client.EpochStakeDistribution)), 4)
+	// Keep the full history for the independent batch oracle below.
+	header := *fixture.Header
+	if openings {
+		open := func(block *ProbabilisticBlock) *ProbabilisticBlock {
+			copy := *block
+			wire, err := core.SelectBlockOpening(block.BlockCbor)
+			require.NoError(t, err)
+			require.NotEmpty(t, wire)
+			copy.OpeningCbor, copy.BlockCbor = wire, nil
+			return &copy
+		}
+		header.AnchorBlock = open(header.AnchorBlock)
+		header.BridgeBlocks = make([]*ProbabilisticBlock, len(fixture.Header.BridgeBlocks))
+		for i, block := range fixture.Header.BridgeBlocks {
+			header.BridgeBlocks[i] = open(block)
+		}
+	}
+	plan, err := BuildObservationPlan(client, &header, nil, uint64(len(fixture.Client.EpochStakeDistribution)), 4)
 	require.NoError(t, err)
 	for _, step := range plan.Steps {
 		start := meter.GasConsumed()

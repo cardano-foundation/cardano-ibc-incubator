@@ -56,6 +56,9 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 	blocks := append([]*ProbabilisticBlock(nil), header.BridgeBlocks...)
 	blocks = append(blocks, header.AnchorBlock)
 	for _, block := range header.DescendantBlocks {
+		if err := validateProbabilisticBlockWitness(block, "descendant", false); err != nil {
+			return nil, err
+		}
 		normalized := *block
 		if len(block.BlockCbor) > 0 {
 			var fields []cbor.RawMessage

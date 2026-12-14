@@ -172,6 +172,32 @@ func cborCalibrationCases(tb testing.TB) []cborCalibrationCase {
 	return cases
 }
 
+// Recommit synthetic decoder inputs so the opening reaches typed decoding.
+// This only updates the test header's body hash. No header signature is used.
+func calibrationOpening(tb testing.TB, envelope *BlockEnvelope) []byte {
+	tb.Helper()
+	w := makeBlockOpening(envelope)
+	digest := bodyCommitment(w.Transactions, w.WitnessHash[2:], w.AuxiliaryHash[2:], w.InvalidTransactions)
+	w.Header = bytes.Replace(w.Header, envelope.Header().Body.BlockBodyHash.Bytes(), digest[:], 1)
+	raw, err := cbor.Encode(w)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if len(raw) > MaxBlockCBORBytes {
+		return nil
+	}
+	return raw
+}
+
+func inspectCalibrationOpening(raw []byte) error {
+	env, err := DecodeOpeningEnvelope(raw)
+	if err != nil {
+		return err
+	}
+	_, err = env.DecodeBody()
+	return err
+}
+
 // Synthetic bodies isolate decoder costs. They are not signed ledger-valid blocks.
 func BenchmarkCBORCalibration(b *testing.B) {
 	for _, c := range cborCalibrationCases(b) {
@@ -200,6 +226,15 @@ func BenchmarkCBORCalibration(b *testing.B) {
 			b.ReportMetric(float64(len(c.raw)), "input-B")
 		})
 		if envelope, err := DecodeBlockEnvelope(c.raw); err == nil {
+			if wire := calibrationOpening(b, envelope); wire != nil {
+				b.Run(c.name+"/opening", func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						_ = inspectCalibrationOpening(wire)
+					}
+					b.ReportMetric(float64(len(wire)), "input-B")
+				})
+			}
 			b.Run(c.name+"/commitment", func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
@@ -220,6 +255,13 @@ func TestExportCBORCalibrationInputs(t *testing.T) {
 		if c.header {
 			continue
 		}
+		if env, err := DecodeBlockEnvelope(c.raw); err == nil {
+			if wire := calibrationOpening(t, env); wire != nil {
+				if err := os.WriteFile(filepath.Join(dir, c.name+".opening"), wire, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		if err := os.WriteFile(filepath.Join(dir, c.name+".cbor"), c.raw, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -239,13 +281,16 @@ func TestCBORCalibrationFirstUse(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	if os.Getenv("CBOR_CALIBRATION_PATH") == "envelope" {
+	switch os.Getenv("CBOR_CALIBRATION_PATH") {
+	case "opening":
+		err = inspectCalibrationOpening(raw)
+	case "envelope":
 		var envelope *BlockEnvelope
 		envelope, err = DecodeBlockEnvelope(raw)
 		if err == nil {
 			err = envelope.VerifyBodyCommitment()
 		}
-	} else {
+	default:
 		_, err = DecodeLedgerBlock(raw)
 	}
 	elapsed := time.Since(start).Nanoseconds()

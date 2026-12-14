@@ -110,7 +110,11 @@ func verifyHostStateTxIncludedInAnchorBlock(header *ProbabilisticHeader) error {
 }
 
 func extractHostStateTxBodyCborFromAnchorBlock(header *ProbabilisticHeader) ([]byte, error) {
-	txBodyCbor, err := probabilisticcore.ExtractHostStateTxBodyCborFromAnchorBlock(header.AnchorBlock.BlockCbor, header.HostStateTxHash)
+	body, err := anchorBody(header.AnchorBlock)
+	if err != nil {
+		return nil, hostStateExtractionError(err)
+	}
+	txBodyCbor, err := body.HostStateTxBody(header.HostStateTxHash)
 	if err != nil {
 		return nil, hostStateExtractionError(err)
 	}

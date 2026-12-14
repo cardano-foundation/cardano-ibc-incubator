@@ -529,11 +529,13 @@ describe('QueryService stability anchor contract', () => {
         ...header.anchor_block!,
         block_cbor: fullBlockWitnesses[0],
         header_cbor: new Uint8Array(),
+        opening_cbor: new Uint8Array(),
       },
       descendant_blocks: header.descendant_blocks.map((block, index) => ({
         ...block,
         block_cbor: fullBlockWitnesses[index + 1],
         header_cbor: new Uint8Array(),
+        opening_cbor: new Uint8Array(),
       })),
     };
 
@@ -1134,8 +1136,14 @@ describe('native epoch-boundary catch-up', () => {
       expect(header.is_checkpoint).toBe(true);
       expect(header.descendant_blocks.length).toBeGreaterThanOrEqual(24);
       expect(response.header!.value.length).toBeLessThanOrEqual(12 * 1024 * 1024);
-      if (name === 'control') expect(response.header!.value.length).toBeLessThan(768 * 1024);
-      else expect(response.header!.value.length).toBeGreaterThan(768 * 1024);
+      // The large fixtures pad auxiliary data, which the opening replaces with a digest.
+      const throughAnchor = [...header.bridge_blocks, header.anchor_block!];
+      const originalSize = throughAnchor.reduce((sum, block) =>
+        sum + fullBlocks.find((full) => full.hash === block.hash)!.block_cbor.length, 0);
+      if (name !== 'control') expect(originalSize).toBeGreaterThan(768 * 1024);
+      expect(throughAnchor.every((block) => block.opening_cbor.length > 0 && !block.block_cbor.length)).toBe(true);
+      expect(header.descendant_blocks.every((block) => block.header_cbor.length > 0 && !block.opening_cbor.length)).toBe(true);
+      expect(response.header!.value.length).toBeLessThan(768 * 1024);
       if (name === 'count') expect(header.bridge_blocks.length).toBeGreaterThan(32);
       if (name === 'combined') { expect(header.anchor_block!.height!.revision_height).toBe(1007n); expect(header.new_epoch_context!.epoch).toBe(8n); }
       if (name === 'combined') {

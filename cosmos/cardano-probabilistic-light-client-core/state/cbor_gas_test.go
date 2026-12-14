@@ -126,3 +126,21 @@ func TestCBORPlannerSplitsExpensiveBatchesBeforeExecution(t *testing.T) {
 	require.Less(t, blockWitnessWorkGas(large), MaxBlockDecodingWorkGas)
 	require.Less(t, MaxBlockDecodingWorkGas, uint64(MaxVerificationWorkGas))
 }
+
+func TestOpeningMeteringAndPacking(t *testing.T) {
+	raw := make([]byte, MaxBlockCBORBytes)
+	block := &ProbabilisticBlock{OpeningCbor: raw}
+	require.NoError(t, validateProbabilisticBlockWitness(block, "bridge", true))
+	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{OpeningCbor: raw, BlockCbor: raw}, "anchor", true))
+	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{OpeningCbor: raw, HeaderCbor: []byte{1}}, "anchor", false))
+	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{OpeningCbor: make([]byte, MaxBlockCBORBytes+1)}, "anchor", true))
+	var charged uint64
+	ctx := Context{ConsumeGas: func(gas uint64, _ string) { charged += gas }}
+	prepayBlockWitnesses(ctx, []*ProbabilisticBlock{block})
+	chargeBlockDecode(ctx, raw)
+	require.Equal(t, blockWitnessWorkGas(block), charged)
+	require.Equal(t, blockWitnessWorkGas(&ProbabilisticBlock{BlockCbor: raw}), charged)
+	n, err := observationBlockBatchCount([]*ProbabilisticBlock{block, block}, 4)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
