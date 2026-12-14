@@ -67,6 +67,21 @@ func benchRejectedCertificate(b *testing.B, raw string, stage string) string {
 	require.NoError(b, json.Unmarshal(cert["multi_signature"], &encoded))
 	proof, err := hex.DecodeString(encoded)
 	require.NoError(b, err)
+	proof = benchRejectedProof(b, proof, stage)
+	cert["multi_signature"], err = json.Marshal(hex.EncodeToString(proof))
+	require.NoError(b, err)
+	result, err := json.Marshal(cert)
+	require.NoError(b, err)
+	return string(result)
+}
+
+func benchRejectedProof(b *testing.B, proof []byte, stage string) []byte {
+	b.Helper()
+	if stage == "truncated_proof" {
+		// Keep the hex encoding valid so the verifier parses the entire proof.
+		require.Equal(b, byte('}'), proof[len(proof)-1])
+		return proof[:len(proof)-1]
+	}
 	var aggregate struct {
 		Signatures [][2]json.RawMessage `json:"signatures"`
 		Proof      struct {
@@ -76,13 +91,14 @@ func benchRejectedCertificate(b *testing.B, raw string, stage string) string {
 		} `json:"batch_proof"`
 	}
 	require.NoError(b, json.Unmarshal(proof, &aggregate))
+	var err error
 	if stage == "membership" {
 		aggregate.Proof.Values[0][0] ^= 1
 	} else {
 		type signature struct {
-			Sigma   []int    `json:"sigma"`
-			Indices []uint64 `json:"indexes"`
-			Signer  uint64   `json:"signer_index"`
+			Sigma   []int           `json:"sigma"`
+			Indices []uint64        `json:"indexes"`
+			Signer  json.RawMessage `json:"signer_index"`
 		}
 		var first, last signature
 		end := len(aggregate.Signatures) - 1
@@ -91,6 +107,10 @@ func benchRejectedCertificate(b *testing.B, raw string, stage string) string {
 		switch stage {
 		case "aggregate":
 			last.Sigma = first.Sigma
+		case "last_signer_type":
+			// Quote the final index so every preceding signer still decodes.
+			last.Signer, err = json.Marshal(string(last.Signer))
+			require.NoError(b, err)
 		case "final_lottery":
 			// Use an unclaimed index for the final draw. The benchmark checks
 			// that the rejection indeed came from lottery verification.
@@ -115,11 +135,7 @@ func benchRejectedCertificate(b *testing.B, raw string, stage string) string {
 	}
 	proof, err = json.Marshal(aggregate)
 	require.NoError(b, err)
-	cert["multi_signature"], err = json.Marshal(hex.EncodeToString(proof))
-	require.NoError(b, err)
-	result, err := json.Marshal(cert)
-	require.NoError(b, err)
-	return string(result)
+	return proof
 }
 
 // Padding is legal JSON whitespace. It holds the byte budget constant without
@@ -138,10 +154,15 @@ func fillCertificateBudget(b *testing.B, certs []string) []string {
 
 func certificateWorkload(b *testing.B, name string) (mithril.Anchor, []string, string) {
 	b.Helper()
-	if name == "larger" {
+	if name == "larger" || name == "truncated_proof_at_limit" {
 		chain := readBenchmarkChain(b, "benchmark-larger.jsonl.gz")
 		require.Len(b, chain, 1)
-		return certificateBenchAnchor(b, chain[0]), chain, ""
+		anchor := certificateBenchAnchor(b, chain[0])
+		if name == "larger" {
+			return anchor, chain, ""
+		}
+		chain[0] = benchRejectedCertificate(b, chain[0], "truncated_proof")
+		return anchor, fillCertificateBudget(b, chain), "multi-signature: aggregate signature: unexpected EOF"
 	}
 	chain := readBenchmarkChain(b, "benchmark-chain.jsonl.gz")
 	require.Len(b, chain, MaxMithrilCertificates)
@@ -164,6 +185,9 @@ func certificateWorkload(b *testing.B, name string) (mithril.Anchor, []string, s
 		altered := strings.Replace(large, `"k":1944`, `"k":"1944"`, 1)
 		require.NotEqual(b, large, altered)
 		return anchor, fillCertificateBudget(b, []string{altered}), "cannot unmarshal string"
+	case "last_signer_type_at_limit":
+		altered := benchRejectedCertificate(b, large, "last_signer_type")
+		return anchor, fillCertificateBudget(b, []string{altered}), "multi-signature: signature: json: cannot unmarshal string"
 	case "batch_at_limit", "batch_final_lottery":
 		var failure string
 		if name == "batch_final_lottery" {
@@ -177,7 +201,11 @@ func certificateWorkload(b *testing.B, name string) (mithril.Anchor, []string, s
 }
 
 func BenchmarkMithrilCertificateWorkloads(b *testing.B) {
-	for _, name := range []string{"large", "larger", "membership", "aggregate", "final_lottery", "malformed_at_limit", "wrong_type_at_limit", "batch_at_limit", "batch_final_lottery"} {
+	for _, name := range []string{
+		"large", "larger", "membership", "aggregate", "final_lottery",
+		"malformed_at_limit", "wrong_type_at_limit", "truncated_proof_at_limit", "last_signer_type_at_limit",
+		"batch_at_limit", "batch_final_lottery",
+	} {
 		b.Run(name, func(b *testing.B) {
 			anchor, certs, failure := certificateWorkload(b, name)
 			require.NoError(b, (&MithrilStakeCertificates{Certificates: certs}).ValidateBasic())
@@ -207,6 +235,10 @@ func BenchmarkMithrilCertificateWorkloads(b *testing.B) {
 			}
 			b.StopTimer()
 			require.NoError(b, syscall.Getrusage(syscall.RUSAGE_SELF, &finish))
+			if name == "last_signer_type_at_limit" {
+				// Each of the first 249 signers paid for both point decodes.
+				require.Equal(b, crypto.CertificateBaseGas+uint64(size)*crypto.CertificateByteGas+249*2*crypto.PointDecodeGas, gas)
+			}
 			cpu := finish.Utime.Nano() - start.Utime.Nano() + finish.Stime.Nano() - start.Stime.Nano()
 			b.ReportMetric(float64(cpu)/float64(b.N), "cpu-ns/op")
 			peak := finish.Maxrss
