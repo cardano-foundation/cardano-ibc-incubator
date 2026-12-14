@@ -6,6 +6,13 @@ To reproduce the decoder failure from the repository root with just Go, run the 
 (cd cosmos/cardano-probabilistic-light-client-core && go run -mod=readonly ../../tests/cardano-hard-fork/observe.go -replay)
 ```
 
+The headers also commit to their bodies differently. Conway hashes four component digests. Dijkstra hashes the encoded body directly. Replacing the witness sets or metadata with a digest would change that input. This check reconstructs both commitments from the captured bytes independently of the IBC decoder.
+
+```sh
+(cd cosmos/cardano-probabilistic-light-client-core && go test -mod=readonly ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/observe_test.go)
+python3 -B -m unittest discover -s tests/cardano-hard-fork
+```
+
 To run a fresh chain, put `cardano-node`, `cardano-testnet` and `cardano-cli` from the [11.2.1 release](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.1) on `PATH`. The run also uses Python 3, Go, Deno 2 and Aiken 1.1.24. Give each invocation a new output directory.
 
 ```sh
