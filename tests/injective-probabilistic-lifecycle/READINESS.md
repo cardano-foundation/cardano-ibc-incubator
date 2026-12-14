@@ -28,4 +28,13 @@ Use a separate disposable validator home for each plan. For `cardano-rehearsal-i
 
 Run the [upgrade runner](rehearse_host_upgrade.py) with the matching old binary and the common `candidate/injectived`. Use `--scenario empty` for first install or `--scenario populated` with the client, channel and sequence of the pending transfer. The runner starts both binaries on the same home. It checks the store directly and records the last committed block before the upgrade. Run `python3 rehearse_host_upgrade.py --help` for arguments.
 
-In the recorded native runs both validators applied their plan at height 40 and committed height 41. The first added the Cardano store. The populated validator preserved transfer packet 1 on `channel-0` through `08-cardano-probabilistic-0`. [First-install result](evidence/devnet-upgrade/first-install.json) and [populated result](evidence/devnet-upgrade/populated.json).
+For the populated scenario, pause relaying and client updates while the host changes binaries. The runner pins queries to a height on the old binary. It repeats them at the upgrade height and again after the candidate commits another block. It compares the active client's state, consensus state at the latest IBC proof height, route, packet commitment and next send sequence. The latest checkpoint can be newer than the proof height. This check assumes the proposal leaves the public state format unchanged.
+
+The [upgrade invariants](../../docs/INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) also cover settlement. Run the local vote and transfer test from the repository root. It uses ibc-go's test application and simulated Cardano proofs.
+
+```sh
+(cd cosmos/cardano-probabilistic-light-client-v8 && go test -mod=readonly -run '^TestHostSoftwareUpgradeInFlight$' -count=1 .)
+python3 -B -m unittest discover -s tests/injective-probabilistic-lifecycle
+```
+
+The retained binary runs predate the client and consensus state comparisons. In those runs both validators applied their plan at height 40 and committed height 41. The first added the Cardano store. The populated validator preserved transfer packet 1 on `channel-0` through `08-cardano-probabilistic-0`. [First-install result](evidence/devnet-upgrade/first-install.json) and [populated result](evidence/devnet-upgrade/populated.json).

@@ -6,7 +6,9 @@ To reproduce the decoder failure from the repository root with just Go, run the 
 (cd cosmos/cardano-probabilistic-light-client-core && go run -mod=readonly ../../tests/cardano-hard-fork/observe.go -replay)
 ```
 
-The headers also commit to their bodies differently. Conway hashes four component digests. Dijkstra hashes the encoded body directly. Replacing the witness sets or metadata with a digest would change that input. This check reconstructs both commitments from the captured bytes independently of the IBC decoder.
+The producer advertised protocol 12 in both headers even though the ledger changed from 11 to 12. The [upgrade invariants](../../docs/INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) therefore require independent evidence for which commitment applies.
+
+The headers commit to their bodies differently. Conway hashes four component digests. Dijkstra hashes the encoded body directly. Replacing the witness sets or metadata with a digest would change that input. This check reconstructs both commitments from the captured bytes independently of the IBC decoder.
 
 ```sh
 (cd cosmos/cardano-probabilistic-light-client-core && go test -mod=readonly ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/observe_test.go)

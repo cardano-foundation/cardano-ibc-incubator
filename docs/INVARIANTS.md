@@ -21,6 +21,7 @@ Paths beginning `lib/` or `validators/` are relative to `cardano/onchain`.
   - [Connection Delay Anchors](#connection-delay-anchors)
   - [Registered Client Identity And Staged Verification](#registered-client-identity-and-staged-verification)
   - [Authenticated Tendermint Client Upgrades](#authenticated-tendermint-client-upgrades)
+  - [Compatible Host Upgrades And Cardano Hard Forks](#compatible-host-upgrades-and-cardano-hard-forks)
   - [HostState Coupling](#hoststate-coupling)
   - [Client Recovery](#client-recovery)
   - [Misbehaviour Detection](#misbehaviour-detection)
@@ -285,6 +286,46 @@ The temporary upgrade consensus state cannot authorize packet proofs.
 This is separate from the Cardano probabilistic client, which intentionally
 rejects `MsgUpgradeClient` because it defines no authenticated upgrade
 commitment authorizing client-state replacement.
+
+### Compatible Host Upgrades And Cardano Hard Forks
+
+A user who sent a transfer just before an upgrade must still be able to
+complete it or get a refund on the original channel. Once the chains and relayer resume and the required proofs
+are available, it must settle exactly once. These checks apply to the host
+upgrade and Cardano fork separately and to both in sequence.
+
+- **Authority and timing.** Cosmos governance schedules the verifier release
+  at a host height. A missing handler stops the host there. The approved
+  handler runs once. Cardano governance determines the era change on Cardano.
+  The upgraded host must still process Conway until Cardano switches.
+- **Trust continuity.** Preserve the [client's trusted history](https://github.com/cosmos/ibc/blob/main/spec/core/ics-002-client-semantics/README.md),
+  trust policy, checkpoint, available proof roots and delay metadata. An
+  upgrade cannot renew an expired client, unfreeze it or make pending stake
+  usable. A Cardano era change continues the same chain and block numbering.
+  An update spanning the fork must agree with processing the same blocks
+  separately. A relayer's era label or a producer's advertised protocol
+  version alone cannot select the commitment rule.
+- **Channel continuity.** Keep the client, connection, channel, counterparty,
+  ordering, version, sequence counters, commitments, receipts and
+  acknowledgements. A change to negotiated channel parameters requires the
+  separate [channel upgrade](channel-upgrades.md) procedure. A compatible
+  host upgrade must allow packets to remain in flight.
+- **Settlement and accounting.** Preserve [packet replay protection](https://github.com/cosmos/ibc/blob/main/spec/core/ics-004-channel-and-packet-semantics/README.md)
+  and [ICS-20 accounting](https://github.com/cosmos/ibc/blob/main/spec/app/ics-020-fungible-token-transfer/README.md).
+  A successful acknowledgement cannot refund the sender. An error
+  acknowledgement or a proven timeout returns escrow or restores burned
+  vouchers once. Preserve the denomination trace and escrow address.
+  A host halt alone cannot prove a timeout. After a relayer restart,
+  retries must have no second effect and new sends must advance the sequence.
+
+[The ibc-go v8 test](../cosmos/cardano-probabilistic-light-client-v8/host_software_upgrade_test.go)
+votes on a software upgrade with packets in flight. Its handler needs no
+migration. It checks unchanged stores and settles packets against simulated
+Cardano roots. The [Injective runner](../tests/injective-probabilistic-lifecycle/READINESS.md)
+checks a binary swap. The [Cardano rehearsal](../tests/cardano-hard-fork/README.md)
+checks a governance fork and cancellation before send. The combined test
+still needs the new verifier to process real blocks across the fork and
+settle transfers in both directions with and without a Hermes restart.
 
 ### HostState Coupling
 

@@ -32,6 +32,15 @@ func TestBoundaryCommitments(t *testing.T) {
 		if _, err := cbor.Decode(raw, &fields); err != nil {
 			t.Fatal(err)
 		}
+		// The same producer advertised version 12 even though the ledger changed
+		// from 11 to 12. Keep that ambiguity in this regression fixture.
+		var header ledger.BabbageBlockHeader
+		if _, err := cbor.Decode(block.Header().Cbor(), &header); err != nil {
+			t.Fatal(err)
+		}
+		if header.Body.ProtoVersion.Major != 12 {
+			t.Fatalf("%s fixture lost the shared protocol major version", block.Era().Name)
+		}
 		var preimage []byte
 		if index == 0 {
 			if len(fields) != 5 {

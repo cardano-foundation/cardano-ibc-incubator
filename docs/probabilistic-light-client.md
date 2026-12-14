@@ -445,6 +445,9 @@ The Gateway defaults to 50 million gas per certificate verification pass during 
 
 ## Host-Chain Software Upgrades
 
+The [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks)
+cover a software upgrade with pending transfers and a subsequent Cardano era change.
+
 A Cosmos binary replacement runs the selected verifier against existing
 `08-cardano-probabilistic-N` stores. A compatible update preserves the client,
 connection and channel IDs; it requires neither a new Cardano `CreateClient`
