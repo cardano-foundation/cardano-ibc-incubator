@@ -27,6 +27,7 @@ use ibc/client/ics_007_tendermint_client/types/verify_proof_redeemer.{
   VerifyClientUpgrade, VerifyProofEnvelope,
 }
 use ibc/client/ics_007_tendermint_client/upgrade.{Upgrade}
+use ibc/core/ics_002_client_semantics/verify_proof_redeemer as packet_proof
 use ibc/core/ics_023_vector_commitments/ics23/proof
 use ibc/core/ics_023_vector_commitments/ics23/proofs.{
   CommitmentProof, CommitmentProof_Exist, ExistenceProof, InnerOp, LeafOp,
@@ -511,5 +512,12 @@ test upgrade_withdrawal_rejects_output_substitution() fail {
 
 test membership_only_cannot_replace_client_upgrade_verifier() {
   let (tx, envelope) = transaction_fixture()
-  !verifying_membership.verify_membership.mint(envelope, "proof", tx)
+  !verifying_membership.verify_membership.mint(
+    packet_proof.VerifyProofEnvelope {
+      proof: envelope.proof,
+      history_witness: None,
+    },
+    "proof",
+    tx,
+  )
 }

@@ -1,3 +1,6 @@
+import pair from "../scripts/fixtures/acknowledgement-pair.json" with {
+  type: "json",
+};
 import {
   ConsensusHistoryCommitment,
   recordFromConstr,
@@ -787,10 +790,25 @@ Deno.test("two ready acknowledgements share fees with reconciled balances and ex
     scriptFailureMessage,
   );
   await submitReconciled(f, wallet, sourceSend);
-  const requests = sent.packets.map((packet) => {
-    const proof = f.proofs.get(packet.fields[0] as bigint)!;
-    return { packet, proofHeight: proof.height, proof: proof.proof };
-  });
+  // Two 16-step IAVL paths from a 32,768-key SDK tree share the same
+  // five-step store proof. The old batch exceeded the Gateway memory margin.
+  const height = record(1n, 18n);
+  checkpoint(f, height, pair.root);
+  const layer = (p: typeof pair.store) =>
+    record(variant(
+      0,
+      record(
+        p.key,
+        p.value,
+        record(1n, 0n, 1n, 1n, p.leaf),
+        p.path.map(([prefix, suffix]) => record(1n, prefix, suffix)),
+      ),
+    ));
+  const requests = sent.packets.map((packet, index) => ({
+    packet,
+    proofHeight: height,
+    proof: record([layer(pair.iavl[index]), layer(pair.store)]),
+  }));
   const restore = snapshot(f);
   let baseline = 0n;
   for (const request of requests) {
@@ -824,6 +842,25 @@ Deno.test("two ready acknowledgements share fees with reconciled balances and ex
     Error,
     "independent lanes",
   );
+  const differentStore = {
+    ...requests[1],
+    proof: record([
+      layer(pair.iavl[1]),
+      layer({ ...pair.store, value: "00".repeat(32) }),
+    ]),
+  };
+  await assertRejects(
+    () =>
+      buildPacketAcknowledgementBatch(
+        wallet,
+        f.deployment,
+        [requests[0], differentStore],
+        f.emulator.now(),
+        f.emulator.now() + 60_000,
+      ),
+    Error,
+    "same store proof",
+  );
   const wrongProof = [requests[0], {
     ...requests[1],
     proof: requests[0].proof,
@@ -853,7 +890,31 @@ Deno.test("two ready acknowledgements share fees with reconciled balances and ex
     "two ready acknowledgements",
   );
   await checkAcknowledgementPolicies(f, wallet, signed);
-  for (const request of requests) assertSingleProofCopy(signed, request.proof);
+  assertSinglePayloadCopy(signed, layer(pair.store), "shared store proof");
+  for (const inner of pair.iavl) {
+    const proof = layer(inner).fields[0] as Constr<Data>;
+    assertSinglePayloadCopy(
+      signed,
+      proof.fields[0] as Constr<Data>,
+      "IAVL proof",
+    );
+  }
+  // Keep both keys and their expected values intact. A changed sibling
+  // must still fail the second proof's store-root check.
+  const corrupted = changeMintRedeemer(
+    signed.toTransaction(),
+    () => {},
+    (request) => {
+      const second = request.fields[1] as Constr<Data>;
+      const steps = second.fields[3] as Constr<Data>[];
+      steps[0].fields[2] = "20" + "00".repeat(32);
+    },
+  );
+  await assertRejects(
+    () => f.emulator.evaluateTx(corrupted),
+    Error,
+    scriptFailureMessage,
+  );
   for (const indexes of [[1n, 0n], [0n, 0n], [-1n, 1n], [0n, 2n]]) {
     const invalid = changeMintRedeemer(signed.toTransaction(), (operation) => {
       const packets = operation.fields[0] as Constr<Data>[];
@@ -871,7 +932,19 @@ Deno.test("two ready acknowledgements share fees with reconciled balances and ex
     signed.toTransaction(),
     () => {},
     (request) => {
-      (request.fields[0] as Data[]).reverse();
+      const first = request.fields[0] as Constr<Data>;
+      const layers = (first.fields[7] as Constr<Data>).fields[0] as Constr<
+        Data
+      >[];
+      const inner = layers[0].fields[0] as Constr<Data>;
+      [inner.fields[0], request.fields[1]] = [
+        request.fields[1],
+        inner.fields[0],
+      ];
+      [first.fields[8], request.fields[2]] = [
+        request.fields[2],
+        first.fields[8],
+      ];
     },
   );
   await assertRejects(
@@ -883,7 +956,7 @@ Deno.test("two ready acknowledgements share fees with reconciled balances and ex
     signed.toTransaction(),
     () => {},
     (request) => {
-      const [first] = request.fields[0] as Constr<Data>[];
+      const first = request.fields[0] as Constr<Data>;
       request.index = 0;
       request.fields = first.fields;
     },

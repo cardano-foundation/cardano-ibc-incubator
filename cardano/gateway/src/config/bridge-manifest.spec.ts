@@ -234,6 +234,40 @@ describe('bridge manifest normalization', () => {
       2,
     );
   });
+
+  it('requires an explicit shared proof capability and a pinned membership verifier', () => {
+    const deployment = buildDeploymentFixture();
+    const options = { chain_id: 'cardano-devnet', network_magic: 42, network: 'Custom' as const };
+    const batch = {
+      ...deployment,
+      validators: { ...deployment.validators, verifyMembership: buildValidator('verifyMembership') },
+      packetState: { ...deployment.packetState, acknowledgementBatchSize: 2 as const },
+    };
+    expect(normalizeDeploymentConfig(batch, options).bridgeManifest.packet_state.acknowledgement_proof).toBeUndefined();
+    const shared = {
+      ...batch,
+      packetState: { ...batch.packetState, acknowledgementProof: 'shared-store-v1' as const },
+    };
+    const { bridgeManifest } = normalizeDeploymentConfig(shared, options);
+    expect(bridgeManifest.packet_state.acknowledgement_proof).toBe('shared-store-v1');
+    expect(normalizeBridgeManifestConfig(bridgeManifest).deployment.packetState.acknowledgementProof).toBe(
+      'shared-store-v1',
+    );
+    expect(() => normalizeDeploymentConfig({ ...shared, validators: deployment.validators }, options)).toThrow(
+      'membership verifier',
+    );
+    for (const change of [{ acknowledgement_proof: 'unknown' }, { acknowledgement_batch_size: undefined }]) {
+      expect(() =>
+        normalizeBridgeManifestConfig({
+          ...bridgeManifest,
+          packet_state: { ...bridgeManifest.packet_state, ...change },
+        }),
+      ).toThrow('acknowledgement proof capability');
+    }
+    delete bridgeManifest.validators.verify_membership;
+    expect(() => normalizeBridgeManifestConfig(bridgeManifest)).toThrow('membership verifier');
+  });
+
   it('authenticates the Gateway image smoke registry through the real provider', () => {
     const fixtureUrl = pathToFileURL(resolve(__dirname, '../../../../scripts/ci/image-smoke-fixture.mjs')).href;
     const manifest = JSON.parse(

@@ -158,6 +158,7 @@ export class PacketLaneService {
       guardAddress: config.guard.address!,
       statePolicy: config.state.scriptHash,
       laneCount: config.laneCount,
+      acknowledgementProof: config.acknowledgementProof,
       channel,
       connection,
       client,

@@ -1049,6 +1049,7 @@ export type DeploymentTemplate = {
   cachedTendermint?: CachedTendermintDeployment;
   packetState: {
     acknowledgementBatchSize?: 2;
+    acknowledgementProof?: "shared-store-v1";
     configuration: {
       title: string;
       script: string;

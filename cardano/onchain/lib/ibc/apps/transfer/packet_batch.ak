@@ -706,7 +706,9 @@ pub fn validate_acknowledgements(
   let actual = verified_request(transaction, verify_policy)
   when memberships is {
     [single] -> proof_statement.membership_matches(actual, single)
-    _ -> proof_statement.membership_batch_matches(actual, memberships)
+    [first, second] ->
+      proof_statement.acknowledgements_match(actual, first, second)
+    _ -> False
   }
 }
 

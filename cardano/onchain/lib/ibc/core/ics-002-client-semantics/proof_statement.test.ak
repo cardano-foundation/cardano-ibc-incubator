@@ -208,3 +208,35 @@ test malformed_batch_record_cannot_change_request_kind() fail {
       [statement("packet-a")],
     )
 }
+
+test acknowledgement_pair_binds_both_statements_to_one_context() {
+  let first = statement("packet-a")
+  let second =
+    MembershipStatement {
+      ..first,
+      path: merkle.new_merkle_path(["ibc", "packet-b"]),
+    }
+  let full: Data = membership("packet-a")
+  let second_path: Data = second.path
+  let pair = builtin.constr_data(6, [full, builtin.i_data(0), second_path])
+  and {
+    proof_statement.acknowledgements_match(pair, first, second),
+    !proof_statement.acknowledgements_match(pair, second, first),
+    !proof_statement.acknowledgements_match(pair, first, first),
+    !proof_statement.acknowledgements_match(
+      pair,
+      first,
+      MembershipStatement { ..second, processed_height: 99 },
+    ),
+    !proof_statement.acknowledgements_match(
+      pair,
+      first,
+      MembershipStatement { ..second, delay_time_period: 0 },
+    ),
+    !proof_statement.acknowledgements_match(
+      pair,
+      first,
+      MembershipStatement { ..second, value: "different" },
+    ),
+  }
+}
