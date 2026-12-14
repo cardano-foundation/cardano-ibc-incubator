@@ -283,6 +283,8 @@ function assertFileInventory() {
     "acceptance_source_test.go",
     // The heartbeat-free route regression uses v8 transfer and channel keepers.
     "heartbeat_free_route_test.go",
+    // The host upgrade rehearsal uses the v8 SimApp and Injective governance plan.
+    "host_software_upgrade_test.go",
     "internal/cardanodatum/channel_upgrade_sequence.go",
     // Channel upgrades exist only in ibc-go v8. v10 must still verify
     // upgradable Cardano channel ends.
