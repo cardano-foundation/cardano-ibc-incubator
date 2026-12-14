@@ -7,6 +7,28 @@
 
 The tests use the corresponding mainnet epoch nonces to exercise complete KES, operational-certificate, VRF, and block-body verification.
 
+`pallas-blocks.json.gz` contains the 14 Babbage and Conway [Pallas fixtures](https://github.com/txpipe/pallas/tree/77b6e37bba66f054011cedd2a838c374154a1943/test_data) accepted by the full decoder. The pinned decoder rejected `conway4.block`, `conway5.block` and `conway8.block`. The samples include a pool certificate in `babbage10.block` and an 81,971-byte block in `babbage9.block`. They are a convenience sample. Copyright 2021 Santiago Carmuega. Distributed under [Apache 2.0](../../../LICENSE).
+
+To regenerate the file, run this from the core module with `PALLAS` set to a checkout at `77b6e37bba66f054011cedd2a838c374154a1943`. The script decodes hex and removes the two-byte era wrapper. Only the original block CBOR counts towards benchmark sizes.
+
+```sh
+python3 - <<'PYTHON'
+import base64, gzip, json, os
+from pathlib import Path
+
+samples = []
+for path in sorted((Path(os.environ["PALLAS"]) / "test_data").glob("*.block")):
+    if not path.stem.startswith(("babbage", "conway")) or path.stem in {"conway4", "conway5", "conway8"}:
+        continue
+    raw = bytes.fromhex(path.read_text())
+    assert raw[:2] in (bytes([130, 6]), bytes([130, 7]))
+    samples.append(dict(name=path.stem, raw=base64.b64encode(raw[2:]).decode()))
+assert len(samples) == 14
+data = (json.dumps(samples, separators=(",", ":")) + "\n").encode()
+Path("testdata/pallas-blocks.json.gz").write_bytes(gzip.compress(data, mtime=0))
+PYTHON
+```
+
 `preprod-block-5183974.cbor` contains the original bytes of Cardano preprod block 5,183,974, which Yaci Store silently dropped along with all 23 transactions.
 
 `babbage_host_state_tx_validity_block.hex` is a deterministic, cryptographically signed synthetic Babbage block. Transaction zero has a HostState-shaped normal output and collateral return and is marked phase-2 invalid, while transaction one is a valid HostState control.

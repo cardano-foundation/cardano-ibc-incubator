@@ -86,6 +86,15 @@ Packet snapshot reads sort keys for deterministic gas charges. Coordinate activa
 
 On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
 
+Mainnet block 12,069,665 contains 1,680 bytes of transaction witnesses and 106 bytes of auxiliary data. A [test-only block opening](selective_opening_test.go) replaces those fields with their hashes. It keeps the original header, every transaction body and the invalid transaction indices. This reduces the block from 7,687 to 5,970 bytes while preserving the [Cardano body commitment](https://github.com/IntersectMBO/cardano-ledger/blob/eeef6515f5d53177205b71ed14751046ab12377c/eras/alonzo/impl/src/Cardano/Ledger/Alonzo/BlockBody/Internal.hs#L207-L230). The verifier cannot check the encoding or availability of omitted fields. The experiment keeps the full block when a pool registration or retirement needs signatures or when the opening would be larger.
+
+Run the [comparison](selective_opening_benchmark_test.go) from this module with Go 1.26.11. The tests report the selected sizes including fallbacks. The benchmark times decoding, commitment checks and pool certificate inspection for blocks that benefit. The full path checks the commitment again during pool extraction. The opening checks it once. Header cryptography, state updates and host gas are outside the measurement.
+
+```sh
+go test . -run '^Test(SelectiveBlockOpening|BlockOpening)' -count=1 -v
+go test . -run '^$' -bench '^BenchmarkSelectiveBlockOpening$' -benchmem -benchtime=300ms -count=5 -cpu=1
+```
+
 Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
 
 Earlier Go verifiers carried each signer's index into the next signer's BLS weight. The verifier now hashes the ordered signatures and the current signer's index as `mithril-stm` 0.12.0 does. Chains running the earlier verifier should activate this change at the same height across validators.
