@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme/cardano-ibc-emblem.png" alt="Cardano IBC emblem" width="220" />
+  <img src="docs/assets/readme/cardano-ibc-emblem.png" alt="Cardano IBC emblem" width="275" />
 </p>
 
 <h1 align="center">Cardano IBC Incubator</h1>
