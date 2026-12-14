@@ -348,7 +348,10 @@ func (h *upgradeHarness) ackLocally(commit cardanoCommit, packet channeltypes.Pa
 }
 
 func (h *upgradeHarness) sendLocally(coin sdk.Coin) (channeltypes.Packet, error) {
-	timeout := uint64(time.Date(2090, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
+	return h.sendLocallyUntil(coin, uint64(time.Date(2090, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano()))
+}
+
+func (h *upgradeHarness) sendLocallyUntil(coin sdk.Coin, timeout uint64) (channeltypes.Packet, error) {
 	msg := transfertypes.NewMsgTransfer(upgradePort, upgradeLocalChannel, coin, h.user.String(), "addr_test_cardano_receiver", clienttypes.ZeroHeight(), timeout, "")
 	response, err := h.app.TransferKeeper.Transfer(h.ctx, msg)
 	if err != nil {
