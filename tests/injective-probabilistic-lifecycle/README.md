@@ -82,10 +82,14 @@ The tables use medians of five runs on an Apple M5 with macOS 26.4 and Go 1.26.1
 | Invalid Merkle proof | 315,425 | 13,165,825 | 118 | 21.5 | 33.2 |
 | Invalid aggregate signature | 315,417 | 15,715,817 | 132 | 21.8 | 32.5 |
 | Final lottery check fails | 315,419 | 23,262,235 | 161 | 31.2 | 33.8 |
-| Invalid final JSON byte | 880,000 | 1,080,000 | 3 | 0.8 | 31.2 |
-| Wrong JSON field type | 880,000 | 1,080,000 | 3 | 1.2 | 30.6 |
+| Invalid final byte in outer JSON | 880,000 | 1,080,000 | 3 | 0.8 | 31.2 |
+| Wrong type for `k` | 880,000 | 1,080,000 | 3 | 1.2 | 30.6 |
+| Truncated JSON in the 504-signer proof | 880,000 | 1,080,000 | 39 | 11.5 | 35.2 |
+| Wrong type for the last `signer_index` in the 250-signer proof | 880,000 | 13,530,000 | 117 | 21.7 | 34.1 |
 | Eight valid certificates | 880,000 | 139,509,356 | 674 | 191.4 | 34.8 |
 | Eighth certificate fails its final lottery check | 880,000 | 139,509,356 | 664 | 191.4 | 35.2 |
+
+The four malformed inputs use trailing whitespace to reach 880,000 bytes. The first two fail before the verifier decodes `multi_signature`. Removing the final brace from the JSON inside that field makes the verifier scan the entire proof. Quoting the last `signer_index` lets it decode 249 signatures and their verification keys before rejection. Those 498 point decodes cost 12,450,000 gas.
 
 The 250-signer proof contains 1,944 distinct lottery indices and 31 Merkle proof nodes. The 504-signer proof contains 1,946 indices and 85 nodes. The batch covers eight consecutive epochs and includes the 250-signer certificate last. Its compact certificates total 586,566 bytes. Trailing JSON whitespace brings both batch cases to the byte limit. The core alone charges more than the captured Injective per-transaction limit of 75 million, so this batch would need to be split. Other signer distributions and proof shapes can cost more.
 
@@ -108,7 +112,7 @@ Using the [current gas charges](../../cosmos/cardano-probabilistic-light-client-
 
 #### Reproduce the measurements
 
-Run all nine workloads from the Go core. To reproduce a process peak, run one named case per invocation, for example with `-bench '^BenchmarkMithrilCertificateWorkloads$/^large$'`. The host benchmark needs a fresh output directory and the pinned build from the whole-block benchmark above.
+Run all eleven workloads from the Go core. To reproduce a process peak, run one named case per invocation, for example with `-bench '^BenchmarkMithrilCertificateWorkloads$/^large$'`. The host benchmark needs a fresh output directory and the pinned build from the whole-block benchmark above.
 
 ```sh
 (cd cosmos/cardano-probabilistic-light-client-core && \
