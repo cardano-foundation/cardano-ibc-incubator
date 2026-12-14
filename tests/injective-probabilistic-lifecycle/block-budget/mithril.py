@@ -49,6 +49,11 @@ def main():
                 with (root / 'worker.log').open('w') as log:
                     budget.run(budget.node_args(node, home), stdout=log, stderr=log, env=env)
                 row = dict(round=i+1, phase=phase, warm=warm, **budget.read(output))
+                admission = phase in ('check', 'recheck')
+                expected = (int(admission), int(admission and not warm))
+                observed = (row['decoder_lookups'], row['decoder_misses'])
+                if observed != expected:
+                    raise ValueError(f'{phase} warm={warm}: expected decoder lookups and misses {expected}, got {observed}')
                 with (root / 'samples.jsonl').open('a') as stream:
                     print(json.dumps(row), file=stream)
                 samples.append(row)

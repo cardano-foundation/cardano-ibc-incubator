@@ -12,10 +12,15 @@ import (
 	"syscall"
 	"time"
 
+	injective "github.com/InjectiveLabs/injective-core/injective-chain/app"
 	abciserver "github.com/cometbft/cometbft/abci/server"
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/cosmos/cosmos-sdk/server"
 	servertypes "github.com/cosmos/cosmos-sdk/server/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/skip-mev/block-sdk/v2/abci/checktx"
+	"github.com/skip-mev/block-sdk/v2/block"
+	"github.com/skip-mev/block-sdk/v2/block/utils"
 )
 
 func runBlockBudget(app servertypes.Application) error {
@@ -88,8 +93,43 @@ func runBlockBudget(app servertypes.Application) error {
 	})
 }
 
-// Each trial starts from a private copy of the same committed database. A
-// simulation warms the process without consuming the account sequence.
+// Simulation bypasses Injective's admission decoder. Recreate the pinned
+// CheckTx handler after setup so a recheck can miss the cache while keeping
+// the transaction in the same mempool. Count only the measured calls.
+type decoderStats struct {
+	lookups int
+	misses  int
+}
+
+func prepareAdmissionDecoder(app *injective.InjectiveApp, tx []byte, warm bool) (*decoderStats, error) {
+	pool, ok := app.Mempool().(block.Mempool)
+	if !ok {
+		return nil, fmt.Errorf("expected Injective's laned mempool")
+	}
+	var stats decoderStats
+	decode := app.TxConfig().TxDecoder()
+	cache, err := utils.NewDefaultCacheTxDecoder(func(raw []byte) (sdk.Tx, error) {
+		stats.misses++
+		return decode(raw)
+	})
+	if err != nil {
+		return nil, err
+	}
+	cached := cache.TxDecoder()
+	if warm {
+		if _, err := cached(tx); err != nil {
+			return nil, err
+		}
+		stats.misses = 0
+	}
+	handler := checktx.NewMempoolParityCheckTx(app.Logger(), pool, func(raw []byte) (sdk.Tx, error) {
+		stats.lookups++
+		return cached(raw)
+	}, app.BaseApp.CheckTx, app.BaseApp)
+	app.SetCheckTx(handler.CheckTx())
+	return &stats, nil
+}
+
 func measureCertificate(app servertypes.Application, req *abci.FinalizeBlockRequest, phase string) error {
 	if len(req.Txs) != 1 {
 		return fmt.Errorf("certificate benchmark requires one transaction")
@@ -131,7 +171,17 @@ func measureCertificate(app servertypes.Application, req *abci.FinalizeBlockRequ
 			return err
 		}
 	}
-	if os.Getenv("MITHRIL_BENCH_WARM") == "1" {
+	warm := os.Getenv("MITHRIL_BENCH_WARM") == "1"
+	admission := phase == "check" || phase == "recheck"
+	host, ok := app.(*injective.InjectiveApp)
+	if !ok {
+		return fmt.Errorf("expected InjectiveApp, got %T", app)
+	}
+	stats, err := prepareAdmissionDecoder(host, tx, admission && warm)
+	if err != nil {
+		return err
+	}
+	if !admission && warm {
 		if _, err := simulate(); err != nil {
 			return err
 		}
@@ -186,12 +236,15 @@ func measureCertificate(app servertypes.Application, req *abci.FinalizeBlockRequ
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &after); err != nil {
 		return err
 	}
-	peak := after.Maxrss
+	setupPeak, peak := before.Maxrss, after.Maxrss
 	if runtime.GOOS == "linux" {
+		setupPeak *= 1024
 		peak *= 1024
 	}
 	data, err := json.Marshal(map[string]any{
 		"gas": gas, "elapsed_ns": elapsed.Nanoseconds(), "app_hash": hash,
+		"decoder_lookups": stats.lookups, "decoder_misses": stats.misses,
+		"setup_peak_rss_bytes":   setupPeak,
 		"cpu_ns":                 after.Utime.Nano() - before.Utime.Nano() + after.Stime.Nano() - before.Stime.Nano(),
 		"process_peak_rss_bytes": peak, "signed_bytes": len(tx),
 	})

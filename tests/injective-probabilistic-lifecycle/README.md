@@ -93,14 +93,20 @@ The four malformed inputs use trailing whitespace to reach 880,000 bytes. The fi
 
 The 250-signer proof contains 1,944 distinct lottery indices and 31 Merkle proof nodes. The 504-signer proof contains 1,946 indices and 85 nodes. The batch covers eight consecutive epochs and includes the 250-signer certificate last. Its compact certificates total 586,566 bytes. Trailing JSON whitespace brings both batch cases to the byte limit. The core alone charges more than the captured Injective per-transaction limit of 75 million, so this batch would need to be split. Other signer distributions and proof shapes can cost more.
 
-On [Injective revision `6632cef`](https://github.com/InjectiveFoundation/injective-core/commit/6632cef271f7482f39f9c5d4b085adc1370e8b7e) the 250-signer certificate produced a 315,868-byte signed update. Each host trial opened a copy of the same database in a new process. Warm trials simulated that transaction once before measurement. Every recheck required an unmeasured admission and empty block commit. Cold here means no extra simulation. The operating system could cache files throughout. Within each phase all ten runs charged identical gas and all committed trials produced the same application hash. [Raw host samples](evidence/mithril-certificate-workloads/host.jsonl)
+On [Injective revision `6632cef`](https://github.com/InjectiveFoundation/injective-core/commit/6632cef271f7482f39f9c5d4b085adc1370e8b7e) the 250-signer certificate produced a 315,868-byte signed update. Each host trial opened a copy of the same database in a new process.
+
+For `CheckTx` and `ReCheckTx` the benchmark installs [Injective’s admission handler](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/injective-chain/app/app.go#L527-L540) with a fresh transaction decoder cache. Each recheck first admits the transaction and commits an empty block. Replacing the decoder after this setup keeps the transaction in the mempool. Warm trials decode the signed transaction once before measurement. The runner requires one cache miss in each cold trial and one hit in each warm trial.
+
+Simulation and committed execution bypass that cache. For these paths a warm trial runs one extra simulation before measurement. The operating system can cache files throughout. CPU time excludes setup. The raw samples report the process RSS high-water mark before and after the measured call. The table shows the latter.
+
+Within each phase all ten runs charged identical gas and all committed trials produced the same application hash. [Raw host samples](evidence/mithril-certificate-workloads/host.jsonl)
 
 | Host path | Transaction gas | Cold CPU ms | Warm CPU ms | Cold peak MiB | Warm peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Simulation | 27,558,039 | 187 | 174 | 180.1 | 188.3 |
-| `CheckTx` | 27,235,955 | 177 | 176 | 179.1 | 190.5 |
-| `ReCheckTx` | 26,916,669 | 172 | 165 | 194.8 | 195.8 |
-| `FinalizeBlock` and `Commit` | 27,563,059 | 175 | 172 | 183.2 | 191.7 |
+| Simulation | 27,558,039 | 175 | 175 | 182.9 | 184.1 |
+| `CheckTx` | 27,235,955 | 172 | 173 | 175.0 | 174.7 |
+| `ReCheckTx` | 26,916,669 | 172 | 171 | 188.7 | 189.4 |
+| `FinalizeBlock` and `Commit` | 27,563,059 | 179 | 175 | 176.8 | 187.1 |
 
 #### Conservative upper bound for one valid certificate
 
