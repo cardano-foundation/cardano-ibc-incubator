@@ -577,19 +577,21 @@ func verifyRawBlockBody(fields rawBlockBodyFields, blockBodyHashHex string) (boo
 		return false, fmt.Errorf("block body hash decode error: %w", err)
 	}
 
-	transactionBodiesHash := blake2b.Sum256(fields.transactionBodies)
-	transactionWitnessSetsHash := blake2b.Sum256(fields.transactionWitnessSets)
-	transactionMetadataSetHash := blake2b.Sum256(fields.transactionMetadataSet)
-	invalidTransactionsHash := blake2b.Sum256(fields.invalidTransactions)
-
-	serialized := make([]byte, 0, 32*4)
-	serialized = append(serialized, transactionBodiesHash[:]...)
-	serialized = append(serialized, transactionWitnessSetsHash[:]...)
-	serialized = append(serialized, transactionMetadataSetHash[:]...)
-	serialized = append(serialized, invalidTransactionsHash[:]...)
-
-	calculated := blake2b.Sum256(serialized)
+	witnesses := blake2b.Sum256(fields.transactionWitnessSets)
+	metadata := blake2b.Sum256(fields.transactionMetadataSet)
+	calculated := bodyCommitment(fields.transactionBodies, witnesses[:], metadata[:], fields.invalidTransactions)
 	return bytes.Equal(calculated[:], blockBodyHash), nil
+}
+
+func bodyCommitment(transactions, witnessesHash, metadataHash, invalid []byte) [32]byte {
+	bodies := blake2b.Sum256(transactions)
+	indices := blake2b.Sum256(invalid)
+	var preimage [128]byte
+	copy(preimage[:32], bodies[:])
+	copy(preimage[32:64], witnessesHash)
+	copy(preimage[64:96], metadataHash)
+	copy(preimage[96:], indices[:])
+	return blake2b.Sum256(preimage[:])
 }
 
 func EncodeNativeVerifiedBlockBodyHex(
@@ -1127,11 +1129,15 @@ func findValidHostStateTransaction(
 		return nil, 0, fmt.Errorf("failed to decode anchor block: %w", err)
 	}
 
-	return findValidHostStateTransactionInBlock(decodedBlock, hostStateTxHash)
+	return findValidHostStateTransactionInBlock(FullTransactionBlock(decodedBlock), hostStateTxHash)
 }
 
 // ExtractHostStateTxBodyCborFromBlock avoids decoding the authenticated body again.
-func ExtractHostStateTxBodyCborFromBlock(block ledger.Block, hash string) (body []byte, err error) {
+func ExtractHostStateTxBodyCborFromBlock(block ledger.Block, hash string) ([]byte, error) {
+	return FullTransactionBlock(block).HostStateTxBody(hash)
+}
+
+func (block *TransactionBlock) HostStateTxBody(hash string) (body []byte, err error) {
 	defer recoverDecodePanic(&body, &err)
 	tx, _, err := findValidHostStateTransactionInBlock(block, hash)
 	if err != nil {
@@ -1140,14 +1146,14 @@ func ExtractHostStateTxBodyCborFromBlock(block ledger.Block, hash string) (body 
 	return ExtractTransactionBodyCbor(tx)
 }
 
-func findValidHostStateTransactionInBlock(decodedBlock ledger.Block, hostStateTxHash string) (ledger.Transaction, int, error) {
+func findValidHostStateTransactionInBlock(decodedBlock *TransactionBlock, hostStateTxHash string) (ledger.Transaction, int, error) {
 	if decodedBlock == nil || hostStateTxHash == "" {
 		return nil, 0, fmt.Errorf("missing HostState block or transaction hash")
 	}
 
 	for txIndex, tx := range decodedBlock.Transactions() {
 		if strings.EqualFold(tx.Hash().String(), hostStateTxHash) {
-			if transactionIndexIsInvalid(decodedBlock, uint(txIndex)) || !tx.IsValid() {
+			if transactionIndexIsInvalid(decodedBlock.full, uint(txIndex)) || !tx.IsValid() {
 				return nil, 0, fmt.Errorf(
 					"host state tx %s at block index %d is phase-2 invalid",
 					hostStateTxHash,

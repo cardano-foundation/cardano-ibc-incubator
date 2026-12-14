@@ -60,7 +60,7 @@ Hermes stages logical evidence from Gateway against pinned destination checkpoin
 
 Staged activation emits `probabilistic_activation_result` with the session ID, sequence, receipt ID, anchor height and any published consensus height. Hermes binds this result to the submitted operation and the keeper's `update_client` event. Bootstrap steps, rootless activation, proposals, exact activation retries and Mithril certificate updates publish no consensus height. Their module events remain available without becoming synthetic consensus updates. The Hermes CI job runs signed v8 and v10 keeper transactions and passes their committed events through the production WebSocket collector before and after reconnecting.
 
-The logical workload supports 5,376 stake rows, 128 headers and at most 97 full bodies. Each body is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Canonical stake segments prevent valid fragmentation from exhausting the session budget. Exact retries and rejected no-op transitions do not consume another submitter's progress.
+The logical workload supports 5,376 stake rows, 128 headers and at most 97 full blocks or openings. Each body is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Canonical stake segments prevent valid fragmentation from exhausting the session budget. Exact retries and rejected no-op transitions do not consume another submitter's progress.
 
 Updates, proofs and recovery require Mithril-certified stake. An epoch stays pending until its certificate arrives.
 
@@ -81,12 +81,12 @@ same decoding and comparison rules. See the
 [commitment codec specification](../../docs/cardano-commitment-codec.md) before
 changing a wire type.
 
-Block updates authenticate the header and body commitment before decoding transactions.
+Block updates authenticate the header and body commitment before decoding transactions. A [selective opening](../../docs/probabilistic-light-client.md) supplies every transaction body and invalid index. It uses the same byte rates and 96 KiB cap as a full block. Packing, scanning and decoding charge the bytes actually carried by the witness.
 Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
 
 On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
 
-Decoding prepays gas at rates calibrated on 49 local cases. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
+The decoder calibration measures both complete blocks and openings. On an Apple M5 the decoding allowance alone covered at least 11.6 times the measured cost of processing an opening across 210 samples. This compares elapsed time with the SDK signature pricing reference on the same machine. [Reproduce the measurements](../../scripts/benchmarks/cardano-cbor-gas/run.py) and validate the rates on partner hardware before activation.
 
 Earlier Go verifiers carried each signer's index into the next signer's BLS weight. The verifier now hashes the ordered signatures and the current signer's index as `mithril-stm` 0.12.0 does. Chains running the earlier verifier should activate this change at the same height across validators.
 

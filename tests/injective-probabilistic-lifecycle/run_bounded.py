@@ -11,20 +11,46 @@ parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)
 parser.add_argument('--fixture', choices=['size', 'limit', 'combined', 'lifecycle'], default='size')
 parser.add_argument('--small-proposal', action='store_true')
+parser.add_argument('--compare-openings', action='store_true', help='compare full blocks with Gateway openings on paired clients')
 parser.add_argument('--resume', action='store_true')
 parser.add_argument('--discard-attacks', action='store_true', help='interleave a second account\'s discard attempts with an honest challenge')
 parser.add_argument('--image', default='local/injective-bounded-verification')
 parser.add_argument('--helper', default='local/injective-bounded-verification-probe')
 args = parser.parse_args()
+if args.compare_openings and (args.fixture == 'lifecycle' or args.small_proposal or args.discard_attacks or args.resume):
+    parser.error('the paired replay needs a fresh boundary fixture with the same producer table on both clients')
 root = args.output.resolve()
 if root.exists() and not args.resume:
     raise RuntimeError('Use a fresh output directory or --resume')
 root.mkdir(parents=True, exist_ok=True)
+if args.compare_openings:
+    (root / 'compare-openings').touch()
 if args.discard_attacks:
     (root / 'test-session-discard').touch()
 repo = Path(__file__).resolve().parents[2]
 def helper(*command):
     return subprocess.check_output(['docker', 'run', '--rm', '-v', f'{root}:/out', args.helper, *command], text=True)
+
+
+def select_openings():
+    # Only pass CBOR bytes through JS. JSON numbers would lose timestamp precision.
+    header = read(root / 'fixture.json')['Header']
+    blocks = [*header.get('bridge_blocks', []), header['anchor_block']]
+    result = subprocess.run(
+        ['node', '-r', 'ts-node/register/transpile-only', str(Path(__file__).resolve().with_name('select-openings.cjs'))],
+        cwd=repo / 'cardano/gateway', input=json.dumps([b['block_cbor'] for b in blocks]),
+        text=True, stdout=subprocess.PIPE, check=True,
+    )
+    selected = json.loads(result.stdout)
+    if not any(selected):
+        raise RuntimeError('Gateway did not select any openings')
+    for block, opening in zip(blocks, selected, strict=True):
+        if opening:
+            del block['block_cbor']
+            block['opening_cbor'] = opening
+    print(f'Gateway opened {sum(bool(o) for o in selected)} of {len(blocks)} blocks')
+    write(root / 'opening-header.json', header)
+
 
 if not args.resume:
     shutil.copytree(Path(__file__).parent / 'evidence/network-snapshot', root / 'network-snapshot')
@@ -42,6 +68,8 @@ if not args.resume:
         helper('bounded-prepare', '/out/source-history.json', 'expanded', '/out')
     else:
         helper('bounded-prepare', '/out/fixture.json.gz', 'expanded', '/out', *(['small-proposal'] if args.small_proposal else []))
+    if args.compare_openings:
+        select_openings()
     bootstrap = read(root / 'bootstrap.json')
     # Node also accepts the original single-client fixture format.
     bootstrap.update(client=bootstrap['clients'][0], consensus=bootstrap['consensuses'][0], metadata=bootstrap['metadatas'][0])
@@ -65,3 +93,18 @@ finally:
         subprocess.run(['docker', 'logs', name], stdout=output, stderr=subprocess.STDOUT)
     subprocess.run(['docker', 'stop', name], check=True)
     subprocess.run(['docker', 'rm', name], check=True)
+
+
+if args.compare_openings:
+    transactions = read(root / 'bounded-transactions.json')
+    totals = {}
+    for label in ('full', 'opening'):
+        steps = [tx for tx in transactions if tx['label'].startswith(label + '-')]
+        if not steps or any(tx['execution']['code'] for tx in steps):
+            raise RuntimeError(f'Incomplete {label} replay')
+        totals[label] = dict(transactions=len(steps), signed_bytes=sum(tx['signed_bytes'] for tx in steps),
+                             execution_gas=sum(int(tx['execution']['gas_used']) for tx in steps))
+    if totals['full']['transactions'] != totals['opening']['transactions']:
+        raise RuntimeError('The two runs have different transaction counts')
+    write(root / 'opening-comparison.json', totals)
+    print(json.dumps(totals, indent=2))

@@ -38,8 +38,8 @@ with tempfile.TemporaryDirectory(prefix='cardano-cbor-gas-') as temp:
     binary = work / 'decoder.test'
     subprocess.run(['go', 'test', '-c', '-o', str(binary), '.'], cwd=core, check=True)
     with (out / 'first-use.jsonl').open('w') as output:
-        for index, path in enumerate(sorted(work.glob('*.cbor'))):
-            for mode in ['full', 'envelope']:
+        for index, path in enumerate(sorted([*work.glob('*.cbor'), *work.glob('*.opening')])):
+            for mode in (['opening'] if path.suffix == '.opening' else ['full', 'envelope']):
                 for sample in range(3):
                     env = dict(os.environ, CBOR_CALIBRATION_INPUT=str(path), CBOR_CALIBRATION_PATH=mode)
                     result = subprocess.run([str(binary), '-test.run=^TestCBORCalibrationFirstUse$', '-test.count=1'], cwd=core, env=env, capture_output=True, text=True, timeout=30, check=True)

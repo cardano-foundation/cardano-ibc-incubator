@@ -17,6 +17,7 @@ import (
 
 	"github.com/InjectiveLabs/injective-core/injective-chain/app"
 	"github.com/blinklabs-io/gouroboros/cbor"
+	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	abciserver "github.com/cometbft/cometbft/abci/server"
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	sdkserver "github.com/cosmos/cosmos-sdk/server"
@@ -120,7 +121,8 @@ func boundedPrepare(encoding injcodec.EncodingConfig, address string) {
 		must(iter.Close())
 		metadatas = append(metadatas, clienttypes.NewIdentifiedGenesisMetadata(id, metadata))
 	}
-	shared := lc.NewAppModule().ExportGenesis(ctx, encoding.Codec)
+	shared, err := state.ExportSnapshotGenesisWithIterator(ctx.KVStore(lc.SharedStoreKey), ms.GetCommitKVStore(lc.SharedStoreKey).Iterator(nil, nil))
+	must(err)
 	bootstrap := map[string]any{"clients": clients, "consensuses": consensuses, "metadatas": metadatas, "shared_objects": json.RawMessage(shared), "operator": address}
 	if lifecycle {
 		connection := connectiontypes.NewConnectionEnd(connectiontypes.OPEN, lc.ModuleName+"-0", connectiontypes.NewCounterparty("07-tendermint-0", "connection-0", commitmenttypes.NewMerklePrefix([]byte("ibc"))), connectiontypes.GetCompatibleVersions(), 0)
@@ -129,6 +131,9 @@ func boundedPrepare(encoding injcodec.EncodingConfig, address string) {
 	}
 	write(filepath.Join(dir, "bootstrap.json"), bootstrap)
 	write(filepath.Join(dir, "fixture.json"), f)
+	if _, err := os.Stat(filepath.Join(dir, "compare-openings")); err == nil {
+		writeOpeningCertificate(dir, f.Header.NewEpochContext)
+	}
 }
 
 type boundedDriver struct {
@@ -406,6 +411,10 @@ func boundedRun(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 	id := lc.ModuleName + "-0"
 	before := d.state(id)
 	write(filepath.Join(dir, "initial-state.json"), before)
+	if _, err := os.Stat(filepath.Join(dir, "compare-openings")); err == nil {
+		d.compareOpenings(dir, f.Header)
+		return
+	}
 	host, err := client.Query(context.Background(), &abci.QueryRequest{Path: "/store/" + lc.ModuleName + "/key", Data: []byte("snapshots/v2/host/continuity")})
 	must(err)
 	if len(host.Value) != 48 {

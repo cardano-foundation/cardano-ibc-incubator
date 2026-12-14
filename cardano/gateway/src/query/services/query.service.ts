@@ -1,3 +1,4 @@
+import { selectBlockOpening } from './block-opening';
 import { acceptedStatus } from './accepted-status';
 import { resolveStateQueryContext, assertStateQueryContext } from './proof-context';
 import {
@@ -2475,7 +2476,14 @@ export class QueryService {
     }
     const blocks = [...header.bridge_blocks, header.anchor_block!, ...header.descendant_blocks];
 
-    if (blocks.some((block) => block.block_cbor.length > 96 * 1024 || block.header_cbor.length > 1100)) {
+    if (
+      blocks.some(
+        (block) =>
+          block.block_cbor.length > 96 * 1024 ||
+          block.opening_cbor.length > 96 * 1024 ||
+          block.header_cbor.length > 1100,
+      )
+    ) {
       return 'block witness exceeds the challenge capacity bound';
     }
     return undefined;
@@ -2691,6 +2699,7 @@ export class QueryService {
   }
 
   private toStabilityBlock(block: HistoryBlock, blockCbor?: Buffer, headerCbor?: Buffer): ProbabilisticBlock {
+    const opening = blockCbor && selectBlockOpening(blockCbor);
     return {
       height: {
         revision_number: 0n,
@@ -2700,7 +2709,8 @@ export class QueryService {
       hash: block.hash,
       epoch: BigInt(block.epochNo),
       timestamp: block.timestampUnixNs,
-      block_cbor: blockCbor ?? new Uint8Array(),
+      block_cbor: opening ? new Uint8Array() : blockCbor ?? new Uint8Array(),
+      opening_cbor: opening ?? new Uint8Array(),
       header_cbor: headerCbor ?? new Uint8Array(),
     };
   }

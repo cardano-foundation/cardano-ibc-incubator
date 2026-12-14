@@ -13,7 +13,22 @@ The tests use the corresponding mainnet epoch nonces to exercise complete KES, o
 
 The fixture uses block number and slot `1`, an epoch nonce of 32 `0x55` bytes, `100` slots per KES period, and deterministic VRF, KES, and cold-key seeds filled with `0x66`, `0x77`, and `0x88` respectively. It was generated with gouroboros v0.196.0 signing utilities and is decoded and authenticated by the repository's pinned v0.205.4 verifier in the tests. The invalid and valid transaction hashes are `3e9ffe7e260c65730f2b1f9795faa55d18b104f432781806b85f19bc299eca8b` and `fa257a312429d9d354114f1a5932f137445acd48aac6045e66ffd3c4d6328207`.
 
-The `native-boundary-*.json.gz` fixtures contain deterministic signed synthetic Praos chains with authenticated complete bodies. The `gateway-boundary-*.pb.gz` files contain the actual protobuf headers constructed by Gateway from those chains. Gzip reduces repository fixture size only. The submitted witnesses use ordinary uncompressed protobuf bytes. Regenerate the native fixtures with `UPDATE_NATIVE_BOUNDARY_FIXTURE=1 go test ./state -run TestNativeBoundaryFixture` in the core module. Then regenerate the Gateway headers by running its stability-anchor contract test with the same environment variable. Both SDK modules consume these exact Gateway bytes.
+The optional [mainnet replay](../block_opening_mainnet_test.go) passes 12,919 blocks through Gateway and checks the selected witnesses in Go. It pins the same three runs as [the benchmark](https://github.com/cardano-foundation/cardano-ibc-incubator/pull/1288). Each run covers the first day of one epoch. A failed block stops the replay. The test checks parent links, heights and body commitments. It does not establish a trusted checkpoint or check mainnet leader eligibility.
+
+Run this in Bash from the core module with Gateway dependencies installed. The files come from the [Mithril mainnet archives](https://aggregator.release-mainnet.api.mithril.network/aggregator/artifact/cardano-database).
+
+```bash
+set -euo pipefail
+export CARDANO_MAINNET_CHUNKS="$(mktemp -d)"
+base=https://storage.googleapis.com/cdn.aggregator.release-mainnet.api.mithril.network/cardano-database/immutable
+for n in 08048 08049 08050 08051 08548 08549 08550 08551 09048 09049 09050 09051
+do
+  curl -fsSL --retry 3 "$base/$n.tar.zst" | zstd -dc | tar -xOf - "immutable/$n.chunk" > "$CARDANO_MAINNET_CHUNKS/$n.chunk"
+done
+go test . -run '^TestMainnetGatewayOpenings$' -count=1 -v
+```
+
+The `native-boundary-*.json.gz` fixtures contain deterministic signed synthetic Praos chains with authenticated complete bodies. The `gateway-boundary-*.pb.gz` files contain the protobuf headers Gateway constructs from those chains. The large synthetic bodies pad auxiliary data. Their openings replace that padding with a fixed-size digest. Gzip reduces repository fixture size only. The submitted witnesses use ordinary uncompressed protobuf bytes. Regenerate the native fixtures with `UPDATE_NATIVE_BOUNDARY_FIXTURE=1 go test ./state -run TestNativeBoundaryFixture` in the core module. Then regenerate the Gateway headers by running its stability-anchor contract test with the same environment variable. Both SDK modules consume these exact Gateway bytes.
 
 `native-recovery.json.gz` contains the signed Cardano source history for
 `caribic test --light-client challenge-recovery --network v8-classic`. It has a

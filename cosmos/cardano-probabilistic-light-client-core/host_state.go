@@ -65,7 +65,16 @@ func ExtractIbcStateRootFromAnchorBlock(
 	hostStateNftTokenName []byte,
 ) (ibcStateRoot []byte, err error) {
 	defer recoverDecodePanic(&ibcStateRoot, &err)
-	tx, _, err := findValidHostStateTransaction(anchorBlockCbor, txHash)
+	block, err := DecodeLedgerBlock(anchorBlockCbor)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode anchor block: %w", err)
+	}
+	return ExtractIbcStateRootFromBlock(FullTransactionBlock(block), txHash, outputIndex, hostStateNftPolicyId, hostStateNftTokenName)
+}
+
+func ExtractIbcStateRootFromBlock(block *TransactionBlock, txHash string, outputIndex uint32, hostStateNftPolicyId, hostStateNftTokenName []byte) (ibcStateRoot []byte, err error) {
+	defer recoverDecodePanic(&ibcStateRoot, &err)
+	tx, _, err := findValidHostStateTransactionInBlock(block, txHash)
 	if err != nil {
 		return nil, err
 	}

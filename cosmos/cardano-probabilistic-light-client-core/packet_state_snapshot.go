@@ -35,22 +35,45 @@ type TrackedPacketLane struct {
 // modifies the trusted snapshot on failure. Descendants must not be included:
 // they establish settlement but are not part of the anchor's state.
 func AdvancePacketStateSnapshot(previous PacketStateSnapshot, blocks [][]byte, lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
-	return advancePacketStateSnapshot(previous, len(blocks), func(i int) (ledger.Block, error) { return DecodeLedgerBlock(blocks[i]) }, lanePolicy, hostPolicy, hostName)
+	return advancePacketStateSnapshot(previous, blocks, nil, lanePolicy, hostPolicy, hostName)
 }
 
-// AdvancePacketStateSnapshotFromBlocks reuses authenticated decoded bodies.
-// Continuity, body commitments and state-transition checks remain mandatory.
+// AdvancePacketStateSnapshotFromBlocks reuses decoded bodies.
 func AdvancePacketStateSnapshotFromBlocks(previous PacketStateSnapshot, blocks []ledger.Block, lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
-	return advancePacketStateSnapshot(previous, len(blocks), func(i int) (ledger.Block, error) {
-		if blocks[i] == nil {
-			return nil, fmt.Errorf("nil packet block")
-		}
-		return blocks[i], nil
-	}, lanePolicy, hostPolicy, hostName)
+	views := make([]*TransactionBlock, len(blocks))
+	for i, block := range blocks {
+		views[i] = FullTransactionBlock(block)
+	}
+	return advancePacketStateSnapshot(previous, nil, views, lanePolicy, hostPolicy, hostName)
 }
 
-func advancePacketStateSnapshot(previous PacketStateSnapshot, count int, read func(int) (ledger.Block, error), lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
-	if previous.Height == 0 || len(previous.BlockHash) != 64 || len(previous.HostTxHash) != 64 || len(previous.HostRoot) != 32 || len(lanePolicy) != 28 || len(hostPolicy) != 28 || count == 0 {
+// AdvancePacketStateSnapshotFromBlock processes one verified opening or full block.
+func AdvancePacketStateSnapshotFromBlock(previous PacketStateSnapshot, block *TransactionBlock, lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
+	return advancePacketStateSnapshot(previous, nil, []*TransactionBlock{block}, lanePolicy, hostPolicy, hostName)
+}
+
+func (block *TransactionBlock) packetParent() (string, error) {
+	if block == nil || (block.full == nil && block.header == nil) {
+		return "", fmt.Errorf("nil packet block")
+	}
+	if block.full == nil {
+		// Only OpeningEnvelope.DecodeBody populates the private header and transactions.
+		return HeaderPrevHash(block.header), nil
+	}
+	full := block.full
+	bodyHash, err := BlockBodyHash(full)
+	if err != nil {
+		return "", err
+	}
+	valid, err := verifyNativeBlockBody(full, bodyHash)
+	if err != nil || !valid {
+		return "", fmt.Errorf("packet state block body is not authenticated: %v", err)
+	}
+	return BlockPrevHash(full)
+}
+
+func advancePacketStateSnapshot(previous PacketStateSnapshot, raw [][]byte, decoded []*TransactionBlock, lanePolicy, hostPolicy, hostName []byte) (PacketStateSnapshot, error) {
+	if previous.Height == 0 || len(previous.BlockHash) != 64 || len(previous.HostTxHash) != 64 || len(previous.HostRoot) != 32 || len(lanePolicy) != 28 || len(hostPolicy) != 28 || len(raw)+len(decoded) == 0 {
 		return PacketStateSnapshot{}, fmt.Errorf("invalid packet state cursor or policies")
 	}
 	if err := previous.Validate(); err != nil {
@@ -67,25 +90,24 @@ func advancePacketStateSnapshot(previous PacketStateSnapshot, count int, read fu
 		lane.State.Root = bytes.Clone(lane.State.Root)
 		next.Lanes[name] = lane
 	}
-	for i := 0; i < count; i++ {
-		block, err := read(i)
-		if err != nil {
-			return PacketStateSnapshot{}, err
+	// Decode serialized histories one block at a time to keep peak memory bounded.
+	for i := 0; i < len(raw)+len(decoded); i++ {
+		var block *TransactionBlock
+		if i < len(raw) {
+			full, err := DecodeLedgerBlock(raw[i])
+			if err != nil {
+				return PacketStateSnapshot{}, err
+			}
+			block = FullTransactionBlock(full)
+		} else {
+			block = decoded[i-len(raw)]
 		}
-		parent, err := BlockPrevHash(block)
+		parent, err := block.packetParent()
 		if err != nil {
 			return PacketStateSnapshot{}, err
 		}
 		if block.BlockNumber() != next.Height+1 || !strings.EqualFold(parent, next.BlockHash) {
 			return PacketStateSnapshot{}, fmt.Errorf("packet state requires contiguous block bodies")
-		}
-		bodyHash, err := BlockBodyHash(block)
-		if err != nil {
-			return PacketStateSnapshot{}, err
-		}
-		valid, err := verifyNativeBlockBody(block, bodyHash)
-		if err != nil || !valid {
-			return PacketStateSnapshot{}, fmt.Errorf("packet state block body is not authenticated: %v", err)
 		}
 		for index, tx := range block.Transactions() {
 			spent := map[string]TrackedPacketLane{}
@@ -104,7 +126,7 @@ func advancePacketStateSnapshot(previous PacketStateSnapshot, count int, read fu
 			}
 			// Invalid transactions consume collateral, not their ordinary inputs. They
 			// cannot advance authenticated script state or mint a new lane identity.
-			if transactionIndexIsInvalid(block, uint(index)) || !tx.IsValid() {
+			if transactionIndexIsInvalid(block.full, uint(index)) || !tx.IsValid() {
 				if hostSpent || len(spent) > 0 {
 					return PacketStateSnapshot{}, fmt.Errorf("authenticated state consumed as collateral")
 				}

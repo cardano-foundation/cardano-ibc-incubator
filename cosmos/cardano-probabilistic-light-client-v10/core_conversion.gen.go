@@ -248,13 +248,14 @@ func toCoreProbabilisticBlock(value *ProbabilisticBlock) *state.ProbabilisticBlo
 		return nil
 	}
 	return &state.ProbabilisticBlock{
-		Height:     toCoreHeight(value.Height),
-		Slot:       value.Slot,
-		Hash:       value.Hash,
-		Epoch:      value.Epoch,
-		Timestamp:  value.Timestamp,
-		BlockCbor:  bytes.Clone(value.BlockCbor),
-		HeaderCbor: bytes.Clone(value.HeaderCbor),
+		Height:      toCoreHeight(value.Height),
+		Slot:        value.Slot,
+		Hash:        value.Hash,
+		Epoch:       value.Epoch,
+		Timestamp:   value.Timestamp,
+		BlockCbor:   bytes.Clone(value.BlockCbor),
+		HeaderCbor:  bytes.Clone(value.HeaderCbor),
+		OpeningCbor: bytes.Clone(value.OpeningCbor),
 	}
 }
 
@@ -597,13 +598,14 @@ func fromCoreProbabilisticBlock(value *state.ProbabilisticBlock) *ProbabilisticB
 		return nil
 	}
 	return &ProbabilisticBlock{
-		Height:     fromCoreHeight(value.Height),
-		Slot:       value.Slot,
-		Hash:       value.Hash,
-		Epoch:      value.Epoch,
-		Timestamp:  value.Timestamp,
-		BlockCbor:  bytes.Clone(value.BlockCbor),
-		HeaderCbor: bytes.Clone(value.HeaderCbor),
+		Height:      fromCoreHeight(value.Height),
+		Slot:        value.Slot,
+		Hash:        value.Hash,
+		Epoch:       value.Epoch,
+		Timestamp:   value.Timestamp,
+		BlockCbor:   bytes.Clone(value.BlockCbor),
+		HeaderCbor:  bytes.Clone(value.HeaderCbor),
+		OpeningCbor: bytes.Clone(value.OpeningCbor),
 	}
 }
 

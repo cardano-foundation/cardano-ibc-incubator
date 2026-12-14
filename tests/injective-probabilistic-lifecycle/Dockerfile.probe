@@ -4,11 +4,14 @@ ARG INJECTIVE_IMAGE=local/cardano-injective-release
 FROM ${INJECTIVE_BUILDER_IMAGE} AS builder
 # Distributed Go binaries must also start on amd64 CPUs without ADX.
 ENV CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOAMD64=v1
-COPY probe /injective/cmd/cardano-release-probe
+# Use the same embedded core as the app so SDK errors register just once.
+COPY probe /injective/injective-chain/modules/cardano-probabilistic-light-client/boundedprobe
+RUN find injective-chain/modules/cardano-probabilistic-light-client/boundedprobe -name '*.go' \
+    -exec sed -i 's#github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core#github.com/InjectiveLabs/injective-core/injective-chain/modules/cardano-probabilistic-light-client/internal/core#g' {} +
 RUN --mount=type=tmpfs,target=/tmp \
     --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    GOWORK=off go build -ldflags="-s -w" -mod=readonly -o /usr/local/bin/cardano-release-probe ./cmd/cardano-release-probe
+    GOWORK=off go build -ldflags="-s -w" -mod=readonly -o /usr/local/bin/cardano-release-probe ./injective-chain/modules/cardano-probabilistic-light-client/boundedprobe
 FROM builder AS bounded-probe
 ENV LD_LIBRARY_PATH=/usr/local/lib
 ENTRYPOINT ["cardano-release-probe"]

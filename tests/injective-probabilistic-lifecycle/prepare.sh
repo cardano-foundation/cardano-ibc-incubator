@@ -19,9 +19,10 @@ OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 git clone --depth 1 --branch "$SOURCE_TAG" https://github.com/InjectiveFoundation/injective-core.git "$OUTPUT_DIR/injective-source"
 test "$(git -C "$OUTPUT_DIR/injective-source" rev-parse HEAD)" = "$SOURCE_COMMIT"
 sh "$REPO_DIR/chains/cosmos/patch_cardano_probabilistic_light_client.sh" "$OUTPUT_DIR/injective-source" "$REPO_DIR"
-docker build --build-arg GO_VERSION=1.26.5 -f "$REPO_DIR/chains/injective/configuration/Dockerfile" \
+GO_VERSION="$(awk '$1 == "go" {print $2; exit}' "$REPO_DIR/cosmos/cardano-probabilistic-light-client-core/go.mod")"
+docker build --build-arg "GO_VERSION=$GO_VERSION" -f "$REPO_DIR/chains/injective/configuration/Dockerfile" \
   -t "$APP_IMAGE" "$OUTPUT_DIR/injective-source"
-docker build --target builder --build-arg GO_VERSION=1.26.5 -f "$REPO_DIR/chains/injective/configuration/Dockerfile" \
+docker build --target builder --build-arg "GO_VERSION=$GO_VERSION" -f "$REPO_DIR/chains/injective/configuration/Dockerfile" \
   -t "$BUILDER_IMAGE" "$OUTPUT_DIR/injective-source"
 docker build --target "${INJECTIVE_PROBE_TARGET:-bounded-probe}" --build-arg "INJECTIVE_BUILDER_IMAGE=$BUILDER_IMAGE" --build-arg "INJECTIVE_IMAGE=$APP_IMAGE" \
   -f "$REPO_DIR/tests/injective-probabilistic-lifecycle/Dockerfile.probe" -t "$HELPER_IMAGE" \

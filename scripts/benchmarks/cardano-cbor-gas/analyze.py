@@ -24,7 +24,10 @@ fresh = [json.loads(line) for line in (out / 'first-use.jsonl').read_text().spli
 reference = max(r['gas/op'] / r['ns/op'] for r in benchmarks(out / 'sdk-reference.txt'))
 full = [{'case': r['name'], 'nanoseconds': r['ns/op'], 'bytes': r['input-B'], 'allocated_bytes': r['B/op'], 'run': 'warm'} for r in warm if re.search(r'/full(?:-[0-9]+)?$', r['name'])]
 full += [dict(r, run='fresh') for r in fresh if r['path'] == 'full']
-for row in full:
+# Compare the entire opening path to just the typed decoding budget.
+openings = [dict(case=r['name'], nanoseconds=r['ns/op'], bytes=r['input-B'], allocated_bytes=r['B/op'], run='warm') for r in warm if re.search(r'/opening(?:-[0-9]+)?$', r['name'])]
+openings += [dict(r, run='fresh') for r in fresh if r['path'] == 'opening']
+for row in full + openings:
     row['gas'] = rates['CBORDecodeBaseGas'] + rates['CBORDecodeByteGas'] * row['bytes']
     row['sdk_reference_margin'] = row['gas'] / (row['nanoseconds'] * reference)
 scan = []
@@ -40,6 +43,8 @@ summary = {
     'warm_samples': len(warm), 'fresh_samples': len(fresh),
     'fixture_count': len({r['name'].split('/')[1] for r in warm}),
     'sdk_reference_gas_per_microsecond': reference * 1000,
+    'opening_samples': len(openings),
+    'lowest_opening_margin': min(openings, key=lambda r: r['sdk_reference_margin'], default=None),
     'slowest_full_decode': max(full, key=lambda r: r['nanoseconds']),
     'lowest_full_decode_margin': min(full, key=lambda r: r['sdk_reference_margin']),
     'lowest_two_pass_scan_margin': min(scan, key=lambda r: r['sdk_reference_margin']),
