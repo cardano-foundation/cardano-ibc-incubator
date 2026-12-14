@@ -1,6 +1,10 @@
 <p align="center">
-  <img src="docs/assets/readme/cardano-ibc-incubator-header.svg" alt="Cardano IBC Incubator" width="100%" />
+  <img src="docs/assets/readme/cardano-ibc-emblem.png" alt="Cardano IBC emblem" width="220" />
 </p>
+
+<h1 align="center">Cardano IBC Incubator</h1>
+
+<p align="center">The Cardano implementation of the IBC protocol</p>
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Status: Pre-production](https://img.shields.io/badge/Status-Pre--production-orange.svg)](#status)
