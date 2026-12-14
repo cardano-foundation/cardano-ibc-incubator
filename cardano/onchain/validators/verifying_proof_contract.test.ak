@@ -1,3 +1,4 @@
+use aiken/builtin
 use aiken/interval
 use cardano/assets.{PolicyId, from_asset}
 use cardano/transaction.{Transaction, placeholder}
@@ -12,6 +13,8 @@ use ibc/client/ics_007_tendermint_client/types/verify_proof_redeemer.{
   VerifyMembershipParams, VerifyNonMembership, VerifyNonMembershipParams,
   VerifyProofEnvelope, VerifyProofRedeemer,
 }
+use ibc/core/ics_002_client_semantics/proof_statement
+use ibc/core/ics_002_client_semantics/verify_proof_redeemer as packet_proof
 use ibc/core/ics_004/types/packet.{Packet} as packet_mod
 use ibc/core/ics_023_vector_commitments/ics23/proofs.{
   CommitmentProof, CommitmentProof_Exist, CommitmentProof_Nonexist,
@@ -562,9 +565,9 @@ test regression_proof_nonmembership_rejects_existing_key() fail {
     |> verify
 }
 
-fn verify_membership_only(redeemer: VerifyProofRedeemer) -> Bool {
+fn verify_membership_only(redeemer: Data) -> Bool {
   verifying_membership.verify_membership.mint(
-    VerifyProofEnvelope { proof: redeemer, history_witness: None },
+    packet_proof.VerifyProofEnvelope { proof: redeemer, history_witness: None },
     proof_policy_id,
     proof_marker_tx(proof_policy_id),
   )
@@ -574,9 +577,59 @@ test membership_only_accepts_singleton() {
   valid_membership_params() |> membership_redeemer |> verify_membership_only
 }
 
-test membership_only_accepts_batch() {
+test membership_only_rejects_general_batches() {
   let item = valid_membership_params()
-  verify_membership_only(BatchVerifyMembership([item, item]))
+  !verify_membership_only(BatchVerifyMembership([item, item]))
+}
+
+fn acknowledgement_pair(
+  first: VerifyMembershipParams,
+  second_path: MerklePath,
+) -> Data {
+  expect [inner, _] = first.proof.proofs
+  expect CommitmentProof_Exist { exist } = inner.proof
+  let member: Data = first
+  let inner_proof: Data = exist
+  let path: Data = second_path
+  builtin.constr_data(
+    proof_statement.acknowledgement_pair,
+    [member, inner_proof, path],
+  )
+}
+
+test acknowledgement_pair_rejects_a_different_store() fail {
+  let item = valid_membership_params()
+  expect [_, key] = item.path.key_path
+  verify_membership_only(
+    acknowledgement_pair(item, merkle.new_merkle_path(["other", key])),
+  )
+}
+
+test acknowledgement_pair_rejects_an_extra_path_segment() fail {
+  let item = valid_membership_params()
+  verify_membership_only(
+    acknowledgement_pair(item, merkle.new_merkle_path(["ibc", "other", "key"])),
+  )
+}
+
+test acknowledgement_pair_checks_the_second_key() fail {
+  verify_membership_only(
+    acknowledgement_pair(valid_membership_params(), membership_path(2)),
+  )
+}
+
+test acknowledgement_pair_checks_the_shared_delay() fail {
+  let first =
+    VerifyMembershipParams {
+      ..valid_membership_params(),
+      delay_time_period: 1000000000,
+    }
+  verify_membership_only(acknowledgement_pair(first, first.path))
+}
+
+test acknowledgement_pair_checks_the_shared_app_root() fail {
+  let first = wrong_membership_root(valid_membership_params())
+  verify_membership_only(acknowledgement_pair(first, first.path))
 }
 
 test membership_only_rejects_wrong_root() fail {
@@ -619,7 +672,7 @@ test membership_only_rejects_mixed_batch() {
 
 test membership_only_requires_exact_marker() fail {
   verifying_membership.verify_membership.mint(
-    VerifyProofEnvelope {
+    packet_proof.VerifyProofEnvelope {
       proof: membership_redeemer(valid_membership_params()),
       history_witness: None,
     },

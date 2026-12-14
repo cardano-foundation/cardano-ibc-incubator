@@ -94,6 +94,7 @@ type PacketStateDeployment = {
   receiptStorage: 'merkle-history-v1';
   laneCount: number;
   acknowledgementBatchSize?: 2;
+  acknowledgementProof?: 'shared-store-v1';
   configToken: AuthToken;
   state: DeploymentValidator;
   batch: DeploymentValidator;
@@ -106,6 +107,7 @@ type PacketStateManifest = {
   receipt_storage: 'merkle-history-v1';
   lane_count: number;
   acknowledgement_batch_size?: 2;
+  acknowledgement_proof?: 'shared-store-v1';
   config_token: BridgeManifestAuthToken;
   state: BridgeManifestValidator;
   batch: BridgeManifestValidator;
@@ -700,6 +702,9 @@ function requirePacketState(value: unknown): PacketStateDeployment {
   assert(laneCount >= 1 && laneCount <= 64, 'Invalid packet lane count');
   assert(packet.acknowledgementBatchSize === undefined || packet.acknowledgementBatchSize === 2,
     'Invalid acknowledgement batch capability');
+  assert(packet.acknowledgementProof === undefined ||
+    (packet.acknowledgementProof === 'shared-store-v1' && packet.acknowledgementBatchSize === 2),
+    'Invalid acknowledgement proof capability');
   const validator = (name: string) => {
     const result = requireDeploymentValidator(packet[name], `packetState.${name}`);
     assert(!!result.address, `Missing packetState.${name}.address`);
@@ -717,6 +722,7 @@ function requirePacketState(value: unknown): PacketStateDeployment {
     receiptStorage: 'merkle-history-v1',
     laneCount,
     ...(packet.acknowledgementBatchSize === 2 ? { acknowledgementBatchSize: 2 as const } : {}),
+    ...(packet.acknowledgementProof === 'shared-store-v1' ? { acknowledgementProof: 'shared-store-v1' as const } : {}),
     configToken: requireAuthToken(packet.configToken, 'packetState.configToken'),
     state: validator('state'),
     batch: validator('batch'),
@@ -733,6 +739,7 @@ function packetStateToManifest(packet: PacketStateDeployment): PacketStateManife
     receipt_storage: packet.receiptStorage,
     lane_count: packet.laneCount,
     ...(packet.acknowledgementBatchSize === 2 ? { acknowledgement_batch_size: 2 as const } : {}),
+    ...(packet.acknowledgementProof ? { acknowledgement_proof: packet.acknowledgementProof } : {}),
     config_token: deploymentAuthTokenToManifest(packet.configToken),
     state: deploymentValidatorToManifest(packet.state),
     batch: deploymentValidatorToManifest(packet.batch),
@@ -754,6 +761,7 @@ function packetStateFromManifest(value: unknown): PacketStateDeployment {
     receiptStorage: packet.receipt_storage,
     laneCount: packet.lane_count,
     acknowledgementBatchSize: packet.acknowledgement_batch_size,
+    acknowledgementProof: packet.acknowledgement_proof,
     configToken: manifestAuthTokenToDeployment(
       requireManifestAuthToken(packet.config_token, 'packet_state.config_token'),
     ),
@@ -802,6 +810,9 @@ function heartbeatScheduleFromManifest(value: unknown): HeartbeatSchedule {
 export function requireSttDeploymentConfig(deployment: unknown): DeploymentConfig {
   const deploymentAny = requireObject(deployment, 'deployment');
   const validators = requireObject(deploymentAny.validators, 'validators');
+  const packetState = requirePacketState(deploymentAny.packetState);
+  assert(!packetState.acknowledgementProof || validators.verifyMembership !== undefined,
+    'Shared acknowledgements require the membership verifier');
   if ('spendConsensusState' in validators) {
     throw new Error(
       'Archive-NFT consensus history is no longer supported; a fresh proof-backed deployment is required',
@@ -821,7 +832,7 @@ export function requireSttDeploymentConfig(deployment: unknown): DeploymentConfi
   return {
     ...(deploymentAny.cachedTendermint ? { cachedTendermint: cachedTendermintConfig(deploymentAny.cachedTendermint) } : {}),
     ...(deploymentAny.heartbeatSchedule ? { heartbeatSchedule: checkedHeartbeatSchedule(deploymentAny.heartbeatSchedule) } : {}),
-    packetState: requirePacketState(deploymentAny.packetState),
+    packetState,
     deployedAt: requireIsoTimestamp(deploymentAny.deployedAt, 'deployedAt'),
     migration: requireMigrationConfig(deploymentAny.migration),
     consensusHistoryFormat,
@@ -996,6 +1007,9 @@ function normalizePublicBridgeManifestConfig(manifest: unknown): LoadedBridgeCon
     requireObject(manifestAny.cardano, 'cardano') as unknown as BridgeManifestCardanoIdentity,
   );
   const validators = requireObject(manifestAny.validators, 'validators');
+  const packetState = packetStateFromManifest(manifestAny.packet_state);
+  assert(!packetState.acknowledgementProof || validators.verify_membership !== undefined,
+    'Shared acknowledgements require the membership verifier');
   if ('spend_consensus_state' in validators) {
     throw new Error(
       'Archive-NFT consensus history is no longer supported; a fresh proof-backed deployment is required',
@@ -1017,7 +1031,7 @@ function normalizePublicBridgeManifestConfig(manifest: unknown): LoadedBridgeCon
   // unaware of which bootstrap source was used.
   const bridgeManifest: BridgeManifest = {
     schema_version: requireNonNegativeInteger(manifestAny.schema_version, 'schema_version'),
-    packet_state: packetStateToManifest(packetStateFromManifest(manifestAny.packet_state)),
+    packet_state: packetStateToManifest(packetState),
     migration: requireMigrationConfig(manifestAny.migration),
     ...(manifestAny.cached_tendermint ? { cached_tendermint: cachedTendermintToManifest(cachedTendermintFromManifest(manifestAny.cached_tendermint)) } : {}),
     consensus_history_format: consensusHistoryFormat,
@@ -1111,7 +1125,7 @@ function normalizePublicBridgeManifestConfig(manifest: unknown): LoadedBridgeCon
     bridgeManifest,
     deployment: {
       ...(bridgeManifest.cached_tendermint ? { cachedTendermint: cachedTendermintFromManifest(bridgeManifest.cached_tendermint) } : {}),
-      packetState: packetStateFromManifest(bridgeManifest.packet_state),
+      packetState,
       deployedAt: bridgeManifest.deployed_at,
       migration: bridgeManifest.migration,
       consensusHistoryFormat,
@@ -1204,6 +1218,7 @@ const deploymentFieldNames: Record<string, string> = {
   receiptStorage: 'receipt_storage',
   laneCount: 'lane_count',
   acknowledgementBatchSize: 'acknowledgement_batch_size',
+  acknowledgementProof: 'acknowledgement_proof',
   configToken: 'config_token',
   clientRegistrations: 'client_registrations',
   scriptHash: 'script_hash',

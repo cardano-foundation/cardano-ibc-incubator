@@ -254,7 +254,9 @@ export async function packetLaneFixture(
   const deployment: PacketLaneDeployment = {
     operations,
     proofVerifier,
-    ...(splitVerifier ? { membershipVerifier } : {}),
+    ...(splitVerifier
+      ? { membershipVerifier, acknowledgementProof: "shared-store-v1" }
+      : {}),
     voucherPolicy,
     batchPolicy,
     batchAddress,

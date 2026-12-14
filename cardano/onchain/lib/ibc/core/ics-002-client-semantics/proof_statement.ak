@@ -72,6 +72,27 @@ pub fn non_membership_matches(
   }
 }
 
+// Keep the packet-specific request separate from general proof constructors 0–5.
+pub const acknowledgement_pair = 6
+
+/// The pair carries one complete membership request followed by the
+/// second IAVL proof and path. Only the pinned verifier decodes the proofs.
+pub fn acknowledgements_match(
+  actual: Data,
+  first: MembershipStatement,
+  second: MembershipStatement,
+) -> Bool {
+  let request = builtin.un_constr_data(actual)
+  expect builtin.fst_pair(request) == acknowledgement_pair
+  expect [member, _, path] = builtin.snd_pair(request)
+  let expected_path: Data = second.path
+  and {
+    membership_matches(member, first),
+    path == expected_path,
+    MembershipStatement { ..first, path: second.path } == second,
+  }
+}
+
 pub fn membership_batch_matches(
   actual: Data,
   expected: List<MembershipStatement>,

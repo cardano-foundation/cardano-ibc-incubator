@@ -52,6 +52,7 @@ export interface PacketLaneDeployment {
   operations: Record<string, { policy: string; reference: UTxO }>;
   proofVerifier: { policy: string; reference: UTxO };
   membershipVerifier?: { policy: string; reference: UTxO };
+  acknowledgementProof?: "shared-store-v1";
   batchPolicy: string;
   batchAddress: string;
   guardAddress: string;
@@ -291,6 +292,22 @@ function mapAtHeight(map: Data, height: Data): Data {
   throw new Error("Client does not contain the requested proof height");
 }
 
+// A Cosmos membership proof has two layers in leaf-to-root order.
+// Keep the first packet's full proof and only the second IAVL existence proof.
+function acknowledgementLayers(proof: Data) {
+  const invalid = () => new Error("Expected IAVL and store membership proofs");
+  function unwrap(data: Data) {
+    if (
+      !(data instanceof Constr) || data.index !== 0 || data.fields.length !== 1
+    ) throw invalid();
+    return data.fields[0];
+  }
+  const layers = unwrap(proof);
+  if (!Array.isArray(layers) || layers.length !== 2) throw invalid();
+  // Each CommitmentProof must wrap a CommitmentProof_Exist.
+  return layers.map((layer) => unwrap(unwrap(layer)));
+}
+
 // The operation validator compares this envelope to the authenticated client,
 // connection and packet. The verifier performs the ICS-23 computation.
 async function packetProof(
@@ -305,6 +322,24 @@ async function packetProof(
         packetProof(deployment, child, proofs)
       ),
     );
+    if (deployment.acknowledgementProof === "shared-store-v1") {
+      if (!deployment.membershipVerifier) {
+        throw new Error(
+          "Shared acknowledgements require the membership verifier",
+        );
+      }
+      // Both requests were built for the same client, height and success
+      // value. Never discard a different store proof supplied by the relayer.
+      const [first, second] = members;
+      const [, store] = acknowledgementLayers(first.fields[7]);
+      const [iavl, otherStore] = acknowledgementLayers(second.fields[7]);
+      if (encode(store) !== encode(otherStore)) {
+        throw new Error(
+          "Acknowledgement proofs must share the same store proof",
+        );
+      }
+      return variant(6, first, iavl, second.fields[8]);
+    }
     return variant(2, members);
   }
   const receive = op.index === 5;

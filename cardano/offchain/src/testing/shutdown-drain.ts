@@ -332,6 +332,7 @@ export async function checkShutdownDrain(
       guardAddress: p.guard.address,
       statePolicy: p.state.scriptHash,
       laneCount: p.laneCount,
+      acknowledgementProof: p.acknowledgementProof,
       voucherPolicy: v.mintVoucher.scriptHash,
       operations: Object.fromEntries(
         Object.entries(p.operations).map((

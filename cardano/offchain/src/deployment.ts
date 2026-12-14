@@ -1103,6 +1103,7 @@ const createDeploymentInner = async (
       receiptStorage: "merkle-history-v1",
       laneCount: plan.packetLaneCount,
       acknowledgementBatchSize: 2,
+      acknowledgementProof: "shared-store-v1",
       configToken: {
         policyId: plan.packetConfig.hash,
         name: fromText("ibc_packet_config"),

@@ -546,24 +546,35 @@ The [retained packet-payload comparison](../tests/packet-payload-deduplication/e
 records signed bytes, total fees, execution use and validator sizes against
 `44c50a72`. Raw ICS-20 JSON and its separately structured fields are unchanged.
 
-New deployments publish a membership verifier alongside the existing general
-verifier. Receive and successful acknowledgement policies pin the membership
-verifier through their existing `verify_policy` parameter. That script accepts
-single membership requests and nonempty membership batches. Timeouts,
-timeout-on-close, error acknowledgements, client upgrades and existing channel
-operations retain the general verifier. Statement authentication and proof
-request encodings are unchanged. A valid marker from another verifier cannot
-satisfy the policy's pinned route.
+Receive and successful acknowledgement policies pin the membership verifier
+through their `verify_policy` parameter. Timeouts, timeout-on-close, error
+acknowledgements, client upgrades and channel operations retain the general
+verifier. A valid marker from another verifier cannot satisfy the pinned route.
 
-The optional manifest entry `validators.verify_membership` identifies the new
-reference. The Gateway loads both advertised references and the shared builder
-attaches only the verifier needed by its operation. Older manifests omit this
-entry and continue using the general verifier. Deployment publication,
-migration checks and shutdown inventory include the membership reference.
-The relayer signing policy also requires the membership policy and its exact
-reference from the operator-pinned manifest.
-The packet policies and their dependent router and lane guard must be deployed
-together. This changes their policy graph without changing datums or redeemers.
+Two successful acknowledgements on different lanes of the same channel at the
+same Cosmos height can share one proof that the IBC store belongs to the app
+hash. The packet policy binds both paths in order and requires the same client,
+consensus state, height, delay and success value. The membership verifier checks
+the first request in full. It checks that the second path has the same store
+prefix and verifies the second key and value against the authenticated store
+root using the same IAVL proof spec. Single requests keep their existing format.
+
+New deployments advertise `packet_state.acknowledgement_proof` as
+`shared-store-v1`. This requires `packet_state.acknowledgement_batch_size` of
+`2` and `validators.verify_membership`. Without the proof field the builder
+keeps both full requests. Without a membership verifier it uses the general
+verifier. The relayer requires the selected policy and its exact reference
+from the operator-pinned manifest. Deploy the updated membership verifier,
+packet policies, router and lane guard together with the updated Gateway.
+Lane datums are unchanged.
+
+The [paired acknowledgement fixture](../cardano/offchain/scripts/fixtures/acknowledgement-pair.json)
+proves sequences `1` and `2` in an IAVL `v1.2.2` tree. Insert
+`acks/ports/transfer/channels/channel-7/sequences/{n}` for each index in Go's
+`rand.New(rand.NewSource(8)).Perm(32768)` plus one. Use the SHA-256 digest of
+`{"result":"AQ=="}` as each value and commit once. The Cosmos SDK store
+`v1.1.1` multistore proof uses a `CommitInfo` with that root under `ibc` and
+`mod_001` through `mod_031` with the SHA-256 digest of each name as its root.
 
 The [retained verifier comparison](../tests/membership-verifier-split/evidence/report.json)
 records complete signed transaction fees and all referenced script bytes.

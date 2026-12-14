@@ -41,7 +41,15 @@ describe('packet reference collection', () => {
     const voucher = validator('voucher'), proof = validator('proof'), operation = validator('send');
     const membership = validator('membership');
     const manifest = {
-      packetState: { state, batch, guard, laneCount: 16, configToken: { policyId: 'config', name: 'token' }, operations: { send: operation } },
+      packetState: {
+        state,
+        batch,
+        guard,
+        laneCount: 16,
+        ...(split ? { acknowledgementProof: 'shared-store-v1', acknowledgementBatchSize: 2 } : {}),
+        configToken: { policyId: 'config', name: 'token' },
+        operations: { send: operation },
+      },
       validators: { mintVoucher: voucher, verifyProof: proof, ...(split ? { verifyMembership: membership } : {}) },
       hostStateNFT: { policyId: 'host', name: 'token' },
       migration: { registryUnit: 'registrytoken' },
@@ -69,6 +77,7 @@ describe('packet reference collection', () => {
     expect(deployment.scripts.map((u) => u.datum)).toEqual(['configtoken', 'hosttoken', 'registrytoken']);
     expect(deployment.issuanceOpen).toBe(false);
     expect(deployment.membershipVerifier).toBeUndefined();
+    expect(deployment.acknowledgementProof).toBeUndefined();
     expect(deployment.proofVerifier.policy).toBe(f.proof.scriptHash);
     await deployment.resolveScriptReferences!([f.batch.scriptHash, f.guard.scriptHash]);
     expect(f.lucid.lucid.utxosByOutRef).toHaveBeenLastCalledWith([f.batch.refUtxo, f.guard.refUtxo]);
@@ -81,6 +90,7 @@ describe('packet reference collection', () => {
   it('loads both pinned verifiers without adding them to the common script pool', async () => {
     const f = fixture(true);
     const deployment = await f.service.deployment('channel-0');
+    expect(deployment.acknowledgementProof).toBe('shared-store-v1');
     expect(deployment.membershipVerifier).toEqual({
       policy: f.membership.scriptHash,
       reference: expect.objectContaining(f.membership.refUtxo),
