@@ -1706,7 +1706,15 @@ jobs:
         env:
           GOWORK: off
           CGO_ENABLED: "0"
-        run: go test -count=1 ./mithril/...
+        run: |
+          go test -count=1 ./mithril/...
+          if output=$(go build -tags=mithril_blst ./mithril/crypto 2>&1)
+          then
+            echo "Expected mithril_blst to require cgo"
+            exit 1
+          fi
+          echo "$output"
+          grep -qF 'mithril_blst_requires_CGO_ENABLED_1' <<< "$output"
 
       - name: Install CPU emulator
         if: matrix.blst == 'portable'
