@@ -34,9 +34,14 @@ func AuthenticatedPoolCertificates(block ledger.Block) ([]PoolCertificate, error
 	if err != nil || !valid {
 		return nil, fmt.Errorf("pool certificate block body is not authenticated: %v", err)
 	}
+	return collectPoolCertificates(FullTransactionBlock(block))
+}
+
+// Both ledger blocks and openings have already checked the body commitment.
+func collectPoolCertificates(block *TransactionBlock) ([]PoolCertificate, error) {
 	var result []PoolCertificate
 	for index, tx := range block.Transactions() {
-		if transactionIndexIsInvalid(block, uint(index)) || !tx.IsValid() {
+		if transactionIndexIsInvalid(block.full, uint(index)) || !tx.IsValid() {
 			continue
 		}
 		var signedKeys map[string]bool
@@ -69,6 +74,9 @@ func AuthenticatedPoolCertificates(block ledger.Block) ([]PoolCertificate, error
 				rawWitness, ok := tx.Witnesses().(interface{ Cbor() []byte })
 				if !ok {
 					return nil, fmt.Errorf("pool certificate raw witnesses are unavailable")
+				}
+				if len(rawWitness.Cbor()) == 0 {
+					return nil, errPoolWitnessesRequired
 				}
 				var fields map[uint64]cbor.RawMessage
 				if err := rawBlockDecMode.Unmarshal(rawWitness.Cbor(), &fields); err != nil {

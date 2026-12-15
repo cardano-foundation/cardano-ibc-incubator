@@ -240,3 +240,38 @@ func addBudgetRegistrations(t *testing.T, fields []cbor.RawMessage) {
 	fields[2], err = cbor.Encode(witnesses)
 	require.NoError(t, err)
 }
+
+func TestPoolRegistrationOpeningSpansThreeSteps(t *testing.T) {
+	block := makeTestProbabilisticBlock(t, 42, 100, "")
+	var fields []cbor.RawMessage
+	_, err := cbor.Decode(block.BlockCbor, &fields)
+	require.NoError(t, err)
+	addBudgetRegistrations(t, fields)
+	var header ledger.BabbageBlockHeader
+	_, err = cbor.Decode(fields[0], &header)
+	require.NoError(t, err)
+	var hashes []byte
+	for _, field := range fields[1:] {
+		hash := blake2b.Sum256(field)
+		hashes = append(hashes, hash[:]...)
+	}
+	digest := blake2b.Sum256(hashes)
+	header.Body.BlockBodyHash = ledger.NewBlake2b256(digest[:])
+	fields[0], err = cbor.Encode(header)
+	require.NoError(t, err)
+	block.BlockCbor, err = cbor.Encode(fields)
+	require.NoError(t, err)
+	client := &ClientState{StorageVersion: StorageVersion, CheckpointReference: make([]byte, 32), StorageNamespace: make([]byte, 32)}
+	plan, err := BuildObservationPlan(client, &ProbabilisticHeader{AnchorBlock: block}, nil, 0, 4)
+	require.NoError(t, err)
+	require.Len(t, plan.Steps, 5)
+	appendStep := plan.Steps[1].ObservationChunk
+	require.Equal(t, ObservationAppendBlocks, appendStep.Operation)
+	body, err := core.DecodeBlockOpening(appendStep.Blocks[0].BlockCbor)
+	require.NoError(t, err)
+	require.Len(t, body.PoolCertificates(), 257)
+	for _, step := range plan.Steps[2:4] {
+		require.Equal(t, ObservationContinueBody, step.ObservationChunk.Operation)
+		require.Empty(t, step.ObservationChunk.Blocks)
+	}
+}

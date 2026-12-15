@@ -22,7 +22,7 @@ func writeOpeningCertificate(dir string, context *lc.EpochContext) {
 	must(os.WriteFile(filepath.Join(dir, "opening-certificate.json"), []byte(cert), 0600))
 }
 
-func (d *boundedDriver) runOpeningVariant(dir, id string, header *lc.ProbabilisticHeader) {
+func (d *boundedDriver) runOpeningBenchmark(dir, id string, header *lc.ProbabilisticHeader) {
 	cert, err := os.ReadFile(filepath.Join(dir, "opening-certificate.json"))
 	must(err)
 	message, err := clienttypes.NewMsgUpdateClient(id, &lc.MithrilStakeCertificates{Certificates: []string{string(cert)}}, d.address)

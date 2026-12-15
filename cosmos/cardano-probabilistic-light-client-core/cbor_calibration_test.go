@@ -177,7 +177,7 @@ func cborCalibrationCases(tb testing.TB) []cborCalibrationCase {
 func calibrationOpening(tb testing.TB, envelope *BlockEnvelope) []byte {
 	tb.Helper()
 	w := makeBlockOpening(envelope)
-	digest := bodyCommitment(w.Transactions, w.WitnessHash[2:], w.AuxiliaryHash[2:], w.InvalidTransactions)
+	digest := bodyCommitment(w.Transactions, w.Witnesses[2:], w.AuxiliaryHash[2:], w.InvalidTransactions)
 	w.Header = bytes.Replace(w.Header, envelope.Header().Body.BlockBodyHash.Bytes(), digest[:], 1)
 	raw, err := cbor.Encode(w)
 	if err != nil {

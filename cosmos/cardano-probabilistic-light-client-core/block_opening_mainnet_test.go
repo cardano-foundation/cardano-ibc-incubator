@@ -21,7 +21,7 @@ func TestMainnetGatewayOpenings(t *testing.T) {
 	if dir == "" {
 		t.Skip("set CARDANO_MAINNET_CHUNKS to the directory containing the immutable files")
 	}
-	var total, opened, pool, fullBytes, chosenBytes int
+	var total, pool, fullBytes, chosenBytes int
 	for _, sample := range []struct {
 		first  int
 		digest string
@@ -51,7 +51,7 @@ func TestMainnetGatewayOpenings(t *testing.T) {
 			}
 			input, err := json.Marshal(blocks)
 			require.NoError(t, err)
-			cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "../../tests/injective-probabilistic-lifecycle/select-openings.cjs")
+			cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "../../tests/injective-probabilistic-lifecycle/encode-openings.cjs")
 			cmd.Dir = "../../cardano/gateway"
 			cmd.Stdin = bytes.NewReader(input)
 			cmd.Stderr = os.Stderr
@@ -81,19 +81,19 @@ func TestMainnetGatewayOpenings(t *testing.T) {
 				if len(certs) > 0 {
 					pool++
 				}
-				shouldOpen := len(certs) == 0 && len(env.body.transactionWitnessSets)+len(env.body.transactionMetadataSet) > 69
-				require.Equal(t, shouldOpen, len(wire) > 0, "height %d", height)
-				if len(wire) > 0 {
-					compareOpening(t, raw, wire)
-					opened++
-					chosenBytes += len(wire)
-				} else {
-					chosenBytes += len(raw)
-				}
+				expected, err := EncodeBlockOpening(raw)
+				require.NoError(t, err)
+				require.Equal(t, expected, wire, "height %d", height)
+				compareOpening(t, raw, wire)
+				chosenBytes += len(wire)
 			}
 			t.Logf("chunk %05d ends at height %d", chunk, height)
 		}
 		require.Equal(t, sample.digest, fmt.Sprintf("%x", hash.Sum(nil)))
 	}
-	t.Logf("blocks=%d opened=%d pool=%d bytes=%d->%d", total, opened, pool, fullBytes, chosenBytes)
+	t.Logf("blocks=%d pool=%d bytes=%d->%d", total, pool, fullBytes, chosenBytes)
+	require.Equal(t, 12919, total)
+	require.Equal(t, 4, pool)
+	require.Equal(t, 149244086, fullBytes)
+	require.Equal(t, 92870946, chosenBytes)
 }

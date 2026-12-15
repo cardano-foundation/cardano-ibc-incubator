@@ -12,20 +12,20 @@ parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)
 parser.add_argument('--fixture', choices=['size', 'limit', 'combined', 'lifecycle'], default='size')
 parser.add_argument('--small-proposal', action='store_true')
-parser.add_argument('--compare-openings', action='store_true', help='compare full blocks with Gateway openings in independent application databases')
+parser.add_argument('--benchmark-openings', action='store_true', help='measure a certified observation built by Gateway')
 parser.add_argument('--resume', action='store_true')
 parser.add_argument('--discard-attacks', action='store_true', help='interleave a second account\'s discard attempts with an honest challenge')
 parser.add_argument('--image', default='local/injective-bounded-verification')
 parser.add_argument('--helper', default='local/injective-bounded-verification-probe')
 args = parser.parse_args()
-if args.compare_openings and (args.fixture == 'lifecycle' or args.small_proposal or args.discard_attacks or args.resume):
-    parser.error('the comparison needs a fresh boundary fixture with the same producer table in both runs')
+if args.benchmark_openings and (args.fixture == 'lifecycle' or args.small_proposal or args.discard_attacks or args.resume):
+    parser.error('the benchmark needs a fresh boundary fixture')
 root = args.output.resolve()
 if root.exists() and not args.resume:
     raise RuntimeError('Use a fresh output directory or --resume')
 root.mkdir(parents=True, exist_ok=True)
-if args.compare_openings:
-    (root / 'compare-openings').touch()
+if args.benchmark_openings:
+    (root / 'benchmark-openings').touch()
 if args.discard_attacks:
     (root / 'test-session-discard').touch()
 repo = Path(__file__).resolve().parents[2]
@@ -35,22 +35,19 @@ def helper(*command):
     return subprocess.check_output(['docker', 'run', '--rm', '-v', f'{root}:/out', args.helper, *command], text=True)
 
 
-def select_openings(header):
+def encode_openings(header):
     # Only pass CBOR bytes through JS. JSON numbers would lose timestamp precision.
     blocks = [*header.get('bridge_blocks', []), header['anchor_block']]
     result = subprocess.run(
-        ['node', '-r', 'ts-node/register/transpile-only', str(Path(__file__).resolve().with_name('select-openings.cjs'))],
+        ['node', '-r', 'ts-node/register/transpile-only', str(Path(__file__).resolve().with_name('encode-openings.cjs'))],
         cwd=repo / 'cardano/gateway', input=json.dumps([b['block_cbor'] for b in blocks]),
         text=True, stdout=subprocess.PIPE, check=True,
     )
     selected = json.loads(result.stdout)
-    if not any(selected):
-        raise RuntimeError('Gateway did not select any openings')
     for block, opening in zip(blocks, selected, strict=True):
-        if opening:
-            del block['block_cbor']
-            block['opening_cbor'] = opening
-    print(f'Gateway opened {sum(bool(o) for o in selected)} of {len(blocks)} blocks')
+        if not opening:
+            raise RuntimeError('Missing Gateway opening')
+        block['block_cbor'] = opening
 
 
 if not args.resume:
@@ -76,59 +73,36 @@ if not args.resume:
     node.initialize(bootstrap)
 
 
-def replay(root):
-    name = 'cardano-injective-bounded-' + args.fixture
-    subprocess.run(['docker', 'run', '-d', '--name', name, '-v', f'{root}:/out', args.helper, 'bounded-serve', '/out/testnet'], check=True)
-    try:
-        for _ in range(120):
-            logs = subprocess.check_output(["docker", "logs", name], text=True, stderr=subprocess.STDOUT)
-            if "ABCI server ready" in logs:
-                break
-            time.sleep(0.5)
-        else:
-            raise RuntimeError("Native application server did not start")
-        subprocess.run(['docker', 'run', '--rm', '--network', f'container:{name}', '-v', f'{root}:/out', args.helper,
-                        'bounded-run', '/out'], check=True)
-    finally:
-        with (root / 'node.log').open('w') as output:
-            subprocess.run(['docker', 'logs', name], stdout=output, stderr=subprocess.STDOUT)
-        subprocess.run(['docker', 'stop', name], check=True)
-        subprocess.run(['docker', 'rm', name], check=True)
+if args.benchmark_openings:
+    fixture = read(root / 'fixture.json')
+    encode_openings(fixture['Header'])
+    write(root / 'fixture.json', fixture)
+
+name = 'cardano-injective-bounded-' + args.fixture
+subprocess.run(['docker', 'run', '-d', '--name', name, '-v', f'{root}:/out', args.helper, 'bounded-serve', '/out/testnet'], check=True)
+try:
+    for _ in range(120):
+        logs = subprocess.check_output(["docker", "logs", name], text=True, stderr=subprocess.STDOUT)
+        if "ABCI server ready" in logs:
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("Native application server did not start")
+    subprocess.run(['docker', 'run', '--rm', '--network', f'container:{name}', '-v', f'{root}:/out', args.helper,
+                    'bounded-run', '/out'], check=True)
+finally:
+    with (root / 'node.log').open('w') as output:
+        subprocess.run(['docker', 'logs', name], stdout=output, stderr=subprocess.STDOUT)
+    subprocess.run(['docker', 'stop', name], check=True)
+    subprocess.run(['docker', 'rm', name], check=True)
 
 
-if args.compare_openings:
-    totals = {}
-    runs = {}
-    for label in ('full', 'opening'):
-        # Two clients in one database can reuse each other's snapshot pages.
-        # Copy only the configuration so both databases start empty.
-        run = root / label
-        config = run / 'testnet/config'
-        config.mkdir(parents=True)
-        for name in ('app.toml', 'genesis.json'):
-            shutil.copy(root / 'testnet/config' / name, config)
-        shutil.copy(root / 'opening-certificate.json', run)
-        (run / 'compare-openings').touch()
-        fixture = read(root / 'fixture.json')
-        if label == 'opening':
-            select_openings(fixture['Header'])
-        write(run / 'fixture.json', fixture)
-        replay(run)
-
-        transactions = read(run / 'bounded-transactions.json')
-        steps = transactions[1:]
-        if not steps or transactions[0]['label'] != 'certificate' or any(tx['execution']['code'] for tx in transactions):
-            raise RuntimeError(f'Incomplete {label} replay')
-        runs[label] = (
-            read(run / 'initial-state.json'),
-            [(tx['label'], tx['height']) for tx in steps],
-            read(run / 'final-state.json'),
-        )
-        totals[label] = dict(transactions=len(steps), signed_bytes=sum(tx['signed_bytes'] for tx in steps),
-                             execution_gas=sum(int(tx['execution']['gas_used']) for tx in steps))
-    if runs['full'] != runs['opening']:
-        raise RuntimeError('The two runs have different client states or observation steps')
-    write(root / 'opening-comparison.json', totals)
+if args.benchmark_openings:
+    transactions = read(root / 'bounded-transactions.json')
+    steps = transactions[1:]
+    if not steps or transactions[0]['label'] != 'certificate' or any(tx['execution']['code'] for tx in transactions):
+        raise RuntimeError('Incomplete opening replay')
+    totals = dict(transactions=len(steps), signed_bytes=sum(tx['signed_bytes'] for tx in steps),
+                  execution_gas=sum(int(tx['execution']['gas_used']) for tx in steps))
+    write(root / 'opening-benchmark.json', totals)
     print(json.dumps(totals, indent=2))
-else:
-    replay(root)

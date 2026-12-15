@@ -12,21 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func decodeBlockOpening(raw []byte) (*TransactionBlock, error) {
-	e, err := DecodeOpeningEnvelope(raw)
-	if err != nil {
-		return nil, err
-	}
-	return e.DecodeBody()
-}
-
 func TestBlockOpeningGatewayVectors(t *testing.T) {
 	for _, tc := range []struct{ name, digest string }{
 		{"babbage", "93f43578ef5db90ff362ab8ea01b4226c18e99752ea8f230bb4d75e781a0d660"},
 		{"conway", "f29381208ef978b048ab2ca3ab955f5571826c8e5cbeba3783cdef458d616ace"},
 	} {
 		raw := readBlockFixture(t, "testdata/"+tc.name+"_block.hex")
-		wire, err := SelectBlockOpening(raw)
+		wire, err := EncodeBlockOpening(raw)
 		require.NoError(t, err)
 		require.Equal(t, tc.digest, fmt.Sprintf("%x", sha256.Sum256(wire)))
 		compareOpening(t, raw, wire)
@@ -41,9 +33,12 @@ func compareOpening(t *testing.T, raw, wire []byte) {
 	t.Helper()
 	full, err := DecodeLedgerBlock(raw)
 	require.NoError(t, err)
-	opened, err := decodeBlockOpening(wire)
+	opened, err := DecodeBlockOpening(wire)
 	require.NoError(t, err)
 	require.Equal(t, full.Hash(), opened.Hash())
+	certs, err := AuthenticatedPoolCertificates(full)
+	require.NoError(t, err)
+	require.Equal(t, certs, opened.PoolCertificates())
 	expected, actual := full.Transactions(), opened.Transactions()
 	require.Len(t, actual, len(expected))
 	for i, tx := range expected {
@@ -82,25 +77,25 @@ func TestBlockOpeningRejectsChangedFields(t *testing.T) {
 	}{
 		{"version", func(w *blockOpening) { w.Version++ }, "unsupported block opening version"},
 		{"missing bodies", func(w *blockOpening) { w.Transactions = cbor.RawMessage{0x80} }, "commitment mismatch"},
-		{"witness hash", func(w *blockOpening) { w.WitnessHash[2] ^= 1 }, "commitment mismatch"},
+		{"witness hash", func(w *blockOpening) { w.Witnesses[2] ^= 1 }, "commitment mismatch"},
 		{"auxiliary hash", func(w *blockOpening) { w.AuxiliaryHash[2] ^= 1 }, "commitment mismatch"},
 		{"invalid indices", func(w *blockOpening) { w.InvalidTransactions = cbor.RawMessage{0x81, 0} }, "commitment mismatch"},
-		{"short digest", func(w *blockOpening) { w.WitnessHash = cbor.RawMessage{0x40} }, "expected a 32-byte digest"},
+		{"short digest", func(w *blockOpening) { w.Witnesses = cbor.RawMessage{0x40} }, "expected a 32-byte digest"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := makeBlockOpening(env)
 			tc.change(&w)
 			wire, err := cbor.Encode(w)
 			require.NoError(t, err)
-			_, err = decodeBlockOpening(wire)
+			_, err = DecodeBlockOpening(wire)
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
 	wire, err := cbor.Encode(makeBlockOpening(env))
 	require.NoError(t, err)
-	_, err = decodeBlockOpening(append(bytes.Clone(wire), 0))
+	_, err = DecodeBlockOpening(append(bytes.Clone(wire), 0))
 	require.Error(t, err)
-	_, err = decodeBlockOpening(wire[:len(wire)-1])
+	_, err = DecodeBlockOpening(wire[:len(wire)-1])
 	require.Error(t, err)
 }
 
@@ -123,14 +118,29 @@ func TestBlockOpeningRequiresPoolWitnesses(t *testing.T) {
 			require.NoError(t, err)
 			applied, err := AuthenticatedPoolCertificates(full)
 			require.NoError(t, err)
-			_, err = decodeBlockOpening(wire)
+			selected, err := EncodeBlockOpening(raw)
+			require.NoError(t, err)
+			compareOpening(t, raw, selected)
+			disclosed := makeBlockOpening(env)
+			disclosed.Witnesses = env.body.transactionWitnessSets
+			withWitnesses, err := cbor.Encode(disclosed)
+			require.NoError(t, err)
 			if invalid {
 				require.Empty(t, applied)
-				require.NoError(t, err)
-			} else {
-				require.Len(t, applied, 1)
-				require.ErrorIs(t, err, errPoolWitnessesRequired)
+				require.Equal(t, wire, selected)
+				_, err = DecodeBlockOpening(withWitnesses)
+				require.ErrorContains(t, err, "witness sets must be hashed")
+				continue
 			}
+			require.Len(t, applied, 1)
+			require.Equal(t, withWitnesses, selected)
+			_, err = DecodeBlockOpening(wire)
+			require.ErrorIs(t, err, errPoolWitnessesRequired)
+			disclosed.Witnesses[len(disclosed.Witnesses)-1] ^= 1
+			tampered, err := cbor.Encode(disclosed)
+			require.NoError(t, err)
+			_, err = DecodeBlockOpening(tampered)
+			require.ErrorContains(t, err, "commitment mismatch")
 		}
 	}
 }

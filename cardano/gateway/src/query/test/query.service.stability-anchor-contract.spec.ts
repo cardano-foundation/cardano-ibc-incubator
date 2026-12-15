@@ -41,6 +41,19 @@ jest.mock('../../shared/helpers/ogmios', () => ({
 const MATURE_POOL_SLOT = 20_000_000n;
 const STABILITY_SLOT_ORIGIN_NS = 1_700_000_000_000_000_000n;
 const timestampForSlot = (slot: bigint) => STABILITY_SLOT_ORIGIN_NS + (MATURE_POOL_SLOT + slot) * 1_000_000_000n;
+// A ledger block with one transaction. Size the disclosed bytes to exercise
+// the packing boundary without relying on a raw-block fallback.
+function testLedgerBlock(openingSize = 256): Buffer {
+  const width = openingSize > 65535 ? 4 : 2;
+  const length = Buffer.alloc(width);
+  const payload = Buffer.alloc(openingSize - 76 - width);
+  length.writeUIntBE(payload.length, 0, width);
+  return Buffer.concat([
+    Buffer.from([0x85, 0x80, 0x81, 0xa1, 0x00, width === 4 ? 0x5a : 0x59]),
+    length, payload, Buffer.from([0x81, 0xa0, 0xa0, 0x80]),
+  ]);
+}
+
 const operationalCertificatePoolId = (byte: number) => bech32.encode('pool', bech32.toWords(Buffer.alloc(28, byte)));
 const stabilityDescendantBlocks = Array.from({ length: 24 }, (_, index) => {
   const height = 101 + index;
@@ -265,7 +278,7 @@ beforeEach(() => {
   };
   miniProtocalsServiceMock = {
     fetchBlockCbor: jest.fn().mockResolvedValue(Buffer.from([0])),
-    fetchBlocksCbor: jest.fn().mockImplementation(async (blocks: unknown[]) => blocks.map(() => Buffer.from([1]))),
+    fetchBlocksCbor: jest.fn().mockImplementation(async (blocks: unknown[]) => blocks.map(() => testLedgerBlock())),
     extractBlockHeaderCbor: jest.fn((blockCbor: Buffer) =>
       blockCbor[0] === 0
         ? Buffer.from(
@@ -379,7 +392,7 @@ describe('QueryService stability anchor contract', () => {
     });
     historyServiceMock.findBridgeBlocks.mockResolvedValue([]);
     miniProtocalsServiceMock.fetchBlocksCbor.mockResolvedValue(
-      Array.from({ length: 25 }, (_, index) => Buffer.from([index + 1])),
+      Array.from({ length: 25 }, () => testLedgerBlock()),
     );
 
     const response = await service.queryIBCHeader({ height: 100n, trusted_height: 100n } as any);
@@ -387,7 +400,7 @@ describe('QueryService stability anchor contract', () => {
 
     expect(header.trusted_height?.revision_height).toBe(99n);
     expect(header.anchor_block?.height?.revision_height).toBe(100n);
-    expect(header.anchor_block?.block_cbor).toEqual(Buffer.from([1]));
+    expect(header.anchor_block?.block_cbor).toHaveLength(256);
     expect(header.anchor_block?.header_cbor).toHaveLength(0);
     expect(header.descendant_blocks.every((block) => block.block_cbor.length === 0)).toBe(true);
     expect(header.descendant_blocks.every((block) => block.header_cbor.length === 860)).toBe(true);
@@ -399,7 +412,7 @@ describe('QueryService stability anchor contract', () => {
     historyServiceMock.findHostStateUtxoAtOrBeforeBlockNo.mockResolvedValue(null);
     historyServiceMock.findBridgeBlocks.mockResolvedValue([]);
     miniProtocalsServiceMock.fetchBlocksCbor.mockResolvedValue(
-      Array.from({ length: 25 }, (_, index) => Buffer.from([index + 1])),
+      Array.from({ length: 25 }, () => testLedgerBlock()),
     );
     const context = ClientStateProbabilistic.fromPartial({ storage_version: 2,
       slot_length_ns: 1_000_000_000n,
@@ -453,7 +466,7 @@ describe('QueryService stability anchor contract', () => {
     historyServiceMock.findHostStateUtxoAtOrBeforeBlockNo.mockResolvedValue(null);
     historyServiceMock.findBridgeBlocks.mockResolvedValue([]);
     miniProtocalsServiceMock.fetchBlocksCbor.mockResolvedValue(
-      Array.from({ length: 25 }, (_, index) => Buffer.from([index + 1])),
+      Array.from({ length: 25 }, () => testLedgerBlock()),
     );
     const context = ClientStateProbabilistic.fromPartial({ storage_version: 2,
       slot_length_ns: 1_000_000_000n,
@@ -466,7 +479,7 @@ describe('QueryService stability anchor contract', () => {
     const header = ProbabilisticHeader.decode(response.header!.value);
     expect(header.is_checkpoint).toBe(true);
     expect(header.anchor_block?.height?.revision_height).toBe(100n);
-    expect(header.anchor_block?.block_cbor).toEqual(Buffer.from([1]));
+    expect(header.anchor_block?.block_cbor).toHaveLength(256);
     expect(header.anchor_block?.header_cbor).toHaveLength(0);
     expect(header.host_state_tx_hash).toBe('');
     expect(header.new_epoch_context).toBeUndefined();
@@ -518,7 +531,7 @@ describe('QueryService stability anchor contract', () => {
       index: 0,
     });
     historyServiceMock.findBridgeBlocks.mockResolvedValue([]);
-    const fullBlockWitnesses = Array.from({ length: 25 }, (_, index) => Buffer.alloc(32 * 1024, index + 1));
+    const fullBlockWitnesses = Array.from({ length: 25 }, () => testLedgerBlock(32 * 1024));
     miniProtocalsServiceMock.fetchBlocksCbor.mockResolvedValue(fullBlockWitnesses);
 
     const response = await service.queryIBCHeader({ height: 100n, trusted_height: 99n } as any);
@@ -529,13 +542,11 @@ describe('QueryService stability anchor contract', () => {
         ...header.anchor_block!,
         block_cbor: fullBlockWitnesses[0],
         header_cbor: new Uint8Array(),
-        opening_cbor: new Uint8Array(),
       },
       descendant_blocks: header.descendant_blocks.map((block, index) => ({
         ...block,
         block_cbor: fullBlockWitnesses[index + 1],
         header_cbor: new Uint8Array(),
-        opening_cbor: new Uint8Array(),
       })),
     };
 
@@ -571,7 +582,7 @@ describe('QueryService stability anchor contract', () => {
       Array.from({ length: 24 }, (_, index) => blockAt(Number(anchorHeight) + index + 1)),
     );
     miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks: unknown[]) =>
-      blocks.map((_, index) => Buffer.from([index + 1])),
+      blocks.map(() => testLedgerBlock()),
     );
 
     const response = await service.queryIBCHeader({ height: 200n, trusted_height: 100n } as any);
@@ -581,9 +592,9 @@ describe('QueryService stability anchor contract', () => {
     expect(header.trusted_height?.revision_height).toBe(100n);
     expect(header.anchor_block?.height?.revision_height).toBe(197n);
     expect(header.bridge_blocks).toHaveLength(96);
-    expect(header.anchor_block?.block_cbor).toHaveLength(1);
+    expect(header.anchor_block?.block_cbor).toHaveLength(256);
     expect(header.anchor_block?.header_cbor).toHaveLength(0);
-    expect(header.bridge_blocks.every((block) => block.block_cbor.length === 1)).toBe(true);
+    expect(header.bridge_blocks.every((block) => block.block_cbor.length === 256)).toBe(true);
     expect(header.bridge_blocks.every((block) => block.header_cbor.length === 0)).toBe(true);
     expect(header.descendant_blocks.every((block) => block.block_cbor.length === 0)).toBe(true);
     expect(header.descendant_blocks.every((block) => block.header_cbor.length === 860)).toBe(true);
@@ -699,7 +710,7 @@ describe('QueryService stability anchor contract', () => {
       };
     });
     miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks: unknown[]) =>
-      blocks.map((_, index) => Buffer.from([index + 1])),
+      blocks.map(() => testLedgerBlock()),
     );
 
     const headers: ProbabilisticHeader[] = [];
@@ -775,7 +786,7 @@ describe('QueryService stability anchor contract', () => {
       Array.from({ length: 24 }, (_, index) => blockAt(Number(anchorHeight) + index + 1)),
     );
     miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks: unknown[]) =>
-      blocks.map(() => Buffer.alloc(bodyBytes, 1)),
+      blocks.map(() => testLedgerBlock(bodyBytes)),
     );
 
     const response = await service.queryIBCHeader({ height: 200n, trusted_height: 100n } as any);
@@ -843,8 +854,8 @@ describe('QueryService stability anchor contract', () => {
   it('authenticates full blocks at an anchor without a HostState write', async () => {
     const response = await service.queryIBCHeader({ height: 100n, trusted_height: 98n } as any);
     const header = ProbabilisticHeader.decode(response.header!.value);
-    expect(header.anchor_block?.block_cbor).toHaveLength(1);
-    expect(header.bridge_blocks.every((block) => block.block_cbor.length === 1)).toBe(true);
+    expect(header.anchor_block?.block_cbor).toHaveLength(256);
+    expect(header.bridge_blocks.every((block) => block.block_cbor.length === 256)).toBe(true);
     expect(header.host_state_tx_hash).toBe('');
     expect(historyServiceMock.findHostStateUtxoAtOrBeforeBlockNo).not.toHaveBeenCalled();
   });
@@ -861,7 +872,7 @@ describe('QueryService stability anchor contract', () => {
     historyServiceMock.findDescendantBlocks.mockImplementation(async (anchor: bigint) =>
       Array.from({ length: 24 }, (_, index) => blockAt(Number(anchor) + index + 1)));
     miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks: unknown[]) =>
-      blocks.map(() => Buffer.alloc(80 * 1024, 1)));
+      blocks.map(() => testLedgerBlock(80 * 1024)));
     const context = ClientStateProbabilistic.fromPartial({ storage_version: 2, current_epoch: 7n,
       slot_length_ns: 1_000_000_000n, latest_checkpoint_height: { revision_height: 100n },
       latest_checkpoint_settlement_credit: { epoch: 7n, reference: ['pool-a', 'pool-b', 'pool-c', 'pool-d', 'pool-e'].map((pool_id) => ({ pool_id, numerator: Uint8Array.of(1), denominator: Uint8Array.of(5) })) },
@@ -952,7 +963,7 @@ describe('historical Hermes challenge request', () => {
     await expect(service.queryIBCHeader(request)).rejects.toThrow('qualified unique stake');
     historyServiceMock.findDescendantBlocks.mockResolvedValue(descendants(fixture.long_descendants));
     miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks: unknown[]) =>
-      blocks.map((_, index) => Buffer.from([index + 1])),
+      blocks.map(() => testLedgerBlock()),
     );
     const response = await service.queryIBCHeader(request);
     const header = ProbabilisticHeader.decode(response.header!.value);
@@ -1141,8 +1152,8 @@ describe('native epoch-boundary catch-up', () => {
       const originalSize = throughAnchor.reduce((sum, block) =>
         sum + fullBlocks.find((full) => full.hash === block.hash)!.block_cbor.length, 0);
       if (name !== 'control') expect(originalSize).toBeGreaterThan(768 * 1024);
-      expect(throughAnchor.every((block) => block.opening_cbor.length > 0 && !block.block_cbor.length)).toBe(true);
-      expect(header.descendant_blocks.every((block) => block.header_cbor.length > 0 && !block.opening_cbor.length)).toBe(true);
+      expect(throughAnchor.every((block) => block.block_cbor[0] === 0x86 && block.block_cbor[1] === 1)).toBe(true);
+      expect(header.descendant_blocks.every((block) => block.header_cbor.length > 0 && !block.block_cbor.length)).toBe(true);
       expect(response.header!.value.length).toBeLessThan(768 * 1024);
       if (name === 'count') expect(header.bridge_blocks.length).toBeGreaterThan(32);
       if (name === 'combined') { expect(header.anchor_block!.height!.revision_height).toBe(1007n); expect(header.new_epoch_context!.epoch).toBe(8n); }
@@ -1234,7 +1245,7 @@ describe('bounded boundary workload', () => {
       );
       historyServiceMock.findEpochContextAtBlock.mockImplementation(async (block) => context(block.epochNo));
       miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks) =>
-        blocks.map(() => Buffer.alloc(kib * 1024)),
+        blocks.map(() => testLedgerBlock(kib * 1024)),
       );
       miniProtocalsServiceMock.extractBlockHeaderCbor.mockImplementation(() => Buffer.alloc(1000));
       const attempt = service.queryStabilityIBCHeader({

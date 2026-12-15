@@ -33,24 +33,24 @@ func TestObservationAuthenticatesBeforeTypedBodyDecode(t *testing.T) {
 				var fields []cbor.RawMessage
 				_, err = cbor.Decode(block.BlockCbor, &fields)
 				require.NoError(t, err)
-				// A well-formed CBOR map is not a valid invalid-transaction array. A full
-				// decoder rejects it, so the error below distinguishes execution order.
-				fields[4] = []byte{0xa0}
+				// A syntactically valid array with an invalid transaction must
+				// fail the commitment check before any typed transaction decode.
+				fields[2] = []byte{0x81, 0x01}
 				if scenario == "invalid header" {
 					var header []cbor.RawMessage
-					_, err = cbor.Decode(fields[0], &header)
+					_, err = cbor.Decode(fields[1], &header)
 					require.NoError(t, err)
 					header[1], err = cbor.Encode(make([]byte, 448))
 					require.NoError(t, err)
-					fields[0], err = cbor.Encode(header)
+					fields[1], err = cbor.Encode(header)
 					require.NoError(t, err)
 				}
 				block.BlockCbor, err = cbor.Encode(fields)
 				require.NoError(t, err)
-				envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
+				envelope, err := core.DecodeOpeningEnvelope(block.BlockCbor)
 				require.NoError(t, err)
 				block.Hash = envelope.Header().Hash().String()
-				_, err = core.DecodeLedgerBlock(block.BlockCbor)
+				_, err = core.DecodeBlockOpening(block.BlockCbor)
 				require.Error(t, err)
 				// A submitter chooses its transcript at begin. Represent its commitment
 				// to these poisoned bytes without letting the offchain planner decode them.
@@ -65,7 +65,7 @@ func TestObservationAuthenticatesBeforeTypedBodyDecode(t *testing.T) {
 			f.ctx.ConsumeGas = func(amount uint64, _ string) { gas += amount }
 			err = f.client.VerifyClientMessage(f.ctx, f.cdc, f.private, step)
 			scanGas := NativeBlockVerificationGas + CBORScanBaseGas + CBORScanByteGas*uint64(len(block.BlockCbor))
-			if scenario == "valid block" {
+			if scenario != "invalid header" {
 				require.Greater(t, gas, scanGas)
 			} else {
 				require.Equal(t, scanGas, gas)
@@ -76,7 +76,7 @@ func TestObservationAuthenticatesBeforeTypedBodyDecode(t *testing.T) {
 				require.Equal(t, before, snapshotDecodeOrderStore(f.shared))
 			case "changed body":
 				require.ErrorIs(t, err, ErrInvalidAcceptedBlock)
-				require.ErrorContains(t, err, "body does not match the authenticated header commitment")
+				require.ErrorContains(t, err, "body commitment mismatch")
 				require.Equal(t, before, snapshotDecodeOrderStore(f.shared))
 			default:
 				require.NoError(t, err)
