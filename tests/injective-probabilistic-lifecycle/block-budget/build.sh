@@ -30,7 +30,7 @@ for file in "$module"/budgetprobe/*.go; do
 done
 export GOWORK=off GOTOOLCHAIN=go1.26.11 CGO_ENABLED=1 GOAMD64=v1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"
 go mod tidy
-go build -mod=readonly -o "$out/injectived" ./cmd/injectived
-go build -mod=readonly -o "$out/probe" "./$module/budgetprobe"
+go build -mod=readonly -tags=mithril_blst -o "$out/injectived" ./cmd/injectived
+go build -mod=readonly -tags=mithril_blst -o "$out/probe" "./$module/budgetprobe"
 git -C "$repo" rev-parse HEAD > "$out/module-commit.txt"
 go version -m "$out/injectived" > "$out/build-info.txt"

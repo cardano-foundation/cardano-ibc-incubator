@@ -2,9 +2,8 @@ FROM golang:1.26.11 AS client-preparation
 WORKDIR /src/cosmos/cardano-probabilistic-light-client-v8
 COPY ./cosmos/cardano-probabilistic-light-client-core /src/cosmos/cardano-probabilistic-light-client-core
 COPY ./cosmos/cardano-probabilistic-light-client-v8 /src/cosmos/cardano-probabilistic-light-client-v8
-# Mithril certificate verification uses blst, which needs cgo. Link statically
-# so the binary runs in the Node image.
-RUN CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOAMD64=v1 GOWORK=off go build -trimpath -tags netgo,osusergo \
+# Link the Gateway’s portable blst build statically so it runs in the Node image.
+RUN CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOAMD64=v1 GOWORK=off go build -trimpath -tags netgo,osusergo,mithril_blst \
   -ldflags '-linkmode external -extldflags "-static"' -o /prepare-client ./cmd/prepare-client
 
 # Image proto type

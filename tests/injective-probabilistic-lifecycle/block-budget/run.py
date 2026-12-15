@@ -38,7 +38,7 @@ def prepare(build, root):
     env = dict(os.environ, GOWORK='off', GOTOOLCHAIN='go1.26.11', CGO_ENABLED='1',
                CGO_CFLAGS='-O2 -D__BLST_PORTABLE__', INJECTIVE_BLOCK_BUDGET='1',
                INJECTIVE_LIFECYCLE_FIXTURE_DIR=str(root), INJECTIVE_LIFECYCLE_RECEIVER=address)
-    run(['go', 'test', '-run', '^TestExportInjectiveLifecycleHistory$', '-count=1'],
+    run(['go', 'test', '-tags=mithril_blst', '-run', '^TestExportInjectiveLifecycleHistory$', '-count=1'],
         cwd=REPO / 'cosmos/cardano-probabilistic-light-client-v8', env=env)
     prepare_seed(build, root, address)
 
