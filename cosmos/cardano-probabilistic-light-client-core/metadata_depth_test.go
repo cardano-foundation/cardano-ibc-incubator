@@ -98,13 +98,13 @@ func TestBlockDecodersAcceptDeepMetadata(t *testing.T) {
 			for _, block := range []ledger.Block{primary, fallback, decoded} {
 				bodyHash, err := BlockBodyHash(block)
 				require.NoError(t, err)
-				valid, err := verifyRawBlockBody(rawBody, bodyHash)
+				valid, err := rawBody.verifyCommitment(bodyHash)
 				require.NoError(t, err)
 				require.True(t, valid)
 				changed := rawBody
 				changed.transactionMetadataSet = bytes.Clone(rawBody.transactionMetadataSet)
 				changed.transactionMetadataSet[len(changed.transactionMetadataSet)-1] = 1
-				valid, err = verifyRawBlockBody(changed, bodyHash)
+				valid, err = changed.verifyCommitment(bodyHash)
 				require.NoError(t, err)
 				require.False(t, valid, "metadata bytes must remain authenticated")
 			}

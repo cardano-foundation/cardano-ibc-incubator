@@ -72,11 +72,11 @@ func TestDeepNativeReferenceScriptAllocation(t *testing.T) {
 				// Leave ample room for architecture and compiler differences.
 				require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8<<20))
 				require.NoError(t, BlockDecodeFallbackCause(block))
-				fields, err := extractRawBlockBodyFields(raw)
+				_, fields, err := rawBlockFields(raw)
 				require.NoError(t, err)
 				hash, err := BlockBodyHash(block)
 				require.NoError(t, err)
-				valid, err := verifyRawBlockBody(fields, hash)
+				valid, err := fields.verifyCommitment(hash)
 				require.NoError(t, err)
 				require.True(t, valid)
 			})
