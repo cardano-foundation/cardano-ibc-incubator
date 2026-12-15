@@ -21,6 +21,7 @@ import { MetricsService } from '../../health/metrics.service';
 import { UtxoDto } from '../dtos/utxo.dto';
 import { TxDto } from '../dtos/tx.dto';
 import {
+  BlockEventData,
   HistoryBlock,
   HistoryEpochContextAtBlock,
   HistoryEpochVerificationContext,
@@ -33,7 +34,7 @@ import {
 import { reconstructHistoricalIbcTree } from './historical-ibc-tree';
 import { initialPoolRegistry, InitialPoolEvent } from './pool-registry-initialization';
 import { readLocalEpochStake } from './local-epoch-stake';
-import { YaciRestClient } from '../../shared/helpers/yaci-rest';
+import { YaciRestClient, YaciRestHistoryChangedError } from '../../shared/helpers/yaci-rest';
 import { YaciRestHistory, type RestOutput, type RestTransaction } from '../../shared/helpers/yaci-rest-history';
 import * as CML from '@dcspark/cardano-multiplatform-lib-nodejs';
 import { decodePacketLaneHistoryTransaction, PacketLaneHistoryStore, packetLaneVersion, type PacketLaneCheckpoint, type PacketLaneTree } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
@@ -384,28 +385,51 @@ export class YaciHistoryService implements HistoryService {
     });
   }
 
+  async findBlockEventData(height: number): Promise<BlockEventData> {
+    const transactions = await this.readBlockTransactions(height);
+    const utxos = this.protocolOutputs(transactions);
+    return {
+      utxos,
+      clientUtxos: this.clientOutputs(utxos),
+      hasPoolRegistration: transactions.some((tx) => this.hasCertificate(tx, 'register')),
+      hasPoolRetirement: transactions.some((tx) => this.hasCertificate(tx, 'retire')),
+    };
+  }
+
   async findUtxosByBlockNo(height: number): Promise<UtxoDto[]> {
+    return this.protocolOutputs(await this.readBlockTransactions(height));
+  }
+
+  private async readBlockTransactions(height: number): Promise<RestTransaction[]> {
     const source = this.restHistory();
-    return source.snapshot(height, async () => {
-      const deployment = this.configService.getOrThrow('deployment');
-      const policies = new Set<string>(
-        [
-          deployment.hostStateNFT.policyId,
-          ...Object.values(deployment.validators).map((v: any) => v.scriptHash),
-          deployment.packetState?.state?.scriptHash,
-          deployment.packetState?.batch?.scriptHash,
-          deployment.packetState?.configToken?.policyId,
-        ].filter(Boolean),
-      );
-      const result: UtxoDto[] = [];
-      for (const tx of await source.blockTransactions(height))
-        for (const output of tx.outputs) {
-          for (const amount of output.amounts)
-            if (policies.has(amount.unit.slice(0, 56)) && BigInt(amount.quantity) > 0n)
-              result.push(this.restOutput(output, amount.unit));
-        }
-      return result;
+    return source.snapshot(height, async (anchor) => {
+      const transactions = await source.blockTransactions(height);
+      if (transactions.length !== anchor.tx_count || transactions.some((tx) => tx.block.hash !== anchor.hash)) {
+        throw new YaciRestHistoryChangedError('Yaci block changed during transaction lookup');
+      }
+      return transactions;
     });
+  }
+
+  private protocolOutputs(transactions: RestTransaction[]): UtxoDto[] {
+    const deployment = this.configService.getOrThrow('deployment');
+    const policies = new Set<string>(
+      [
+        deployment.hostStateNFT.policyId,
+        ...Object.values(deployment.validators).map((v: any) => v.scriptHash),
+        deployment.packetState?.state?.scriptHash,
+        deployment.packetState?.batch?.scriptHash,
+        deployment.packetState?.configToken?.policyId,
+      ].filter(Boolean),
+    );
+    const result: UtxoDto[] = [];
+    for (const tx of transactions)
+      for (const output of tx.outputs) {
+        for (const amount of output.amounts)
+          if (policies.has(amount.unit.slice(0, 56)) && BigInt(amount.quantity) > 0n)
+            result.push(this.restOutput(output, amount.unit));
+      }
+    return result;
   }
 
   async findUtxoByUnitAtOrBeforeBlockNo(unit: string, height: bigint): Promise<UtxoDto> {
@@ -1527,20 +1551,16 @@ export class YaciHistoryService implements HistoryService {
   }
 
   async findClientUtxosByBlockNo(height: number): Promise<UtxoDto[]> {
+    return this.clientOutputs(await this.findUtxosByBlockNo(height));
+  }
+
+  private clientOutputs(utxos: UtxoDto[]): UtxoDto[] {
     const deployment = this.configService.get('deployment');
     const prefix = this.lucidService.generateTokenName(deployment.hostStateNFT, CLIENT_PREFIX, 0n).slice(0, 40);
-    return (await this.findUtxosByBlockNo(height)).filter(
+    return utxos.filter(
       (output) =>
         output.assetsPolicy === deployment.validators.mintClientStt.scriptHash && output.assetsName.startsWith(prefix),
     );
-  }
-
-  async checkExistPoolUpdateByBlockNo(height: number): Promise<boolean> {
-    return (await this.restHistory().blockTransactions(height)).some((tx) => this.hasCertificate(tx, 'register'));
-  }
-
-  async checkExistPoolRetireByBlockNo(height: number): Promise<boolean> {
-    return (await this.restHistory().blockTransactions(height)).some((tx) => this.hasCertificate(tx, 'retire'));
   }
 
   private hasCertificate(tx: RestTransaction, kind: 'register' | 'retire'): boolean {

@@ -158,7 +158,7 @@ import {
 } from '@cardano-ibc/proto-types/build/ibc/applications/transfer/v1/query';
 import { Denom, Hop } from '@cardano-ibc/proto-types/build/ibc/applications/transfer/v1/token';
 import { DenomTraceService } from './denom-trace.service';
-import { HISTORY_SERVICE, HistoryBlock, HistoryService, HistoryTxEvidence } from './history.service';
+import { BlockEventData, HISTORY_SERVICE, HistoryBlock, HistoryService, HistoryTxEvidence } from './history.service';
 import {
   assertProofContextHostState,
   resolveProofContextForQuery,
@@ -1423,56 +1423,38 @@ export class QueryService {
       const mintChannelScriptHash = deploymentConfig.validators.mintChannelStt.scriptHash;
       const mintConnScriptHash = deploymentConfig.validators.mintConnectionStt.scriptHash;
 
-      const connectionBaseToken = hostStateNFT;
-      const channelBaseToken = hostStateNFT;
+      const block = await this.historyService.findBlockEventData(Number(height));
+      const txsResults = (
+        await Promise.all(
+          block.utxos
+            .filter((utxo) => [mintConnScriptHash, mintChannelScriptHash].includes(utxo.assetsPolicy))
+            .map((utxo) =>
+              utxo.assetsPolicy === mintConnScriptHash
+                ? this._parseEventConnection(utxo, hostStateNFT, mintConnScriptHash)
+                : this._parseEventChannel(utxo, hostStateNFT, mintChannelScriptHash),
+            ),
+        )
+      ).filter((result): result is ResponseDeliverTx => result !== null && result !== undefined);
 
-      const totalEventResults: ResponseDeliverTx[] = [];
-      for (const blockNo of [height]) {
-        // connection +channel
-        const utxosInBlock = await this.historyService.findUtxosByBlockNo(parseInt(blockNo.toString()));
-        const txsResults = (
-          await Promise.all(
-            utxosInBlock
-              .filter((utxo) => [mintConnScriptHash, mintChannelScriptHash].includes(utxo.assetsPolicy))
-              .map(async (utxo) => {
-                switch (utxo.assetsPolicy) {
-                  case mintConnScriptHash:
-                    return await this._parseEventConnection(utxo, connectionBaseToken, mintConnScriptHash);
-                  case mintChannelScriptHash:
-                    return await this._parseEventChannel(utxo, channelBaseToken, mintChannelScriptHash);
-                }
-              }),
-          )
-        ).filter((txsResult): txsResult is ResponseDeliverTx => txsResult !== null && txsResult !== undefined);
-
-        // client state + consensus state
-        const clientUtxos = await this.historyService.findClientUtxosByBlockNo(parseInt(blockNo.toString()));
-        const txsClientResults = await this._parseEventClient(clientUtxos);
-
-        // register/unregister event spo
-        const spoEvents = await this._querySpoEvents(BigInt(blockNo));
-        const laneTxHashes = [
-          ...new Set(
-            utxosInBlock
-              .filter((u) => u.assetsPolicy === deploymentConfig.packetState.state.scriptHash)
-              .map((u) => u.txHash),
-          ),
-        ];
-        const laneEvents = await Promise.all(
-          laneTxHashes.map(
-            async (txHash) => ({ code: 0, events: await this.packetState.events(txHash) }) as ResponseDeliverTx,
-          ),
-        );
-        const eventInBlock = [...txsClientResults, ...txsResults, ...laneEvents, ...spoEvents];
-        totalEventResults.push(...eventInBlock);
-      }
+      const txsClientResults = await this._parseEventClient(block.clientUtxos);
+      const laneTxHashes = new Set(
+        block.utxos
+          .filter((u) => u.assetsPolicy === deploymentConfig.packetState.state.scriptHash)
+          .map((u) => u.txHash),
+      );
+      const laneEvents = await Promise.all(
+        Array.from(
+          laneTxHashes,
+          async (txHash) => ({ code: 0, events: await this.packetState.events(txHash) }) as ResponseDeliverTx,
+        ),
+      );
 
       const blockResults: ResultBlockResults = {
         height: {
           revision_height: request.height,
           revision_number: BigInt(0),
         },
-        txs_results: totalEventResults,
+        txs_results: [...txsClientResults, ...txsResults, ...laneEvents, ...this.poolEvents(block)],
       } as unknown as ResultBlockResults;
 
       const responseBlockResults: QueryBlockResultsResponse = {
@@ -1555,35 +1537,11 @@ export class QueryService {
     }
   }
 
-  private async _querySpoEvents(height: bigint): Promise<ResponseDeliverTx[]> {
-    const txsResults: ResponseDeliverTx[] = [];
-    const hasEventRegister = await this.historyService.checkExistPoolUpdateByBlockNo(parseInt(height.toString()));
-    if (hasEventRegister) {
-      txsResults.push(<ResponseDeliverTx>{
-        code: 0,
-        events: [
-          {
-            type: EVENT_TYPE_SPO.REGISTER,
-            event_attribute: [],
-          },
-        ],
-      });
-    }
-
-    const hasEventUnRegister = await this.historyService.checkExistPoolRetireByBlockNo(parseInt(height.toString()));
-    if (hasEventUnRegister) {
-      txsResults.push(<ResponseDeliverTx>{
-        code: 0,
-        events: [
-          {
-            type: EVENT_TYPE_SPO.UNREGISTER,
-            event_attribute: [],
-          },
-        ],
-      });
-    }
-
-    return txsResults;
+  private poolEvents(block: BlockEventData): ResponseDeliverTx[] {
+    const types: string[] = [];
+    if (block.hasPoolRegistration) types.push(EVENT_TYPE_SPO.REGISTER);
+    if (block.hasPoolRetirement) types.push(EVENT_TYPE_SPO.UNREGISTER);
+    return types.map((type) => ({ code: 0, events: [{ type, event_attribute: [] }] }) as ResponseDeliverTx);
   }
 
   private async _parseEventConnection(
