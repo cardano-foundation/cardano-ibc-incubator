@@ -65,6 +65,13 @@ export type HistoryEpochContextAtBlock = {
   verificationContext: HistoryEpochVerificationContext;
 };
 
+export type BlockEventData = {
+  utxos: UtxoDto[];
+  clientUtxos: UtxoDto[];
+  hasPoolRegistration: boolean;
+  hasPoolRetirement: boolean;
+};
+
 export type HistoryService = {
   // Operator-trusted initialization only. Runtime verification uses destination history.
   findInitialPoolRegistryAtBlock(block: HistoryBlock, requiredPools?: string[]): Promise<PoolRegistryState>;
@@ -87,8 +94,7 @@ export type HistoryService = {
     referenceBlock: Pick<HistoryBlock, 'slotNo' | 'timestampUnixNs'>,
   ): Promise<Map<string, bigint>>;
   findClientUtxosByBlockNo(height: number): Promise<UtxoDto[]>;
-  checkExistPoolUpdateByBlockNo(height: number): Promise<boolean>;
-  checkExistPoolRetireByBlockNo(height: number): Promise<boolean>;
+  findBlockEventData(height: number): Promise<BlockEventData>;
   findTxByHash(hash: string): Promise<TxDto | null>;
   findIntentSpendingTransaction(hash: string, address: string): Promise<HistoryTxEvidence | null>;
   findTransactionEvidenceByHash(hash: string): Promise<HistoryTxEvidence | null>;

@@ -19,6 +19,7 @@ describe('QueryService packet event queries', () => {
   let service: QueryService;
   let configServiceMock: { get: jest.Mock };
   let historyServiceMock: {
+    findBlockEventData: jest.Mock;
     findTxByHash: jest.Mock;
     findClientUtxosByBlockNo: jest.Mock;
     findUtxosByBlockNo: jest.Mock;
@@ -76,6 +77,7 @@ describe('QueryService packet event queries', () => {
     };
 
     historyServiceMock = {
+      findBlockEventData: jest.fn(),
       findTxByHash: jest.fn(),
       findClientUtxosByBlockNo: jest.fn().mockResolvedValue([]),
       findUtxosByBlockNo: jest.fn(),
@@ -97,6 +99,33 @@ describe('QueryService packet event queries', () => {
       {} as IbcTreeCacheService,
       createTestTreeStore(),
       createPacketStateMock() as any,
+    );
+  });
+
+  it('preserves the event order and reads each packet transaction once per block', async () => {
+    const client = makeUtxo({ assetsPolicy: 'client-policy' });
+    const lane = makeUtxo({ assetsPolicy: 'lane-policy' });
+    historyServiceMock.findBlockEventData.mockResolvedValue({
+      utxos: [client, makeUtxo({ assetsPolicy: 'connection-policy' }), makeUtxo(), lane, { ...lane, outputIndex: 1 }],
+      clientUtxos: [client],
+      hasPoolRegistration: true,
+      hasPoolRetirement: true,
+    });
+    const result = (type: string) => ({ code: 0, events: [{ type, event_attribute: [] }] });
+    const clients = jest.spyOn(service as any, '_parseEventClient').mockResolvedValue([result('update_client')]);
+    jest.spyOn(service as any, '_parseEventConnection').mockResolvedValue(result('connection_open_ack'));
+    jest.spyOn(service as any, '_parseEventChannel').mockResolvedValue(result('channel_open_ack'));
+    const packets = jest.spyOn((service as any).packetState, 'events').mockResolvedValue(result('send_packet').events);
+
+    const response = await service.queryBlockResults({ height: 42n });
+
+    expect(historyServiceMock.findBlockEventData).toHaveBeenCalledTimes(1);
+    expect(historyServiceMock.findBlockEventData).toHaveBeenCalledWith(42);
+    expect(clients).toHaveBeenCalledWith([client]);
+    expect(packets).toHaveBeenCalledTimes(1);
+    expect(packets).toHaveBeenCalledWith(lane.txHash);
+    expect(response.block_results?.txs_results).toEqual(
+      ['update_client', 'connection_open_ack', 'channel_open_ack', 'send_packet', 'register', 'unregister'].map(result),
     );
   });
 
