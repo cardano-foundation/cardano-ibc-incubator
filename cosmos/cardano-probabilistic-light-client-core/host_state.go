@@ -17,7 +17,7 @@ import (
 // 1) state: HostState
 // 2) nft_policy: PolicyId (bytes)
 // 3) deployer: VerificationKeyHash (bytes)
-// 4) shutdown: ShutdownState
+// 4) Cardano-owned control state, decoded opaquely
 type HostStateDatum struct {
 	_         struct{}  `cbor:",toarray"`
 	State     HostState `cbor:"0"`

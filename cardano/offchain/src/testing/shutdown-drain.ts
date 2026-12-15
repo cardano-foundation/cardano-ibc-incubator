@@ -467,6 +467,13 @@ export async function checkShutdownDrain(
         emulator.now() + 60_000,
       );
     await (await newDeposit()).tx.complete({ localUPLCEval: true });
+    await f.mintLock("mint-lock");
+    laneDeployment.scripts[laneDeployment.scripts.length - 1] = await f.host();
+    await assertRejects(
+      async () => (await newDeposit()).tx.complete({ localUPLCEval: true }),
+      Error,
+      "failed script execution",
+    );
     await f.enter(graceDays);
     laneDeployment.scripts[laneDeployment.scripts.length - 1] = await f.host();
     await assertRejects(

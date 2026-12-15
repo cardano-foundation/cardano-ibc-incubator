@@ -33,6 +33,8 @@
     "./historyBootstrap": { "types": "./dist/historyBootstrap.d.ts", "default": "./dist/historyBootstrap.js" },
     "./tendermintCache": { "types": "./dist/tendermintCache.d.ts", "default": "./dist/tendermintCache.js" },
     "./tendermintCacheRouting": { "types": "./dist/tendermintCacheRouting.d.ts", "default": "./dist/tendermintCacheRouting.js" },
+    "./hostState": { "types": "./dist/hostState.d.ts", "default": "./dist/hostState.js" },
+    "./mintLock": { "types": "./dist/mintLock.d.ts", "default": "./dist/mintLock.js" },
     "./migrationRuntime": { "types": "./dist/migrationRuntime.d.ts", "default": "./dist/migrationRuntime.js" }
   },
   "typesVersions": {
@@ -54,6 +56,8 @@
       "historyBootstrap": ["dist/historyBootstrap.d.ts"],
       "tendermintCache": ["dist/tendermintCache.d.ts"],
       "tendermintCacheRouting": ["dist/tendermintCacheRouting.d.ts"],
+      "hostState": ["dist/hostState.d.ts"],
+      "mintLock": ["dist/mintLock.d.ts"],
       "migrationRuntime": ["dist/migrationRuntime.d.ts"]
     }
   },

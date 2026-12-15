@@ -34,7 +34,7 @@ validator packet_send(
         packet_batch.input_at(transaction, sequencer_ref).output,
       )
     expect
-      packet_config.active(transaction, config.host_policy) || list.all(
+      packet_config.issuance_open(transaction, config.host_policy) || list.all(
         intents,
         fn(ref) {
           expect intent: TransferIntent =

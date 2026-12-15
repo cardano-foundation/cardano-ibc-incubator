@@ -464,10 +464,11 @@ export const loadDeploymentPlan = async (
     "packet_lane_batch.packet_lane_batch.mint",
     "runtime",
     [
+      registryPolicy,
       mintChannel.hash,
       new Constr(0, Object.values(packetOperations).map((v) => v.hash)),
     ],
-    Data.Tuple([Data.Bytes(), Data.Any()]),
+    Data.Tuple([Data.Bytes(), Data.Bytes(), Data.Any()]),
   );
   const packetGuard = load(
     "packet_lane_guard.packet_lane_guard.spend",

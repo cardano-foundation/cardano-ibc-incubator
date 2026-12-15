@@ -491,7 +491,7 @@ Channels and denom traces are discovered at runtime through the planner and the 
 
 This guidance applies to the planned `v1.0.0` releases of the Cardano light client core and both ibc-go adapters. To test it before tags are published, build the destination application with the adapter and core from the same reviewed revision. Follow the [ibc-go v8 installation instructions](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) or the [ibc-go v10 installation instructions](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100).
 
-Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. Existing deployments also need a coordinated destination-chain binary upgrade. See the [v8 porting notes](../cosmos/cardano-probabilistic-light-client-v8/PORTING.md) or the [v10 porting notes](../cosmos/cardano-probabilistic-light-client-v10/PORTING.md).
+Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. Existing deployments also need a coordinated destination-chain binary upgrade. Both adapters follow the same [existing-client upgrade procedure](../cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client).
 
 The Hermes daemon automatically advances verified Cardano checkpoints before the client expires. Keep `mode.clients.enabled = true` and `mode.clients.refresh = true` in the Hermes configuration. The [tracked configuration](config/hermes-config.example.toml) already enables both. The old twenty-minute `hermes update client` shell loop is no longer required. Older application and relayer versions do not gain this behavior from a configuration change alone.
 

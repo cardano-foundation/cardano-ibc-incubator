@@ -1,4 +1,4 @@
-import { Constr, credentialToAddress, Data, getAddressDetails, validatorToScriptHash, type LucidEvolution, type Network, type TxBuilder, type UTxO } from '@lucid-evolution/lucid';
+import { Constr, credentialToAddress, Data, getAddressDetails, validatorToScriptHash, type LucidEvolution, type Network, type OutRef, type TxBuilder, type UTxO } from '@lucid-evolution/lucid';
 
 export class BridgeMigrationInProgressError extends Error {
   constructor() {
@@ -7,7 +7,10 @@ export class BridgeMigrationInProgressError extends Error {
   }
 }
 
+export type GovernanceAuthority = { address: string; refUtxo: OutRef };
+
 export type MigrationRuntimeConfig = {
+  governanceAuthority?: GovernanceAuthority;
   profile: 'cardano-ibc-compatible-v6';
   registryUnit: string;
   registryAddress: string;
@@ -32,7 +35,19 @@ export function requireMigrationConfig(value: unknown): MigrationRuntimeConfig {
     !Array.isArray(input.originalAddresses) || input.originalAddresses.length !== 5 || input.originalAddresses.some((a) => typeof a !== 'string' || !a)) {
     throw new Error('Unsupported or incomplete migration manifest; export the verified upgrade-capable deployment');
   }
-  return { profile: input.profile, registryUnit: input.registryUnit, registryAddress: input.registryAddress,
+  // Gateway discovery returns only the address and out-ref needed to build a vote.
+  const authority = input.governanceAuthority;
+  if (authority !== undefined && (
+    !authority || typeof authority.address !== 'string' || !authority.address ||
+    typeof authority.refUtxo?.txHash !== 'string' || !/^[a-f0-9]{64}$/.test(authority.refUtxo.txHash) ||
+    !Number.isSafeInteger(authority.refUtxo.outputIndex) || authority.refUtxo.outputIndex < 0
+  )) throw new Error('Invalid governance authority reference in bridge manifest');
+  return {
+    ...(authority && { governanceAuthority: {
+      address: authority.address,
+      refUtxo: { txHash: authority.refUtxo.txHash, outputIndex: authority.refUtxo.outputIndex },
+    } }),
+    profile: input.profile, registryUnit: input.registryUnit, registryAddress: input.registryAddress,
     generation: input.generation, compatibility: input.compatibility, originalAddresses: [...input.originalAddresses] };
 }
 
@@ -40,6 +55,44 @@ function record(data: Data, length: number, index = 0): Data[] {
   if (!(data instanceof Constr) || data.index !== index || data.fields.length !== length) throw new Error('Unsupported migration registry datum');
   return data.fields;
 }
+
+/** Read signer policy from the registry UTxO authenticated by migrationReference. */
+export function registryGovernance(reference: UTxO) {
+  const [, , , policy, nonce, , phase, emergency, authority] = record(
+    Data.from(reference.datum!),
+    9
+  );
+  const [signers, quorum, delay] = record(policy, 3);
+  const [, epoch, mask] = record(emergency, 4);
+  if (
+    !Array.isArray(signers) ||
+    !signers.every(
+      (key): key is string =>
+        typeof key === 'string' && /^[0-9a-f]{56}$/.test(key)
+    ) ||
+    typeof quorum !== 'bigint' ||
+    quorum < 1n ||
+    quorum > BigInt(signers.length) ||
+    typeof delay !== 'bigint' ||
+    typeof nonce !== 'bigint' ||
+    typeof epoch !== 'bigint' ||
+    typeof mask !== 'bigint' ||
+    typeof authority !== 'string' ||
+    !(phase instanceof Constr)
+  )
+    throw new Error('Invalid bridge governance policy');
+  return {
+    signers,
+    quorum: Number(quorum),
+    delay,
+    nonce,
+    epoch,
+    mask,
+    authority,
+    ready: phase.index === 0,
+  };
+}
+
 function credential(data: Data) {
   if (!(data instanceof Constr) || ![0, 1].includes(data.index) || data.fields.length !== 1 || typeof data.fields[0] !== 'string' || !/^[0-9a-f]{56}$/.test(data.fields[0])) throw new Error('Invalid registry address credential');
   return {type: data.index === 0 ? 'Key' as const : 'Script' as const, hash: data.fields[0]};

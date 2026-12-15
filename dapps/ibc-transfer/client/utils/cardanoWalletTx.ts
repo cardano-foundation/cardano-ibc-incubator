@@ -8,6 +8,7 @@ import {
 
 type CardanoWalletApi = {
   getChangeAddress?: () => Promise<string>;
+  getUnusedAddresses?: () => Promise<string[]>;
   getUsedAddresses?: () => Promise<string[]>;
   getUtxos?: () => Promise<string[] | undefined>;
   signTx: Function;
@@ -36,7 +37,7 @@ type EnabledCardanoWalletProvider = CardanoWalletProvider & {
   enable: () => Promise<CardanoWalletApi>;
 };
 
-function resolveCardanoProvider(
+export function resolveCardanoProvider(
   walletName?: string,
 ): EnabledCardanoWalletProvider {
   if (typeof window === 'undefined') {

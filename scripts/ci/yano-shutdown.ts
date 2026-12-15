@@ -1,3 +1,4 @@
+import { isShuttingDown } from "../../cardano/offchain/types/plutus/HostState.ts";
 import { deploymentFromManifest } from "../../cardano/offchain/src/deployment-artifacts.ts";
 // Run unchanged against a fresh deployment and each restored baseline.
 import { assert, assertEquals, assertRejects } from "@std/assert";
@@ -77,7 +78,7 @@ export async function testShutdown(
     gracePeriodMs: MIN_SHUTDOWN_GRACE_PERIOD_MS,
   });
   const after = await readHost();
-  if (after.datum.control.shutdown === "Active") {
+  if (!isShuttingDown(after.datum.control.shutdown)) {
     throw new Error("Shutdown transaction was not adopted");
   }
   assertEquals(after.datum.state.version, before.datum.state.version + 1n);

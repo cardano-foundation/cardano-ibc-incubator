@@ -1,10 +1,16 @@
 <p align="center">
-  <img src="docs/assets/readme/cardano-ibc-incubator-header.svg" alt="Cardano IBC Incubator" width="100%" />
+  <img src="docs/assets/readme/cardano-ibc-emblem.png" alt="Cardano IBC emblem" width="275" />
 </p>
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Status: Pre-production](https://img.shields.io/badge/Status-Pre--production-orange.svg)](#status)
-[![Docs: Architecture](https://img.shields.io/badge/Docs-Architecture-6b7280.svg)](#architecture)
+<h1 align="center">Cardano IBC Incubator</h1>
+
+<p align="center">The Cardano implementation of the IBC protocol</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="#status"><img src="https://img.shields.io/badge/Status-Pre--production-orange.svg" alt="Status: Pre-production" /></a>
+  <a href="#architecture"><img src="https://img.shields.io/badge/Docs-Architecture-6b7280.svg" alt="Docs: Architecture" /></a>
+</p>
 
 This is a work-in-progress implementation of IBC v1 for Cardano. It implements a Cardano-native realization of IBC protocol semantics for interoperability between Cardano and the Cosmos ecosystem. The bridge implements ICS-02 (clients), ICS-03 (connections), ICS-04 (channels and packets), ICS-20 (fungible token transfer), and the proof/path model of ICS-23 and ICS-24, while adapting Cardano to the IBC client model through the experimental `08-cardano-probabilistic` light client. The current light client has explicit observer and settlement-heuristic trust assumptions; it is not equivalent to a Tendermint light client or BFT finality.
 

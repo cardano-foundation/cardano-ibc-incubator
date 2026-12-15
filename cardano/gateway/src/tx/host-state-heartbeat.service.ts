@@ -92,7 +92,7 @@ export class HostStateHeartbeatService {
       return this.statusResponse(context, false, nextMidpoint - validity.validFromTime);
     }
 
-    if (context.hostStateDatum.control.shutdown !== 'Active') {
+    if (typeof context.hostStateDatum.control.shutdown === 'object' && 'ShuttingDown' in context.hostStateDatum.control.shutdown) {
       throw new GrpcFailedPreconditionException('HostState heartbeat is disabled while the bridge is shutting down');
     }
 

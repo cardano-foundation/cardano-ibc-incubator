@@ -2,6 +2,7 @@ import { readValidatorCache, validatorCacheToken } from "./tendermint-cache.ts";
 import {
   Data,
   fromText,
+  getAddressDetails,
   type LucidEvolution,
   type UTxO,
   validatorToScriptHash,
@@ -12,7 +13,7 @@ import {
   Registry,
   type RegistryRedeemer,
 } from "../types/plutus/Migration.ts";
-import { HostStateDatum } from "../types/plutus/HostState.ts";
+import { HostStateDatum, isShuttingDown } from "../types/plutus/HostState.ts";
 import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
 import { MigrationInventory } from "./migration-inventory.ts";
 import type { DeploymentPlan, PlannedValidator } from "./deployment-plan.ts";
@@ -140,6 +141,30 @@ async function referenceFor(
   );
 }
 
+async function clientCacheInput(
+  lucid: LucidEvolution,
+  baseline: DeploymentPlan,
+  references: UTxO[],
+  client: { policyId: string; name: string },
+  clientAddress: string,
+): Promise<MigrationInputs["clientCache"]> {
+  if (!baseline.cacheMint || !baseline.cacheSpend) return undefined;
+  const token = validatorCacheToken(client, baseline.cacheMint.hash);
+  const utxo = await lucid.utxoByUnit(token.policyId + token.name);
+  const credential = getAddressDetails(utxo.address).paymentCredential;
+  if (
+    credential?.type !== "Script" ||
+    credential.hash !== baseline.cacheSpend.hash
+  ) {
+    throw new Error("Migrating client cache is at an unauthenticated address");
+  }
+  return {
+    utxo,
+    cache: readValidatorCache(utxo, client, token.policyId, clientAddress),
+    reference: await referenceFor(lucid, references, baseline.cacheSpend.hash),
+  };
+}
+
 export async function prepareMigration(
   lucid: LucidEvolution,
   deployment: DeploymentTemplate,
@@ -154,7 +179,7 @@ export async function prepareMigration(
   const hostUtxo = await lucid.utxoByUnit(registry.host_policy + HOST_NAME);
   const host = Data.from(hostUtxo.datum!, HostStateDatum);
   const registration = host.control.port_registry.get(fromText("transfer"));
-  if (!registration || host.control.shutdown !== "Active") {
+  if (!registration || isShuttingDown(host.control.shutdown)) {
     throw new Error("Active authenticated transfer port is required");
   }
   const root = await lucid.utxoByUnit(unitOf(registration.module_token));
@@ -269,7 +294,7 @@ export async function authorizeMigration(
   const transferCredential =
     observed.registry.current.addresses[4].payment_credential;
   if (
-    !registration || state.control.shutdown !== "Active" ||
+    !registration || isShuttingDown(state.control.shutdown) ||
     state.nft_policy !== observed.registry.host_policy ||
     !("Script" in transferCredential) ||
     registration.module_script_hash !== transferCredential.Script[0]
@@ -374,6 +399,37 @@ export async function nextMigrationStep(
         referenceFor(lucid, references, hash)
       ),
     );
+    // Discover unusable caches while the proposal can still be cancelled.
+    // Fetch them again during MoveCore because ordinary updates may turn them over.
+    if (baseline.cacheMint && baseline.cacheSpend) {
+      const clientAddress = bech32Address(
+        network,
+        registry.current.addresses[1],
+      );
+      for (
+        let sequence = 0n;
+        sequence < host.state.next_client_sequence;
+        sequence++
+      ) {
+        const name = await generateTokenName(
+          { policy_id: registry.host_policy, name: HOST_NAME },
+          fromText("ibc_client"),
+          sequence,
+        );
+        const client = { policyId: registry.identity.client_policy, name };
+        const utxo = await lucid.utxoByUnit(client.policyId + name);
+        if (utxo.address !== clientAddress) {
+          throw new Error("Migrating client is at an unauthenticated address");
+        }
+        await clientCacheInput(
+          lucid,
+          baseline,
+          references,
+          client,
+          clientAddress,
+        );
+      }
+    }
     action = "Begin";
   } else {
     const phase = registry.phase.Moving;
@@ -401,29 +457,14 @@ export async function nextMigrationStep(
         phase.next[key],
       );
       await withObject(policy + name, role + 1);
-      if (role === 0 && baseline.cacheMint && baseline.cacheSpend) {
-        const client = { policyId: policy, name };
-        const token = validatorCacheToken(client, baseline.cacheMint.hash);
-        const utxo = await lucid.utxoByUnit(token.policyId + token.name);
-        if (utxo.address !== baseline.cacheSpend.address) {
-          throw new Error(
-            "Migrating client cache is at an unauthenticated address",
-          );
-        }
-        inputs.clientCache = {
-          utxo,
-          cache: readValidatorCache(
-            utxo,
-            client,
-            token.policyId,
-            inputs.object!.address,
-          ),
-          reference: await referenceFor(
-            lucid,
-            references,
-            baseline.cacheSpend.hash,
-          ),
-        };
+      if (role === 0) {
+        inputs.clientCache = await clientCacheInput(
+          lucid,
+          baseline,
+          references,
+          { policyId: policy, name },
+          inputs.object!.address,
+        );
       }
       action = { MoveCore: { role: BigInt(role + 1) } };
     } else if (!phase.module_moved) {

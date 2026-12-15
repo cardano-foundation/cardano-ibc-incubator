@@ -64,12 +64,14 @@ fn compare_port_keys_for_insertion(
 /// ShutdownState controls whether the bridge accepts new user-facing work.
 ///
 /// `Active` is the normal operating mode. `ShuttingDown` is entered by the
-/// trusted deployment key and lets users drain/refund existing state before
+/// deployer and governance quorum and lets users drain/refund existing state before
 /// protocol-owned min-ADA can be reclaimed.
-/// `initiated_at` is the shutdown transaction's latest valid time.
+/// MintLocked and MintUnlockPending allow voucher returns and settlement.
 pub type ShutdownState {
   Active
   ShuttingDown { initiated_at: Int, grace_period_end: Int }
+  MintLocked
+  MintUnlockPending { ready_at: Int, registry_nonce: Int, emergency_epoch: Int }
 }
 
 // Frozen public commitment primitive. Keep its fields and order unchanged.
@@ -140,17 +142,24 @@ pub type HostStateDatum {
 }
 
 pub fn is_active(shutdown: ShutdownState) -> Bool {
-  when shutdown is {
-    Active -> True
-    ShuttingDown { .. } -> False
-  }
+  !is_shutting_down(shutdown)
 }
 
 pub fn is_shutting_down(shutdown: ShutdownState) -> Bool {
   when shutdown is {
-    Active -> False
     ShuttingDown { .. } -> True
+    _ -> False
   }
+}
+
+/// Both packet lanes and the transfer module read this from the authenticated HostState.
+pub fn issuance_open_for_datum(raw: Data) -> Bool {
+  expect Some(control) =
+    list.at(builtin.snd_pair(builtin.un_constr_data(raw)), 3)
+  expect Some(shutdown) =
+    list.at(builtin.snd_pair(builtin.un_constr_data(control)), 1)
+  let active: Data = Active
+  shutdown == active
 }
 
 /// Validate initial HostState datum at genesis/deployment
@@ -445,7 +454,7 @@ pub fn validate_shutdown_authority(
 ) -> Bool {
   when datum.control.shutdown is {
     ShuttingDown { grace_period_end, .. } -> valid_from >= grace_period_end
-    Active -> False
+    _ -> False
   }
 }
 

@@ -22,10 +22,15 @@ import {
   walletFromSeed,
 } from "@lucid-evolution/lucid";
 import { Emulator } from "@lucid-evolution/provider";
-import { createDeployment, DeploymentIbcTree } from "../deployment.ts";
+import {
+  createDeployment,
+  DeploymentIbcTree,
+  type DeploymentOptions,
+} from "../deployment.ts";
 import { EMULATOR_ENV } from "../constants.ts";
 import {
   HostStateDatum,
+  isShuttingDown,
   ModuleRegistrationSchema,
 } from "../../types/plutus/HostState.ts";
 
@@ -33,6 +38,7 @@ import { HostStateRedeemer } from "../../types/plutus/HostStateRedeemer.ts";
 import {
   buildEnterShutdownTx,
   buildFinalizeShutdownTx,
+  buildMintLockTx,
   buildReclaimRecoveryStakeTx,
   partitionShutdownReferences,
 } from "../../scripts/shutdown-deployment.ts";
@@ -110,10 +116,13 @@ export type ClientBootstrap = {
   timestamp: bigint;
   nextValidatorsHash: string;
   cacheLeaves: CacheLeaf[];
+  cacheAddress?: string;
 };
 
 /** A real deployment funded only at genesis; every subsequent output is submitted. */
-export async function deploymentScenario(options: { now?: number } = {}) {
+export async function deploymentScenario(
+  options: { now?: number; migration?: DeploymentOptions["migration"] } = {},
+) {
   const seedPhrase = "abandon ".repeat(11) + "about";
   const address = walletFromSeed(seedPhrase, { network: "Custom" }).address;
   const initialLovelace = 10_000_000_000n;
@@ -180,7 +189,7 @@ export async function deploymentScenario(options: { now?: number } = {}) {
   try {
     const deployment = await createDeployment(lucid, EMULATOR_ENV, {
       heartbeatSchedule: { epochOriginMs: 0, epochLengthMs: 3_600_000 },
-      migration: await testDeploymentGovernance(lucid),
+      migration: options.migration ?? await testDeploymentGovernance(lucid),
     });
     registryReferences = await shutdownRegistryReference(lucid, deployment);
     lucid.overrideUTxOs(await emulator.getUtxos(address));
@@ -309,10 +318,14 @@ export async function deploymentScenario(options: { now?: number } = {}) {
           }
           creation = creation.readFrom([cached.cacheMint.refUtxo])
             .mintAssets({ [cache.tokenUnit]: 1n }, cache.mintRedeemer)
-            .pay.ToContract(cached.cacheSpend.address, {
-              kind: "inline",
-              value: cache.datum,
-            }, { [cache.tokenUnit]: 1n });
+            .pay.ToContract(
+              bootstrap?.cacheAddress ?? cached.cacheSpend.address,
+              {
+                kind: "inline",
+                value: cache.datum,
+              },
+              { [cache.tokenUnit]: 1n },
+            );
         }
         await api.submit(
           creation
@@ -601,7 +614,7 @@ export async function deploymentScenario(options: { now?: number } = {}) {
       async rejectPrematureCleanup(secondsBeforeEnd?: number) {
         const datum = await hostDatum();
         if (secondsBeforeEnd !== undefined) {
-          assert(datum.control.shutdown !== "Active");
+          assert(isShuttingDown(datum.control.shutdown));
           const target =
             Number(datum.control.shutdown.ShuttingDown.grace_period_end) -
             secondsBeforeEnd * 1000;
@@ -648,6 +661,17 @@ export async function deploymentScenario(options: { now?: number } = {}) {
           ]),
         );
       },
+      async mintLock(
+        command: "mint-lock" | "propose-mint-unlock" | "apply-mint-unlock",
+      ) {
+        const signers = command === "apply-mint-unlock"
+          ? []
+          : [(await hostDatum()).deployer];
+        await api.submit(
+          await buildMintLockTx(lucid, deployment, command, signers),
+          command,
+        );
+      },
       async enter(days: number) {
         await (await buildEnterShutdownTx(lucid, deployment, {
           gracePeriodMs: days * 86_400_000,
@@ -657,7 +681,7 @@ export async function deploymentScenario(options: { now?: number } = {}) {
       },
       async waitForGrace() {
         const datum = await hostDatum();
-        assert(datum.control.shutdown !== "Active");
+        assert(isShuttingDown(datum.control.shutdown));
         emulator.awaitSlot(
           Math.max(
             0,

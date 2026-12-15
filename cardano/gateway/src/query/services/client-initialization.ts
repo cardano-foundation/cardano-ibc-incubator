@@ -83,7 +83,8 @@ export async function encodeInitialClient(
         client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64'),
         consensus_state: Buffer.from(ConsensusState.encode(consensus).finish()).toString('base64'),
         mithril_aggregator: mithrilAggregator,
-        mithril_gas_limit: process.env.CARDANO_MITHRIL_PREPARATION_GAS_LIMIT,
+        // A synthetic certificate used 38.84M gas in #1284. We haven't seen that cost on mainnet or preprod.
+        mithril_gas_limit: process.env.CARDANO_MITHRIL_PREPARATION_GAS_LIMIT ?? '50000000',
       }),
     );
   });

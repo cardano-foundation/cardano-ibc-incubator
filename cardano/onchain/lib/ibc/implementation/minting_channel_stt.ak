@@ -1,3 +1,4 @@
+use aiken/builtin
 use aiken/collection/dict
 // IBC Channel Minting Validator - STT Architecture
 
@@ -46,9 +47,6 @@ use ibc/core/ics_024_host_requirements/channel_keys as host_chan_keys
 use ibc/core/ics_025_handler_interface/host_state.{
   HostStateDatum, host_state_token_name,
 }
-use ibc/core/ics_025_handler_interface/host_state_redeemer.{
-  CreateChannel, HostStateRedeemer,
-}
 use ibc/utils/shutdown
 use ibc/utils/text_bytes
 use ibc/utils/validator_utils
@@ -72,8 +70,7 @@ fn spent_host_state_for_create_channel(
   expect Some(spend_redeemer) =
     pairs.get_first(redeemers, Spend(host_state_input.output_reference))
   // The HostState validator checks the contents; require its exact operation.
-  expect CreateChannel { .. }: HostStateRedeemer = spend_redeemer
-  True
+  builtin.fst_pair(builtin.un_constr_data(spend_redeemer)) == 2
 }
 
 pub fn validate(

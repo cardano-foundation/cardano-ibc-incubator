@@ -109,6 +109,7 @@
   "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/crypto": {
     "imports": [
       "bytes",
+      "encoding",
       "encoding/binary",
       "encoding/json",
       "errors",

@@ -41,6 +41,29 @@ func TestExtractIbcStateRootFromFourFieldHostStateDatum(t *testing.T) {
 	}
 }
 
+func TestExtractIbcStateRootDuringMintLock(t *testing.T) {
+	root := bytes.Repeat([]byte{0x42}, 32)
+	policy := bytes.Repeat([]byte{0x24}, 28)
+	record := func(fields ...any) cbor.Tag { return cbor.Tag{Number: 121, Content: fields} }
+	state := record(7, root, 0, 0, 0, []uint64{}, 1000)
+	for name, mode := range map[string]cbor.Tag{
+		"locked":  {Number: 123, Content: []uint64{}},
+		"pending": {Number: 124, Content: []uint64{86402000, 1, 2}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			control := record(map[string]any{}, mode, 0, 0, 0, 1000)
+			encoded, err := cbor.Marshal(record(state, policy, policy, control))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ExtractIbcStateRootFromHostStateDatum(encoded, policy)
+			if err != nil || !bytes.Equal(got, root) {
+				t.Fatalf("got root %x, error %v", got, err)
+			}
+		})
+	}
+}
+
 func TestExtractIbcStateRootRejectsUnexpectedNftPolicy(t *testing.T) {
 	root := bytes.Repeat([]byte{0x42}, 32)
 	nftPolicy := bytes.Repeat([]byte{0x24}, 28)

@@ -49,6 +49,7 @@ import {
 } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
 import type { Height } from '@cardano-ibc/proto-types/build/ibc/core/client/v1/client';
 import type { DeploymentConfig } from '../config/bridge-manifest';
+import type { HostStateDatum } from '../shared/types/host-state-datum';
 import type { ChannelDatum } from '../shared/types/channel/channel-datum';
 import type { ConnectionDatum } from '../shared/types/connection/connection-datum';
 import { LucidService } from '../shared/modules/lucid/lucid.service';
@@ -123,7 +124,9 @@ export class PacketLaneService {
     const scripts = [
       await this.lucid.findUtxoByUnit(config.configToken.policyId + config.configToken.name),
       await this.lucid.findUtxoByUnit(manifest.hostStateNFT.policyId + manifest.hostStateNFT.name),
+      await this.lucid.findUtxoByUnit(manifest.migration.registryUnit),
     ];
+    const host = await this.lucid.decodeDatum<HostStateDatum>(scripts[1].datum!, 'host_state');
     const operations: PacketLaneDeployment['operations'] = {};
     const operationRefs = await this.lucid.lucid.utxosByOutRef(Object.values(config.operations).map((v) => v.refUtxo));
     for (const [name, validator] of Object.entries(config.operations)) {
@@ -146,6 +149,7 @@ export class PacketLaneService {
     ]);
     return {
       operations,
+      issuanceOpen: host.control.shutdown === 'Active',
       proofVerifier,
       ...(membershipVerifier ? { membershipVerifier } : {}),
       voucherPolicy: manifest.validators.mintVoucher.scriptHash,
@@ -364,7 +368,8 @@ export class PacketLaneService {
     const now = Date.now();
     for (const [ref, until] of this.deferredIntents) if (until <= now) this.deferredIntents.delete(ref);
     const ref = (input: UTxO) => `${input.txHash}#${input.outputIndex}`;
-    const pending = (await this.lucid.lucid.utxosAt(deployment.guardAddress))
+    const candidates = await this.lucid.lucid.utxosAt(deployment.guardAddress);
+    const pending = candidates
       .filter((input) => {
         if (!input.datum) return false;
         let datum: Data;
@@ -384,6 +389,11 @@ export class PacketLaneService {
       .filter((input) => usableTransferIntent(input, deployment, 0))
       .sort((a, b) => a.txHash.localeCompare(b.txHash) || a.outputIndex - b.outputIndex);
     if (request.intent_tx_hash && !pending.some((input) => input.txHash === request.intent_tx_hash)) {
+      if (deployment.issuanceOpen === false && candidates.some((input) =>
+        input.txHash === request.intent_tx_hash && usableTransferIntent(input, { ...deployment, issuanceOpen: true }, 0),
+      )) {
+        throw new ConflictException('New voucher issuance is locked. The owner can cancel this funded intent.');
+      }
       const resolved = await this.resolveConsumedIntent(deployment, request.channel_id, request.intent_tx_hash);
       if (resolved.stage === 'pending')
         throw new Error(

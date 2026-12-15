@@ -1,6 +1,7 @@
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import {
   Constr,
+  credentialToAddress,
   Data,
   fromText,
   getAddressDetails,
@@ -13,6 +14,7 @@ import {
   nextMigrationStep,
   prepareMigration,
 } from "./migration.ts";
+import { readRegistry } from "./migration-transactions.ts";
 import {
   publishMigration,
   verifyAndInstallMigration,
@@ -23,6 +25,7 @@ import {
   cacheRecord,
   compactStateSiblings,
   decodeCachedUpdate,
+  encodeValidatorCache,
   prepareCachedHeader,
   readValidatorCache,
   validatorCacheToken,
@@ -44,8 +47,10 @@ import adjacent from "../scripts/fixtures/tendermint-adjacent.json" with {
 const record = (...fields: Data[]) => new Constr(0, fields);
 const encode = (data: Data) => Data.to(data);
 
-Deno.test("production operator migrates a created client, populated cache, connection and channel before a signed client update", async () => {
-  const legacy = Data.from(adjacent.spend_client_redeemer_cbor) as Constr<Data>;
+async function migratePopulatedClient(stakedCache: boolean) {
+  const legacy = Data.from(adjacent.spend_client_redeemer_cbor) as Constr<
+    Data
+  >;
   const header = (legacy.fields[0] as Constr<Data>).fields[0] as Constr<Data>;
   const signed = header.fields[0] as Constr<Data>;
   const tm = signed.fields[0] as Constr<Data>;
@@ -73,6 +78,12 @@ Deno.test("production operator migrates a created client, populated cache, conne
       timestamp: BigInt(adjacent.trusted_timestamp_override_ns),
       nextValidatorsHash: tm.fields[7] as string,
       cacheLeaves: leaves,
+      cacheAddress: stakedCache
+        ? credentialToAddress("Custom", {
+          type: "Script",
+          hash: deployment.cachedTendermint!.validators.cacheSpend.scriptHash,
+        }, { type: "Key", hash: "cd".repeat(28) })
+        : undefined,
     });
     const hostUnit = deployment.hostStateNFT!.policyId +
       deployment.hostStateNFT!.name;
@@ -145,6 +156,63 @@ Deno.test("production operator migrates a created client, populated cache, conne
     }, [getAddressDetails(f.address).paymentCredential!.hash]);
     await f.submit(approved.tx, "authorize migration");
     emulator.awaitSlot(86_500);
+    if (stakedCache) {
+      const entry =
+        emulator.ledger[beforeCache.txHash + beforeCache.outputIndex];
+      const registryUnit = deployment.migration!.registryUnit;
+      const expectBeforeBeginFailure = async (message?: string) => {
+        lucid.clearUTxOOverride();
+        await assertRejects(
+          () => nextMigrationStep(lucid, deployment, artifact, timing()),
+          Error,
+          message,
+        );
+        const registry = readRegistry(
+          await lucid.utxoByUnit(registryUnit),
+          registryUnit,
+        );
+        assert(
+          typeof registry.phase === "object" && "Proposed" in registry.phase,
+        );
+        assertEquals(
+          (await lucid.utxoByUnit(hostUnit)).address,
+          deployment.validators.hostStateStt.address,
+        );
+      };
+      entry.spent = true;
+      await expectBeforeBeginFailure();
+      entry.spent = false;
+      entry.utxo = { ...beforeCache, address: f.address };
+      await expectBeforeBeginFailure(
+        "Migrating client cache is at an unauthenticated address",
+      );
+      entry.utxo = {
+        ...beforeCache,
+        address: credentialToAddress("Custom", {
+          type: "Script",
+          hash: "ef".repeat(28),
+        }),
+      };
+      await expectBeforeBeginFailure(
+        "Migrating client cache is at an unauthenticated address",
+      );
+      entry.utxo = {
+        ...beforeCache,
+        datum: encodeValidatorCache({ ...cache, clientAddress: f.address }),
+      };
+      await expectBeforeBeginFailure(
+        "Validator cache identity does not match the subject client",
+      );
+      entry.utxo = beforeCache;
+      const cacheReference =
+        deployment.cachedTendermint!.validators.cacheSpend.refUtxo;
+      const referenceEntry =
+        emulator.ledger[cacheReference.txHash + cacheReference.outputIndex];
+      const originalReference = referenceEntry.utxo;
+      referenceEntry.utxo = { ...originalReference, scriptRef: undefined };
+      await expectBeforeBeginFailure("Missing canonical reference script");
+      referenceEntry.utxo = originalReference;
+    }
     const moves: string[] = [];
     for (;;) {
       lucid.clearUTxOOverride();
@@ -189,6 +257,7 @@ Deno.test("production operator migrates a created client, populated cache, conne
     }
     const movedClient = await lucid.utxoByUnit(clientUnit);
     const movedCache = await lucid.utxoByUnit(cacheUnit);
+    assertEquals(movedCache.address, beforeCache.address);
     assertEquals(movedCache.assets, beforeCache.assets);
     assertEquals(
       readValidatorCache(
@@ -312,7 +381,10 @@ Deno.test("production operator migrates a created client, populated cache, conne
       ).collectFrom([movedClient], prepared.redeemer)
         .collectFrom([movedCache], Data.void())
         .withdraw(
-          validatorToRewardAddress("Custom", cached.update.refUtxo.scriptRef!),
+          validatorToRewardAddress(
+            "Custom",
+            cached.update.refUtxo.scriptRef!,
+          ),
           0n,
           encode(old.fields[1]),
         )
@@ -348,11 +420,18 @@ Deno.test("production operator migrates a created client, populated cache, conne
       prepared.nextCacheDatum,
     );
     assertEquals(
-      Data.from((await lucid.utxoByUnit(hostUnit)).datum!, HostStateDatum).state
+      Data.from((await lucid.utxoByUnit(hostUnit)).datum!, HostStateDatum)
+        .state
         .ibc_state_root,
       await tree.getRoot(),
     );
   } finally {
     f.dispose();
   }
-});
+}
+
+Deno.test("production operator migrates a created client, populated cache, connection and channel before a signed client update", () =>
+  migratePopulatedClient(false));
+
+Deno.test("production operator preflights and migrates a created client with a staked cache before a signed client update", () =>
+  migratePopulatedClient(true));

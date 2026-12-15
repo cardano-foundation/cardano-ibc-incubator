@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import { Constr, Data, fromText, type UTxO } from "@lucid-evolution/lucid";
 import {
   buildPacketAcknowledgement,
@@ -81,7 +81,7 @@ export async function checkVoucherDrain(
       expected,
     );
   };
-  await f.submit(
+  const receive = async () =>
     (await buildPacketReceive(
       lucid,
       lane,
@@ -91,14 +91,37 @@ export async function checkVoucherDrain(
       [],
       emulator.now(),
       emulator.now() + 60_000,
-    )).tx,
-    "receive user voucher",
-  );
-  assertSupply(amount);
-  await f.enter(1);
-  await f.waitForGrace();
+    )).tx;
+  await (await receive()).complete();
+  await f.mintLock("mint-lock");
   await setHost();
-  const rejectCleanup = async () => {
+  await assertRejects(
+    async () => (await receive()).complete(),
+    Error,
+    "failed script execution",
+  );
+  await f.mintLock("propose-mint-unlock");
+  await setHost();
+  await assertRejects(
+    async () => (await receive()).complete(),
+    Error,
+    "failed script execution",
+  );
+  await assertRejects(() => f.mintLock("apply-mint-unlock"), Error, "delay");
+  const mode = (await f.hostDatum()).control.shutdown;
+  assert(typeof mode === "object" && "MintUnlockPending" in mode);
+  emulator.awaitSlot(
+    Math.ceil(
+      (Number(mode.MintUnlockPending.ready_at) - emulator.now()) / 1000,
+    ),
+  );
+  await f.mintLock("apply-mint-unlock");
+  await setHost();
+  await f.submit(await receive(), "receive user voucher after reopening");
+  assertSupply(amount);
+  await f.mintLock("mint-lock");
+  await setHost();
+  const rejectCleanup = async (expectedError: string) => {
     const groups = await scanDeploymentState(lucid, deployment);
     for (
       const group of groups.filter((g) =>
@@ -117,7 +140,7 @@ export async function checkVoucherDrain(
             await lucid.utxoByUnit(deployment.modules.transfer.identifier),
           )).complete({ localUPLCEval: true }),
         Error,
-        "failed script execution",
+        expectedError,
       );
     }
     await assertRejects(
@@ -133,7 +156,7 @@ export async function checkVoucherDrain(
       Error,
     );
   };
-  await rejectCleanup();
+  await rejectCleanup("shutdown grace period");
   const send = async () => {
     lucid.selectWallet.fromSeed(userSeed, { addressType: "Enterprise" });
     lucid.clearUTxOOverride();
@@ -160,7 +183,7 @@ export async function checkVoucherDrain(
       emulator.now(),
       emulator.now() + 60_000,
     );
-    await f.submit(batch.tx, "return vouchers during shutdown");
+    await f.submit(batch.tx, "return vouchers while issuance is locked");
     assertSupply(0n);
     return batch.packets[0];
   };
@@ -211,10 +234,22 @@ export async function checkVoucherDrain(
     );
   };
   const first = await send();
-  await rejectCleanup();
+  await rejectCleanup("shutdown grace period");
   await settle(first, false);
   assertSupply(amount);
-  await rejectCleanup();
+  await rejectCleanup("shutdown grace period");
+  await f.enter(1);
+  await f.waitForGrace();
+  await setHost();
+  await assertRejects(
+    () => f.mintLock("propose-mint-unlock"),
+    Error,
+    "permanent",
+  );
+  await rejectCleanup("failed script execution");
+  const rejected = await send();
+  await settle(rejected, false);
+  assertSupply(amount);
   const retry = await send();
   await settle(retry, true);
   assertSupply(0n);

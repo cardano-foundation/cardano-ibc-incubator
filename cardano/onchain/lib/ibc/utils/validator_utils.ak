@@ -28,7 +28,7 @@ use ibc/core/ics_004/channel_redeemer.{SpendChannelRedeemer}
 use ibc/core/ics_005/types/ibc_module_redeemer.{IBCModuleRedeemer}
 use ibc/core/ics_005/types/keys as port_keys
 use ibc/core/ics_025_handler_interface/host_state.{
-  HostStateDatum, ModuleRegistration, host_state_token_name, is_active,
+  HostStateDatum, ModuleRegistration, host_state_token_name,
 }
 
 pub type ExpectedHostStateRedeemer {
@@ -674,16 +674,6 @@ pub fn require_host_state_redeemer(
     )
 
   (host_input, host_output)
-}
-
-pub fn get_host_state_datum(input: Input) -> HostStateDatum {
-  expect host_state_datum: HostStateDatum = get_inline_datum(input.output)
-  host_state_datum
-}
-
-pub fn require_active_host_state(input: Input) {
-  let host_state_datum = get_host_state_datum(input)
-  expect host_state_datum.control.shutdown |> is_active
 }
 
 pub fn compare_purpose(_key1: ScriptPurpose, _key2: ScriptPurpose) -> Ordering {

@@ -141,6 +141,14 @@ async function encodeHostStateDatum(
             grace_period_end: Data.Integer(),
           }),
         }),
+        Data.Literal('MintLocked'),
+        Data.Object({
+          MintUnlockPending: Data.Object({
+            ready_at: Data.Integer(),
+            registry_nonce: Data.Integer(),
+            emergency_epoch: Data.Integer(),
+          }),
+        }),
       ]),
       live_clients: Data.Integer(),
       live_connections: Data.Integer(),
@@ -186,6 +194,14 @@ async function decodeHostStateDatum(
           ShuttingDown: Data.Object({
             initiated_at: Data.Integer(),
             grace_period_end: Data.Integer(),
+          }),
+        }),
+        Data.Literal('MintLocked'),
+        Data.Object({
+          MintUnlockPending: Data.Object({
+            ready_at: Data.Integer(),
+            registry_nonce: Data.Integer(),
+            emergency_epoch: Data.Integer(),
           }),
         }),
       ]),
@@ -462,6 +478,11 @@ async function encodeHostStateRedeemer(
     Data.Literal('FinalizeShutdown'),
     Data.Literal('Heartbeat'),
     Data.Literal('AuthorizeFinalization'),
+    Data.Object({ RetireState: Data.Object({ kind: Data.Integer(), token_name: Data.Bytes() }) }),
+    Data.Literal('UpgradeChannel'),
+    Data.Literal('EnableMintLock'),
+    Data.Literal('ProposeMintUnlock'),
+    Data.Literal('ApplyMintUnlock'),
   ]);
   return Data.to(data, HostStateRedeemerSchema as any, { canonical: true });
 }

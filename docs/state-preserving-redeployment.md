@@ -14,6 +14,8 @@ Approval freezes creation of core objects and escrow shards while otherwise perm
 
 Sequential counters account for every client, connection and channel. A committed escrow inventory removes each remaining entry only when its actual shard moves. Activation requires complete counters and an empty remaining inventory. It verifies the exact transfer-application registration and corresponding commitment update. Other committed content and pending refund/remint obligations remain intact. Shutdown and retirement are disabled so cleanup cannot bypass this accounting.
 
+Before `Begin`, the executor checks every client cache's identity, payment script credential and required reference script. A valid cache may have a staking credential. Its full address is preserved when its client binding changes during migration. Caches are read again for each client move so preflight does not pin an old UTxO.
+
 The supported counterparty is the repository's ibc-go v8 classic ICS-20 chain with its stake-weighted probabilistic Cardano client. It recognizes the unchanged HostState identity and proof format. Gateway and Hermes follow authenticated address history and retain historical proofs. Generic channel upgrades are unsupported. The same mechanism supports subsequent successors.
 
 Unlike an EVM proxy switch, custody moves between actual spending addresses over multiple transactions. Ordinary traffic pauses during handover. Cancellation is available before migration begins, but there is no general undo afterward. The counterparty continues running, so packets can time out and clients can expire. Governance remains trusted to approve safe code. Preserving assets during migration cannot prevent a malicious successor from stealing later, and faults in immutable policies or the migration mechanism may be unrecoverable.
@@ -30,6 +32,14 @@ Every deployment uses the governed upgradeable model. Supply `MIGRATION_GOVERNAN
 
 Initial deployments save their plan and signed transactions in `cardano/offchain/deployments/recovery/journal.json` before broadcasting. Keep that directory and rerun the same deployment command after an interruption. Recovery requires the same wallet, network, governance, protocol parameters and deployment code, checks recorded confirmations against chain history, and resends saved transaction bytes when needed. It does not rebuild an expired or conflicting transaction. Set `DEPLOYMENT_JOURNAL_DIR` to a new directory only when deliberately creating a separate bridge, including a forced Caribic redeployment. Never delete an interrupted deployment's journal to retry it. `DEPLOYMENT_PLAN_OUTPUT` remains an optional inventory export and is not the recovery journal.
 
+
+## MintLock
+
+On a bridge deployed with the MintLock governance authority, the governance quorum can stop new voucher issuance in either direction. Voucher returns, acknowledgements and refunds can continue whenever migration and emergency rules allow them. A packet already sent from Cardano can still settle on the counterparty. A blocked incoming packet can time out on its source chain.
+
+Governors can also open `/admin` in the dApp. Choose a funded governor wallet and the keys that will sign, then share the link. Every signer reviews the same transaction. If its inputs change or it expires before submission, prepare a new transaction and collect fresh signatures.
+
+From `cardano/offchain` run `deno task shutdown:deployment mint-lock --signers <governor-key-hashes> --out <unsigned.json>`. Supply a funded `MINTLOCK_FEE_ADDRESS` or `MIGRATION_EXECUTOR_SK` and use the same signing procedure as for shutdown. Only the governance quorum and the fee inputs need signatures. To reopen issuance use `propose-mint-unlock` with a fresh quorum vote and then `apply-mint-unlock --out <unsigned.json>` after the governance delay. Another lock vote cancels a pending reopening. Governance can lock during a migration proposal. The lock stays fixed while contracts move and a change to the registry nonce or emergency epoch requires a fresh reopening vote. Entering shutdown permanently supersedes MintLock.
 
 ## Governed shutdown
 

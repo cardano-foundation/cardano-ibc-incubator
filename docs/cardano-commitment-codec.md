@@ -107,7 +107,7 @@ packet snapshots as well as values authenticated by commitment proofs.
 
 | Protected record | Destination reader |
 | --- | --- |
-| `HostStateDatum` | Shared core `host_state.go` reads the authenticated HostState output |
+| `HostStateDatum` | Shared core `host_state.go` reads the root and NFT policy. It treats the fourth field as opaque CBOR, including both MintLock states. |
 | Tendermint `ClientState` | Shared `commitmentcodec/decode.go` reads the client commitment |
 | Tendermint `ConsensusState` | Shared `commitmentcodec/decode.go` reads the consensus commitment |
 | `ConnectionEnd` | Shared `commitmentcodec/decode.go` reads the connection commitment |

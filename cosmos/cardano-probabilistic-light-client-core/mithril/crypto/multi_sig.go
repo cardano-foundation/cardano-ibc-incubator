@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"encoding"
 	"encoding/binary"
 	"fmt"
 
@@ -124,6 +125,13 @@ func (s *Signature) Aggregate(vks []*VerificationKey, sigs []*Signature) (*Verif
 		hashedSigs.Write(sig.ToBytes())
 	}
 
+	// Each signer weight starts with the same ordered signatures.
+	prefixState, err := hashedSigs.(encoding.BinaryMarshaler).MarshalBinary()
+	if err != nil {
+		return nil, nil, err
+	}
+	state := hashedSigs.(encoding.BinaryUnmarshaler)
+
 	var scalars []byte
 	for index := range sigs {
 		hasher := hashedSigs
@@ -131,6 +139,9 @@ func (s *Signature) Aggregate(vks []*VerificationKey, sigs []*Signature) (*Verif
 		binary.BigEndian.PutUint64(indexBytes, uint64(index))
 		hasher.Write(indexBytes)
 		scalars = append(scalars, hasher.Sum(nil)...)
+		if err := state.UnmarshalBinary(prefixState); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	return weightedAggregate(vks, sigs, scalars)

@@ -50,9 +50,16 @@ import {
   HostStateNftRedeemer,
   HostStateRedeemer,
   type HostStateRedeemer as HostStateRedeemerType,
+  isShuttingDown,
 } from "../types/index.ts";
 
+import {
+  type MintLockAction as MintLockCommand,
+  prepareMintLock,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/mintLock.ts";
+
 type Command =
+  | MintLockCommand
   | "status"
   | "enter"
   | "reclaim-state"
@@ -555,6 +562,8 @@ function usage(): never {
       "  deno run --env-file=.env.default --allow-net --allow-env --allow-read --allow-run --allow-ffi scripts/shutdown-deployment.ts reclaim-reference-scripts [--batch-size <n>] [--manifest <path>]",
       "  deno run --env-file=.env.default --allow-net --allow-env --allow-read --allow-run --allow-ffi scripts/shutdown-deployment.ts finalize [--manifest <path>]",
       "",
+      "  deno task shutdown:deployment (mint-lock | propose-mint-unlock | apply-mint-unlock) [--manifest <path>] [--signers <key-hashes>] --out <unsigned.json>",
+      "",
       "Before finalizing, close or migrate every connected counterparty client. Finalizing burns the HostState NFT and permanently stops state updates.",
     ].join("\n"),
   );
@@ -571,11 +580,19 @@ function parsePositiveInt(raw: string | undefined, name: string): number {
   return parsed;
 }
 
+function isMintLockCommand(
+  command: string | undefined,
+): command is MintLockCommand {
+  return command === "mint-lock" || command === "propose-mint-unlock" ||
+    command === "apply-mint-unlock";
+}
+
 function parseArgs(argv: string[]): ScriptArgs {
   const command = argv[0] as Command | undefined;
   if (
     command !== "status" &&
     command !== "enter" &&
+    !isMintLockCommand(command) &&
     command !== "reclaim-state" &&
     command !== "reclaim-reference-scripts" &&
     command !== "finalize"
@@ -630,8 +647,16 @@ function parseArgs(argv: string[]): ScriptArgs {
     }
   }
 
-  if (command !== "enter" && (signers || out)) {
-    throw new Error("--signers and --out are only valid for enter");
+  if (command !== "enter" && !isMintLockCommand(command) && (signers || out)) {
+    throw new Error("--signers and --out require a governance operation");
+  }
+  if (isMintLockCommand(command) && !out) {
+    throw new Error("MintLock requires --out");
+  }
+  if (command === "apply-mint-unlock" && signers) {
+    throw new Error(
+      "Applying an approved reopening does not require governance signers",
+    );
   }
 
   if (!manifestPath) {
@@ -1039,7 +1064,7 @@ function decodeHostStateDatum(utxo: UTxO): HostStateDatumType {
 }
 
 function shutdownGracePeriodEnd(datum: HostStateDatumType): bigint | undefined {
-  if (datum.control.shutdown === "Active") {
+  if (!isShuttingDown(datum.control.shutdown)) {
     return undefined;
   }
   return datum.control.shutdown.ShuttingDown.grace_period_end;
@@ -1118,7 +1143,7 @@ export async function buildEnterShutdownTx(
 ) {
   const hostUtxo = await getHostStateUtxo(lucid, deployment);
   const currentDatum = decodeHostStateDatum(hostUtxo);
-  if (currentDatum.control.shutdown !== "Active") {
+  if (isShuttingDown(currentDatum.control.shutdown)) {
     throw new Error("HostState is already shutting down");
   }
 
@@ -1146,11 +1171,6 @@ export async function buildEnterShutdownTx(
   const redeemer: HostStateRedeemerType = {
     EnterShutdown: { grace_period_end: BigInt(gracePeriodEnd) },
   };
-  const hostStateSttReferenceUtxo = await refreshUtxoByRef(
-    lucid,
-    normalizeUtxo(deployment.validators.hostStateStt.refUtxo),
-  );
-
   const registryReferences = await shutdownRegistryReference(lucid, deployment);
   const signers = [
     ...new Set([
@@ -1175,29 +1195,73 @@ export async function buildEnterShutdownTx(
       );
     }
   }
-  const build = () => {
-    const tx = lucid
-      .newTx()
-      .readFrom([hostStateSttReferenceUtxo, ...registryReferences])
-      .collectFrom(
-        [hostUtxo],
-        Data.to(redeemer, HostStateRedeemer, { canonical: true }),
-      )
-      .pay.ToContract(
-        deployment.validators.hostStateStt.address,
-        {
-          kind: "inline",
-          value: Data.to(updatedDatum, HostStateDatum, { canonical: true }),
-        },
-        hostUtxo.assets,
-      )
-      .addSignerKey(signerKeyHash)
-      .validFrom(validFrom)
-      .validTo(validTo);
-    for (const key of signers) tx.addSignerKey(key);
-    return withShutdownAuthority(tx, deployment);
-  };
-  return build();
+  return buildHostControlTx(
+    lucid,
+    deployment,
+    hostUtxo,
+    updatedDatum,
+    redeemer,
+    registryReferences,
+    signers,
+    validFrom,
+    validTo,
+  );
+}
+
+async function buildHostControlTx(
+  lucid: LucidEvolution,
+  deployment: DeploymentTemplate,
+  hostUtxo: UTxO,
+  updatedDatum: HostStateDatumType,
+  redeemer: HostStateRedeemerType,
+  registryReferences: UTxO[],
+  signers: string[],
+  validFrom: number,
+  validTo: number,
+) {
+  const hostStateSttReferenceUtxo = await refreshUtxoByRef(
+    lucid,
+    normalizeUtxo(deployment.validators.hostStateStt.refUtxo),
+  );
+
+  const tx = lucid
+    .newTx()
+    .readFrom([hostStateSttReferenceUtxo, ...registryReferences])
+    .collectFrom(
+      [hostUtxo],
+      Data.to(redeemer, HostStateRedeemer, { canonical: true }),
+    )
+    .pay.ToContract(
+      deployment.validators.hostStateStt.address,
+      {
+        kind: "inline",
+        value: Data.to(updatedDatum, HostStateDatum, { canonical: true }),
+      },
+      hostUtxo.assets,
+      hostUtxo.scriptRef ?? undefined,
+    )
+    .validFrom(validFrom)
+    .validTo(validTo);
+  for (const key of signers) tx.addSignerKey(key);
+  return withShutdownAuthority(tx, deployment);
+}
+
+export async function buildMintLockTx(
+  lucid: LucidEvolution,
+  deployment: DeploymentTemplate,
+  command: MintLockCommand,
+  signers: string[] = [],
+) {
+  const hostStateNFT = deployment.hostStateNFT;
+  if (!hostStateNFT) throw new Error("Missing bridge HostState NFT");
+  const { tx } = await prepareMintLock(
+    lucid,
+    { ...deployment, hostStateNFT },
+    deployment.migration?.governanceAuthority,
+    command,
+    signers,
+  );
+  return tx;
 }
 
 export async function enterShutdown(
@@ -1582,9 +1646,38 @@ export function buildFinalizeShutdownTx(
 async function main() {
   const args = parseArgs(Deno.args);
   const deployment = await loadDeployment(args.manifestPath);
-  const lucid = await buildOperationalLucid();
+  const lucid = await buildOperationalLucid(
+    isMintLockCommand(args.command)
+      ? {
+        keyEnvironment: "MIGRATION_EXECUTOR_SK",
+        walletAddress: Deno.env.get("MINTLOCK_FEE_ADDRESS"),
+      }
+      : {},
+  );
 
   switch (args.command) {
+    case "mint-lock":
+    case "propose-mint-unlock":
+    case "apply-mint-unlock": {
+      const tx = await buildMintLockTx(
+        lucid,
+        deployment,
+        args.command,
+        args.signers,
+      );
+      const completed = await tx.complete({ localUPLCEval: false });
+      await Deno.writeTextFile(
+        args.out!,
+        toJson({
+          format: "cardano-ibc-mintlock-unsigned-v1",
+          cbor: completed.toCBOR(),
+        }),
+      );
+      console.log(
+        `Unsigned ${args.command} transaction written to ${args.out}`,
+      );
+      break;
+    }
     case "status":
       await status(lucid, deployment);
       break;

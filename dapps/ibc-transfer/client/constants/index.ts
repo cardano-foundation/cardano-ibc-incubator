@@ -34,6 +34,7 @@ export const routes: Array<{
     name: 'Transfer',
     path: '/transfer',
   },
+  { name: 'Governance', path: '/admin' },
 ];
 
 export const CARDANO_MAINNET_MAGIC = '764824073';

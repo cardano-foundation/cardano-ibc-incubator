@@ -77,4 +77,7 @@ pub type HostStateRedeemer {
   RetireState { kind: Int, token_name: ByteArray }
   // A channel-upgrade step. Its operation validates the root transition.
   UpgradeChannel
+  EnableMintLock
+  ProposeMintUnlock
+  ApplyMintUnlock
 }

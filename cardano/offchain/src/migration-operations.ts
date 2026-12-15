@@ -9,7 +9,7 @@ import {
   bech32Address,
   type RegistryRedeemer,
 } from "../types/plutus/Migration.ts";
-import { HostStateDatum } from "../types/plutus/HostState.ts";
+import { HostStateDatum, isShuttingDown } from "../types/plutus/HostState.ts";
 import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
 import { DeploymentIbcTree } from "./deployment.ts";
 import {
@@ -241,7 +241,7 @@ export async function verifyAndInstallMigration(
   const registration = host.control.port_registry.get(fromText("transfer"));
   if (
     host.nft_policy !== registry.host_policy ||
-    host.control.shutdown !== "Active" ||
+    isShuttingDown(host.control.shutdown) ||
     registration?.module_script_hash !== artifact.validators[4].hash
   ) {
     throw new Error(
