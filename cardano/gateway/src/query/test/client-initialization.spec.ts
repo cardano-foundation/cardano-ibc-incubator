@@ -413,9 +413,9 @@ describe('one batch of bootstrap headroom under full producer turnover', () => {
     writeFileSync(replacement, source.replace(declaration, (_, prefix) => prefix + reserveRows));
     const overlay = join(buildDirectory, 'overlay.json');
     writeFileSync(overlay, JSON.stringify({ Replace: { [capacity]: replacement } }));
-    const result = spawnSync('go', ['build', '-overlay', overlay, '-o', preparer, './cmd/prepare-client'], {
+    const result = spawnSync('go', ['build', '-tags=mithril_blst', '-overlay', overlay, '-o', preparer, './cmd/prepare-client'], {
       cwd: join(cosmos, 'cardano-probabilistic-light-client-v8'),
-      env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '1' },
+      env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '1', GOAMD64: 'v1', CGO_CFLAGS: '-O2 -D__BLST_PORTABLE__' },
       encoding: 'utf8',
     });
     if (result.status !== 0) throw new Error(`Building the calibration preparer failed: ${result.stderr}`);

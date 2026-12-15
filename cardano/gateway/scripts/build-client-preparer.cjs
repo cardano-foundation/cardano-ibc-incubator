@@ -7,10 +7,10 @@ if (process.env.CARDANO_CLIENT_PREPARER) {
 } else {
   const gateway = resolve(__dirname, '..');
   mkdirSync(resolve(gateway, 'bin'), { recursive: true });
-  const result = spawnSync('go', ['build', '-trimpath', '-o', resolve(gateway, 'bin/prepare-client'), './cmd/prepare-client'], {
+  const result = spawnSync('go', ['build', '-trimpath', '-tags=mithril_blst', '-o', resolve(gateway, 'bin/prepare-client'), './cmd/prepare-client'], {
     cwd: resolve(gateway, '../../cosmos/cardano-probabilistic-light-client-v8'),
-    // Mithril certificate verification uses blst, which needs cgo.
-    env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '1', CGO_CFLAGS: '-O2 -D__BLST_PORTABLE__' }, stdio: 'inherit',
+    env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '1', GOAMD64: 'v1', CGO_CFLAGS: '-O2 -D__BLST_PORTABLE__' },
+    stdio: 'inherit',
   });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
