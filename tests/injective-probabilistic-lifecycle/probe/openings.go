@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 
@@ -23,27 +22,17 @@ func writeOpeningCertificate(dir string, context *lc.EpochContext) {
 	must(os.WriteFile(filepath.Join(dir, "opening-certificate.json"), []byte(cert), 0600))
 }
 
-// Both clients start at the same checkpoint. Keep the same block grouping
-// so that differences in signed sizes and gas come from the witness choice.
-func (d *boundedDriver) compareOpenings(dir string, full *lc.ProbabilisticHeader) {
+func (d *boundedDriver) runOpeningVariant(dir, id string, header *lc.ProbabilisticHeader) {
 	cert, err := os.ReadFile(filepath.Join(dir, "opening-certificate.json"))
 	must(err)
-	raw, err := os.ReadFile(filepath.Join(dir, "opening-header.json"))
+	message, err := clienttypes.NewMsgUpdateClient(id, &lc.MithrilStakeCertificates{Certificates: []string{string(cert)}}, d.address)
 	must(err)
-	selected := &lc.ProbabilisticHeader{}
-	must(json.Unmarshal(raw, selected))
 	d.fullAdmission = true
-	for i, header := range []*lc.ProbabilisticHeader{full, selected} {
-		label := []string{"full", "opening"}[i]
-		id := lc.ModuleName + []string{"-0", "-1"}[i]
-		message, err := clienttypes.NewMsgUpdateClient(id, &lc.MithrilStakeCertificates{Certificates: []string{string(cert)}}, d.address)
-		must(err)
-		d.send("certificate-"+label, message)
-		d.forward(id, header, label)
-		settled := d.state(id)
-		if settled.LatestCheckpointHeight.RevisionHeight != full.AnchorBlock.Height.RevisionHeight || settled.LatestCheckpointBlockHash != full.AnchorBlock.Hash {
-			panic("observation did not settle at the expected Cardano block")
-		}
-		write(filepath.Join(dir, label+"-state.json"), settled)
+	d.send("certificate", message)
+	d.forward(id, header, "observation")
+	settled := d.state(id)
+	if settled.LatestCheckpointHeight.RevisionHeight != header.AnchorBlock.Height.RevisionHeight || settled.LatestCheckpointBlockHash != header.AnchorBlock.Hash {
+		panic("observation did not settle at the expected Cardano block")
 	}
+	write(filepath.Join(dir, "final-state.json"), settled)
 }

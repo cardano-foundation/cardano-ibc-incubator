@@ -344,6 +344,10 @@ func boundedRun(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 	cp := genesis.Consensus.Params.ToProto()
 	info, err := client.Info(context.Background(), &abci.InfoRequest{})
 	must(err)
+	_, compareErr := os.Stat(filepath.Join(dir, "compare-openings"))
+	if compareErr == nil && info.LastBlockHeight != 0 {
+		panic("opening comparison requires a fresh application database")
+	}
 	if info.LastBlockHeight == 0 {
 		initial, err := client.InitChain(context.Background(), &abci.InitChainRequest{Time: genesis.GenesisTime, ChainId: genesis.ChainID, InitialHeight: genesis.InitialHeight, ConsensusParams: &cp, AppStateBytes: genesis.AppState})
 		must(err)
@@ -411,8 +415,8 @@ func boundedRun(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 	id := lc.ModuleName + "-0"
 	before := d.state(id)
 	write(filepath.Join(dir, "initial-state.json"), before)
-	if _, err := os.Stat(filepath.Join(dir, "compare-openings")); err == nil {
-		d.compareOpenings(dir, f.Header)
+	if compareErr == nil {
+		d.runOpeningVariant(dir, id, f.Header)
 		return
 	}
 	host, err := client.Query(context.Background(), &abci.QueryRequest{Path: "/store/" + lc.ModuleName + "/key", Data: []byte("snapshots/v2/host/continuity")})
