@@ -12,11 +12,12 @@ import (
 )
 
 // TransactionBlock is the part of a block used for packet and HostState
-// transitions. Only a complete ledger.Block can supply pool signatures.
+// transitions. The opening retains witness sets only for pool signatures.
 type TransactionBlock struct {
-	full   ledger.Block
-	header *ledger.BabbageBlockHeader
-	txs    []ledger.Transaction
+	full         ledger.Block
+	header       *ledger.BabbageBlockHeader
+	txs          []ledger.Transaction
+	certificates []PoolCertificate
 }
 
 // FullTransactionBlock presents a complete block to the same state transition
@@ -26,6 +27,13 @@ func FullTransactionBlock(block ledger.Block) *TransactionBlock {
 		return nil
 	}
 	return &TransactionBlock{full: block}
+}
+
+func (b *TransactionBlock) IssuerPoolID() string {
+	if b.full != nil {
+		return b.full.IssuerVkey().PoolId()
+	}
+	return b.header.IssuerVkey().PoolId()
 }
 
 func (b *TransactionBlock) BlockNumber() uint64 {
@@ -49,12 +57,15 @@ func (b *TransactionBlock) Transactions() []ledger.Transaction {
 	return b.txs
 }
 
+// PoolCertificates returns the signature-checked events in ledger order.
+func (b *TransactionBlock) PoolCertificates() []PoolCertificate { return b.certificates }
+
 type blockOpening struct {
 	cbor.StructAsArray
 	Version             uint
 	Header              cbor.RawMessage
 	Transactions        cbor.RawMessage
-	WitnessHash         cbor.RawMessage
+	Witnesses           cbor.RawMessage
 	AuxiliaryHash       cbor.RawMessage
 	InvalidTransactions cbor.RawMessage
 }
@@ -67,7 +78,7 @@ func makeBlockOpening(e *BlockEnvelope) blockOpening {
 	return blockOpening{
 		Version: 1, Header: e.header.Cbor(),
 		Transactions:        e.body.transactionBodies,
-		WitnessHash:         digest(e.body.transactionWitnessSets),
+		Witnesses:           digest(e.body.transactionWitnessSets),
 		AuxiliaryHash:       digest(e.body.transactionMetadataSet),
 		InvalidTransactions: e.body.invalidTransactions,
 	}
@@ -97,10 +108,9 @@ func DecodeOpeningEnvelope(raw []byte) (result *OpeningEnvelope, err error) {
 	if len(w.Header) > MaxHeaderCBORBytes {
 		return nil, fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
 	}
-	for _, d := range []cbor.RawMessage{w.WitnessHash, w.AuxiliaryHash} {
-		if len(d) != 34 || d[0] != 0x58 || d[1] != 32 {
-			return nil, errors.New("expected a 32-byte digest")
-		}
+	digest := func(d []byte) bool { return len(d) == 34 && d[0] == 0x58 && d[1] == 32 }
+	if !digest(w.AuxiliaryHash) || (!digest(w.Witnesses) && !w.disclosesWitnesses()) {
+		return nil, errors.New("expected a 32-byte digest or original witness sets")
 	}
 	for _, a := range []cbor.RawMessage{w.Transactions, w.InvalidTransactions} {
 		if len(a) == 0 || a[0]>>5 != 4 {
@@ -114,6 +124,12 @@ func DecodeOpeningEnvelope(raw []byte) (result *OpeningEnvelope, err error) {
 	return &OpeningEnvelope{h, w}, nil
 }
 
+// A digest is a byte string. The disclosed component keeps its exact array
+// or legacy map encoding, including all the witnesses unrelated to pools.
+func (w blockOpening) disclosesWitnesses() bool {
+	return len(w.Witnesses) > 0 && (w.Witnesses[0]>>5 == 4 || w.Witnesses[0]>>5 == 5)
+}
+
 var errPoolWitnessesRequired = errors.New("pool certificate requires the complete witness sets")
 
 // DecodeBody binds both disclosed components and both digests to the header.
@@ -121,7 +137,14 @@ var errPoolWitnessesRequired = errors.New("pool certificate requires the complet
 func (e *OpeningEnvelope) DecodeBody() (result *TransactionBlock, err error) {
 	defer recoverDecodePanic(&result, &err)
 	w := e.fields
-	digest := bodyCommitment(w.Transactions, w.WitnessHash[2:], w.AuxiliaryHash[2:], w.InvalidTransactions)
+	var witnessHash []byte
+	if w.disclosesWitnesses() {
+		digest := blake2b.Sum256(w.Witnesses)
+		witnessHash = digest[:]
+	} else {
+		witnessHash = w.Witnesses[2:]
+	}
+	digest := bodyCommitment(w.Transactions, witnessHash, w.AuxiliaryHash[2:], w.InvalidTransactions)
 	if !bytes.Equal(digest[:], e.header.Body.BlockBodyHash.Bytes()) {
 		return nil, errors.New("block body commitment mismatch")
 	}
@@ -139,56 +162,82 @@ func (e *OpeningEnvelope) DecodeBody() (result *TransactionBlock, err error) {
 	}
 	txs := make([]ledger.Transaction, count)
 	if bodies, err := decodeConwayTransactionBodies(w.Transactions); err == nil {
+		var witnesses []ledger.ConwayTransactionWitnessSet
+		if w.disclosesWitnesses() {
+			witnesses, err = decodeConwayWitnessSets(w.Witnesses, count)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for i := range bodies {
-			txs[i] = &ledger.ConwayTransaction{Body: bodies[i], TxIsValid: !skip[i]}
+			tx := &ledger.ConwayTransaction{Body: bodies[i], TxIsValid: !skip[i]}
+			if witnesses != nil {
+				tx.WitnessSet = witnesses[i]
+			}
+			txs[i] = tx
 		}
 	} else {
 		bodies, err := decodeBabbageTransactionBodies(w.Transactions)
 		if err != nil {
 			return nil, err
 		}
+		var witnesses []ledger.BabbageTransactionWitnessSet
+		if w.disclosesWitnesses() {
+			witnesses, err = decodeBabbageWitnessSets(w.Witnesses, count)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for i := range bodies {
-			txs[i] = &ledger.BabbageTransaction{Body: bodies[i], TxIsValid: !skip[i]}
+			tx := &ledger.BabbageTransaction{Body: bodies[i], TxIsValid: !skip[i]}
+			if witnesses != nil {
+				tx.WitnessSet = witnesses[i]
+			}
+			txs[i] = tx
 		}
 		txs = attachLegacyDatums(txs, extractLegacyInlineDatums(w.Transactions), extractLegacyCollateralDatums(w.Transactions))
 	}
-	for i, tx := range txs {
-		if skip[i] {
-			continue
-		}
-		for _, cert := range tx.Certificates() {
-			switch cert.(type) {
-			case *ledger.PoolRegistrationCertificate, *ledger.PoolRetirementCertificate:
-				return nil, errPoolWitnessesRequired
-			}
-		}
+	block := &TransactionBlock{header: e.header, txs: txs}
+	block.certificates, err = collectPoolCertificates(block)
+	if err != nil {
+		return nil, err
 	}
-	return &TransactionBlock{header: e.header, txs: txs}, nil
+	if w.disclosesWitnesses() && len(block.certificates) == 0 {
+		return nil, errors.New("witness sets must be hashed when no pool signatures are required")
+	}
+	return block, nil
 }
 
-// SelectBlockOpening is the Go producer used by native observation builders.
-// A nil witness means the caller must keep the original block.
-func SelectBlockOpening(raw []byte) ([]byte, error) {
+// DecodeBlockOpening is used for off-chain planning and authenticated
+// continuations. Live observations verify the signed header before DecodeBody.
+func DecodeBlockOpening(raw []byte) (*TransactionBlock, error) {
+	env, err := DecodeOpeningEnvelope(raw)
+	if err != nil {
+		return nil, err
+	}
+	return env.DecodeBody()
+}
+
+// EncodeBlockOpening converts a raw ledger block into the only body witness
+// accepted on the wire. A pool certificate changes only the witness field.
+func EncodeBlockOpening(raw []byte) ([]byte, error) {
 	envelope, err := DecodeBlockEnvelope(raw)
 	if err != nil {
 		return nil, err
 	}
-	wire, err := cbor.Encode(makeBlockOpening(envelope))
-	if err != nil {
-		return nil, err
-	}
-	if len(wire) >= len(raw) {
-		return nil, nil
-	}
-	opening, err := DecodeOpeningEnvelope(wire)
-	if err != nil {
-		return nil, err
-	}
+	w := makeBlockOpening(envelope)
+	opening := OpeningEnvelope{header: envelope.header, fields: w}
 	if _, err = opening.DecodeBody(); errors.Is(err, errPoolWitnessesRequired) {
-		return nil, nil
+		w.Witnesses = envelope.body.transactionWitnessSets
+	} else if err != nil {
+		return nil, err
 	}
+	wire, err := cbor.Encode(w)
 	if err != nil {
 		return nil, err
+	}
+	if len(wire) > MaxBlockCBORBytes {
+		return nil, fmt.Errorf("block opening exceeds %d bytes", MaxBlockCBORBytes)
 	}
 	return wire, nil
 }

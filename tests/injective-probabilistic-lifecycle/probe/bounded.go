@@ -131,7 +131,7 @@ func boundedPrepare(encoding injcodec.EncodingConfig, address string) {
 	}
 	write(filepath.Join(dir, "bootstrap.json"), bootstrap)
 	write(filepath.Join(dir, "fixture.json"), f)
-	if _, err := os.Stat(filepath.Join(dir, "compare-openings")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "benchmark-openings")); err == nil {
 		writeOpeningCertificate(dir, f.Header.NewEpochContext)
 	}
 }
@@ -344,9 +344,9 @@ func boundedRun(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 	cp := genesis.Consensus.Params.ToProto()
 	info, err := client.Info(context.Background(), &abci.InfoRequest{})
 	must(err)
-	_, compareErr := os.Stat(filepath.Join(dir, "compare-openings"))
-	if compareErr == nil && info.LastBlockHeight != 0 {
-		panic("opening comparison requires a fresh application database")
+	_, benchmarkErr := os.Stat(filepath.Join(dir, "benchmark-openings"))
+	if benchmarkErr == nil && info.LastBlockHeight != 0 {
+		panic("opening benchmark requires a fresh application database")
 	}
 	if info.LastBlockHeight == 0 {
 		initial, err := client.InitChain(context.Background(), &abci.InitChainRequest{Time: genesis.GenesisTime, ChainId: genesis.ChainID, InitialHeight: genesis.InitialHeight, ConsensusParams: &cp, AppStateBytes: genesis.AppState})
@@ -415,8 +415,8 @@ func boundedRun(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 	id := lc.ModuleName + "-0"
 	before := d.state(id)
 	write(filepath.Join(dir, "initial-state.json"), before)
-	if compareErr == nil {
-		d.runOpeningVariant(dir, id, f.Header)
+	if benchmarkErr == nil {
+		d.runOpeningBenchmark(dir, id, f.Header)
 		return
 	}
 	host, err := client.Query(context.Background(), &abci.QueryRequest{Path: "/store/" + lc.ModuleName + "/key", Data: []byte("snapshots/v2/host/continuity")})

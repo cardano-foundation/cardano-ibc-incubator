@@ -9,17 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCBORDecodeChargesBeforeRejection(t *testing.T) {
-	raw := []byte{0xff}
-	var charges []uint64
-	ctx := Context{ConsumeGas: func(n uint64, _ string) { charges = append(charges, n) }}
-	_, err := decodeLedgerBlockMetered(ctx, raw)
-	require.Error(t, err)
-	require.Equal(t, []uint64{CBORDecodeBaseGas + CBORDecodeByteGas}, charges)
-	ctx.ConsumeGas = func(uint64, string) { panic("host out of gas") }
-	require.PanicsWithValue(t, "host out of gas", func() { _, _ = decodeLedgerBlockMetered(ctx, raw) })
-}
-
 func TestCBORContinuationChargesBeforeBufferValidationAndDecode(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		f := newSnapshotExpiryFixture(t)
@@ -57,7 +46,7 @@ func TestCBORObservationMetersEveryDecodeAndRetry(t *testing.T) {
 			switch label {
 			case "Cardano CBOR envelope and commitment":
 				scans = append(scans, n)
-			case "Cardano full body decoding":
+			case "Cardano block opening decoding":
 				decodes = append(decodes, n)
 			}
 		}
@@ -129,18 +118,42 @@ func TestCBORPlannerSplitsExpensiveBatchesBeforeExecution(t *testing.T) {
 
 func TestOpeningMeteringAndPacking(t *testing.T) {
 	raw := make([]byte, MaxBlockCBORBytes)
-	block := &ProbabilisticBlock{OpeningCbor: raw}
+	block := &ProbabilisticBlock{BlockCbor: raw}
 	require.NoError(t, validateProbabilisticBlockWitness(block, "bridge", true))
-	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{OpeningCbor: raw, BlockCbor: raw}, "anchor", true))
-	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{OpeningCbor: raw, HeaderCbor: []byte{1}}, "anchor", false))
-	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{OpeningCbor: make([]byte, MaxBlockCBORBytes+1)}, "anchor", true))
+	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{BlockCbor: raw, HeaderCbor: []byte{1}}, "anchor", false))
+	require.Error(t, validateProbabilisticBlockWitness(&ProbabilisticBlock{BlockCbor: make([]byte, MaxBlockCBORBytes+1)}, "anchor", true))
 	var charged uint64
 	ctx := Context{ConsumeGas: func(gas uint64, _ string) { charged += gas }}
 	prepayBlockWitnesses(ctx, []*ProbabilisticBlock{block})
 	chargeBlockDecode(ctx, raw)
 	require.Equal(t, blockWitnessWorkGas(block), charged)
-	require.Equal(t, blockWitnessWorkGas(&ProbabilisticBlock{BlockCbor: raw}), charged)
 	n, err := observationBlockBatchCount([]*ProbabilisticBlock{block, block}, 4)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
+}
+
+// The 97-body replay packed four blocks at the median. At the 99th percentile
+// Hermes retried the group starting at offset 44 with one fewer block.
+// These are the actual opening sizes after signing the local source history.
+func TestOpeningPackingRegression(t *testing.T) {
+	for _, tc := range []struct {
+		sizes []int
+		gas   uint64
+		count int
+	}{
+		{[]int{5176, 8932, 5189, 3722}, 3_518_128, 4},
+		{[]int{53817, 55714, 52085, 43141}, 23_872_784, 3},
+	} {
+		var blocks []*ProbabilisticBlock
+		var gas uint64
+		for _, size := range tc.sizes {
+			block := &ProbabilisticBlock{BlockCbor: make([]byte, size)}
+			blocks = append(blocks, block)
+			gas += blockWitnessWorkGas(block)
+		}
+		require.Equal(t, tc.gas, gas)
+		count, err := observationBlockBatchCount(blocks, maxObservationBlocksPerStep)
+		require.NoError(t, err)
+		require.Equal(t, tc.count, count)
+	}
 }

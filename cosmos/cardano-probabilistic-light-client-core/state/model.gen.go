@@ -161,14 +161,13 @@ type Misbehaviour struct {
 }
 
 type ProbabilisticBlock struct {
-	Height      *Height `protobuf:"bytes,1,opt,name=height,proto3" json:"height,omitempty"`
-	Slot        uint64  `protobuf:"varint,2,opt,name=slot,proto3" json:"slot,omitempty"`
-	Hash        string  `protobuf:"bytes,3,opt,name=hash,proto3" json:"hash,omitempty"`
-	Epoch       uint64  `protobuf:"varint,5,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Timestamp   uint64  `protobuf:"varint,6,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	BlockCbor   []byte  `protobuf:"bytes,9,opt,name=block_cbor,json=blockCbor,proto3" json:"block_cbor,omitempty"`
-	HeaderCbor  []byte  `protobuf:"bytes,10,opt,name=header_cbor,json=headerCbor,proto3" json:"header_cbor,omitempty"`
-	OpeningCbor []byte  `protobuf:"bytes,11,opt,name=opening_cbor,json=openingCbor,proto3" json:"opening_cbor,omitempty"`
+	Height     *Height `protobuf:"bytes,1,opt,name=height,proto3" json:"height,omitempty"`
+	Slot       uint64  `protobuf:"varint,2,opt,name=slot,proto3" json:"slot,omitempty"`
+	Hash       string  `protobuf:"bytes,3,opt,name=hash,proto3" json:"hash,omitempty"`
+	Epoch      uint64  `protobuf:"varint,5,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Timestamp  uint64  `protobuf:"varint,6,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	BlockCbor  []byte  `protobuf:"bytes,9,opt,name=block_cbor,json=blockCbor,proto3" json:"block_cbor,omitempty"`
+	HeaderCbor []byte  `protobuf:"bytes,10,opt,name=header_cbor,json=headerCbor,proto3" json:"header_cbor,omitempty"`
 }
 
 type ProbabilisticHeader struct {

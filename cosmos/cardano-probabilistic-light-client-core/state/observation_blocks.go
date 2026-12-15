@@ -26,30 +26,21 @@ func observationBlockDigest(previous [32]byte, block *ProbabilisticBlock, anchor
 	if err := validateProbabilisticBlockWitness(block, "transcript", block.Height.RevisionHeight <= anchor); err != nil {
 		return [32]byte{}, err
 	}
-	if block.Height.RevisionHeight > anchor && len(block.OpeningCbor) > 0 {
+	if block.Height.RevisionHeight > anchor && len(block.BlockCbor) > 0 {
 		return [32]byte{}, fmt.Errorf("descendant cannot use an opening")
 	}
-	copy := *block
-	if block.Height.RevisionHeight > anchor && len(block.BlockCbor) > 0 {
-		envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
-		if err != nil {
-			return [32]byte{}, fmt.Errorf("cannot extract descendant's signed header: %w", err)
-		}
-		copy.HeaderCbor = bytes.Clone(envelope.Header().Cbor())
-		copy.BlockCbor = nil
-	}
-	hash, err := decodeBlockHash(copy.Hash)
+	hash, err := decodeBlockHash(block.Hash)
 	if err != nil {
 		return [32]byte{}, err
 	}
-	raw := binary.BigEndian.AppendUint64(nil, copy.Height.RevisionHeight)
-	for _, value := range []uint64{copy.Slot, copy.Epoch, copy.Timestamp} {
+	raw := binary.BigEndian.AppendUint64(nil, block.Height.RevisionHeight)
+	for _, value := range []uint64{block.Slot, block.Epoch, block.Timestamp} {
 		raw = binary.BigEndian.AppendUint64(raw, value)
 	}
 	raw = append(raw, hash[:]...)
-	witness := copy.bodyWitness()
+	witness := block.BlockCbor
 	if len(witness) == 0 {
-		witness = copy.HeaderCbor
+		witness = block.HeaderCbor
 	}
 	raw = binary.BigEndian.AppendUint32(raw, uint32(len(witness)))
 	raw = append(raw, witness...)
@@ -114,23 +105,15 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if err := validateProbabilisticBlockWitness(block, "staged", requiresBody); err != nil {
 		return err
 	}
-	if !requiresBody && len(block.OpeningCbor) > 0 {
+	if !requiresBody && len(block.BlockCbor) > 0 {
 		return fmt.Errorf("descendant cannot use an opening")
 	}
 	var body *core.TransactionBlock
-	var decoded ledger.Block
 	var opening *core.OpeningEnvelope
-	var envelope *core.BlockEnvelope
 	var header *ledger.BabbageBlockHeader
 	var err error
-	if len(block.BlockCbor) > 0 {
-		envelope, err = core.DecodeBlockEnvelope(block.BlockCbor)
-		if err != nil {
-			return err
-		}
-		header = envelope.Header()
-	} else if len(block.OpeningCbor) > 0 {
-		opening, err = core.DecodeOpeningEnvelope(block.OpeningCbor)
+	if requiresBody {
+		opening, err = core.DecodeOpeningEnvelope(block.BlockCbor)
 		if err != nil {
 			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
 		}
@@ -229,18 +212,8 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	if err := validateOperationalCertificateCounter(previousCounter, counter); err != nil {
 		return err
 	}
-	if envelope != nil {
-		if err := envelope.VerifyBodyCommitment(); err != nil {
-			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
-		}
-		decoded, err = decodeLedgerBlockMetered(ctx, block.BlockCbor)
-		if err != nil {
-			return err
-		}
-		emitBlockDecodeFallback(ctx, decoded)
-		body = core.FullTransactionBlock(decoded)
-	} else if opening != nil {
-		chargeBlockDecode(ctx, block.OpeningCbor)
+	if opening != nil {
+		chargeBlockDecode(ctx, block.BlockCbor)
 		body, err = opening.DecodeBody()
 		if err != nil {
 			return errorsmod.Wrap(ErrInvalidAcceptedBlock, err.Error())
@@ -264,21 +237,11 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 		return err
 	}
 	if requiresBody {
-		if opening != nil {
-			// DecodeBody rejects every valid transaction requiring pool signatures.
-			return finishObservationBody(store, cs, session, block, body, key)
-		}
-		certificates, err := core.AuthenticatedPoolCertificates(decoded)
-		if err != nil {
-			return err
-		}
+		certificates := body.PoolCertificates()
 		if len(certificates) > maxCertificatesPerBody {
 			return fmt.Errorf("authenticated body certificate count exceeds the bounded continuation budget")
 		}
 		if len(certificates) > maxCertificatesPerStep {
-			if len(blocksOrNil(block)) > MaxBlockCBORBytes {
-				return fmt.Errorf("pending block body exceeds its bounded buffer")
-			}
 			hash := sha256.Sum256(block.BlockCbor)
 			bodyKey := pendingBodyKey(session.Working.Scope, hash)
 			store.Set(bodyKey, block.BlockCbor)
@@ -289,7 +252,7 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 			copy := *block
 			copy.BlockCbor = nil
 			session.PendingBlock = &copy
-			return applyPendingBodyCertificates(store, cs, session, block.BlockCbor, decoded, certificates)
+			return applyPendingBodyCertificates(store, cs, session, block.BlockCbor, body)
 		}
 		if err := applyObservationCertificates(store, session, certificates); err != nil {
 			return err
@@ -307,12 +270,6 @@ func appendObservationBlock(ctx Context, store storetypes.KVStore, cs *ClientSta
 	}
 	session.ProcessedBlocks++
 	return nil
-}
-func blocksOrNil(block *ProbabilisticBlock) []byte {
-	if block == nil {
-		return nil
-	}
-	return block.BlockCbor
 }
 func pendingBodyKey(scope, hash [32]byte) []byte {
 	return append(append([]byte("snapshots/v2/bodies/"), scope[:]...), hash[:]...)
@@ -393,18 +350,15 @@ func continueObservationBody(ctx Context, store storetypes.KVStore, cs *ClientSt
 	if sha256.Sum256(raw) != [32]byte(session.PendingBody) {
 		return fmt.Errorf("authenticated body buffer is missing or changed")
 	}
-	decoded, err := decodeLedgerBlock(raw)
+	body, err := core.DecodeBlockOpening(raw)
 	if err != nil {
 		return err
 	}
-	certificates, err := core.AuthenticatedPoolCertificates(decoded)
-	if err != nil {
-		return err
-	}
-	return applyPendingBodyCertificates(store, cs, session, raw, decoded, certificates)
+	return applyPendingBodyCertificates(store, cs, session, raw, body)
 }
 
-func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, session *observationSession, raw []byte, decoded ledger.Block, certificates []core.PoolCertificate) error {
+func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, session *observationSession, raw []byte, decoded *core.TransactionBlock) error {
+	certificates := decoded.PoolCertificates()
 	from := int(session.PendingCertificate)
 	if from >= len(certificates) {
 		return fmt.Errorf("invalid body certificate cursor")
@@ -422,11 +376,11 @@ func applyPendingBodyCertificates(store storetypes.KVStore, cs *ClientState, ses
 	}
 	block := *session.PendingBlock
 	block.BlockCbor = raw
-	key, err := poolKey(decoded.IssuerVkey().PoolId())
+	key, err := poolKey(decoded.IssuerPoolID())
 	if err != nil {
 		return err
 	}
-	if err := finishObservationBody(store, cs, session, &block, core.FullTransactionBlock(decoded), key); err != nil {
+	if err := finishObservationBody(store, cs, session, &block, decoded, key); err != nil {
 		return err
 	}
 	session.PendingBlock = nil

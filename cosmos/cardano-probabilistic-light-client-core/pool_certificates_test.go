@@ -79,7 +79,12 @@ func TestPoolCertificatesAuthenticateBodySignaturesAndOrder(t *testing.T) {
 	brokenOperator := append(ed25519.PrivateKey(nil), operator...)
 	brokenOperator[0] ^= 1
 	for _, signers := range [][]ed25519.PrivateKey{nil, {operator}, {owner}, {brokenOperator, owner}} {
-		_, err := AuthenticatedPoolCertificates(decode(poolCertificateBlock(t, certificates, signers, false)))
+		raw := poolCertificateBlock(t, certificates, signers, false)
+		_, err := AuthenticatedPoolCertificates(decode(raw))
+		require.ErrorContains(t, err, "signature")
+		opening, err := EncodeBlockOpening(raw)
+		require.NoError(t, err)
+		_, err = DecodeBlockOpening(opening)
 		require.ErrorContains(t, err, "signature")
 	}
 	events, err = AuthenticatedPoolCertificates(decode(poolCertificateBlock(t, certificates, nil, true)))

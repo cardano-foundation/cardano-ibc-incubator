@@ -53,8 +53,25 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 		begin.TableRows = uint32(len(entries))
 		begin.TableDigest = bytes.Clone(tableDigest[:])
 	}
-	blocks := append([]*ProbabilisticBlock(nil), header.BridgeBlocks...)
+	// Native history supplies raw ledger blocks. Gateway already supplies
+	// openings. Normalize before committing the transcript or budgeting bytes.
+	blocks := make([]*ProbabilisticBlock, 0, begin.BlockCount)
+	blocks = append(blocks, header.BridgeBlocks...)
 	blocks = append(blocks, header.AnchorBlock)
+	for i, b := range blocks {
+		if err := validateProbabilisticBlockWitness(b, "body", true); err != nil {
+			return nil, err
+		}
+		if b.BlockCbor[0] != 0x86 {
+			wire, err := core.EncodeBlockOpening(b.BlockCbor)
+			if err != nil {
+				return nil, err
+			}
+			normalized := *b
+			normalized.BlockCbor = wire
+			blocks[i] = &normalized
+		}
+	}
 	for _, block := range header.DescendantBlocks {
 		if err := validateProbabilisticBlockWitness(block, "descendant", false); err != nil {
 			return nil, err
@@ -62,7 +79,7 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 		normalized := *block
 		if len(block.BlockCbor) > 0 {
 			var fields []cbor.RawMessage
-			if _, err := cbor.Decode(block.BlockCbor, &fields); err != nil || len(fields) == 0 {
+			if _, err := cbor.Decode(block.BlockCbor, &fields); err != nil || len(fields) != 5 {
 				return nil, fmt.Errorf("invalid descendant block")
 			}
 			normalized.BlockCbor = nil
@@ -119,14 +136,11 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 		for i := 0; i < count; i++ {
 			block := blocks[i]
 			if len(block.BlockCbor) > 0 {
-				decoded, err := decodeLedgerBlock(block.BlockCbor)
+				body, err := core.DecodeBlockOpening(block.BlockCbor)
 				if err != nil {
 					return nil, err
 				}
-				certs, err := core.AuthenticatedPoolCertificates(decoded)
-				if err != nil {
-					return nil, err
-				}
+				certs := body.PoolCertificates()
 				if len(certs) > maxCertificatesPerStep {
 					if i > 0 {
 						count = i

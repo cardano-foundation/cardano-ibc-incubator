@@ -246,22 +246,22 @@ func TestAuthenticateProbabilisticBlockDoesNotMutateInput(t *testing.T) {
 
 func TestValidateProbabilisticBlockWitnessEnforcesRoles(t *testing.T) {
 	testCases := []struct {
-		name             string
-		block            *ProbabilisticBlock
-		requireFullBlock bool
-		wantErr          string
+		name        string
+		block       *ProbabilisticBlock
+		requireBody bool
+		wantErr     string
 	}{
-		{name: "root accepts full block", block: &ProbabilisticBlock{BlockCbor: []byte{0x01}}, requireFullBlock: true},
-		{name: "non-root accepts legacy full block", block: &ProbabilisticBlock{BlockCbor: []byte{0x01}}},
-		{name: "non-root accepts compact header", block: &ProbabilisticBlock{HeaderCbor: []byte{0x01}}},
-		{name: "root rejects compact header", block: &ProbabilisticBlock{HeaderCbor: []byte{0x01}}, requireFullBlock: true, wantErr: "requires full block_cbor"},
+		{name: "anchor accepts a body witness", block: &ProbabilisticBlock{BlockCbor: []byte{0x01}}, requireBody: true},
+		{name: "unassigned role accepts a body witness", block: &ProbabilisticBlock{BlockCbor: []byte{0x01}}},
+		{name: "unassigned role accepts a compact header", block: &ProbabilisticBlock{HeaderCbor: []byte{0x01}}},
+		{name: "anchor rejects a compact header", block: &ProbabilisticBlock{HeaderCbor: []byte{0x01}}, requireBody: true, wantErr: "requires a block_cbor opening"},
 		{name: "rejects missing witness", block: &ProbabilisticBlock{}, wantErr: "must contain block_cbor or header_cbor"},
 		{name: "rejects ambiguous witness", block: &ProbabilisticBlock{BlockCbor: []byte{0x01}, HeaderCbor: []byte{0x02}}, wantErr: "cannot contain both"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateProbabilisticBlockWitness(tc.block, "test", tc.requireFullBlock)
+			err := validateProbabilisticBlockWitness(tc.block, "test", tc.requireBody)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 				return
@@ -490,7 +490,10 @@ func TestVerifyHostStateTxIncludedInAnchorBlockRejectsMissingTx(t *testing.T) {
 		HostStateTxHash: "deadbeef",
 	}
 
-	err := verifyHostStateTxIncludedInAnchorBlock(header)
+	wire, err := probabilisticcore.EncodeBlockOpening(header.AnchorBlock.BlockCbor)
+	require.NoError(t, err)
+	header.AnchorBlock.BlockCbor = wire
+	err = verifyHostStateTxIncludedInAnchorBlock(header)
 	require.ErrorContains(t, err, "not found in authenticated anchor block")
 }
 
@@ -580,6 +583,10 @@ func TestHostStateExtractionRejectsPhase2InvalidTransaction(t *testing.T) {
 				[]*EpochContext{epochContext},
 				map[string]uint64{},
 				testHeaderTrustedNonceState(t, header, []*EpochContext{epochContext}))
+			opened := *anchorBlock
+			opened.BlockCbor, err = probabilisticcore.EncodeBlockOpening(anchorBlock.BlockCbor)
+			require.NoError(t, err)
+			header.AnchorBlock = &opened
 			root, rootErr := clientState.ExtractIbcStateRootFromHostStateTx(header)
 
 			if tc.invalid {

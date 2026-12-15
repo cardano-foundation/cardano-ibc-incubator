@@ -23,34 +23,60 @@ func TestCrossLanguageObservationSegmentCommitments(t *testing.T) {
 	require.NoError(t, err)
 	client := &ClientState{StorageVersion: StorageVersion, CurrentEpoch: 7, CheckpointReference: bytes.Repeat([]byte{2}, 32), StorageNamespace: bytes.Repeat([]byte{1}, 32), VerificationGeneration: 7}
 	header := &ProbabilisticHeader{
-		AnchorBlock:      &ProbabilisticBlock{Height: NewHeight(0, 42), Slot: 100, Epoch: 8, Timestamp: 1234, Hash: hex.EncodeToString(bytes.Repeat([]byte{3}, 32)), OpeningCbor: []byte{4, 5}},
+		AnchorBlock:      &ProbabilisticBlock{Height: NewHeight(0, 42), Slot: 100, Epoch: 8, Timestamp: 1234, Hash: hex.EncodeToString(bytes.Repeat([]byte{3}, 32)), BlockCbor: loadBabbageWitnessFixture(t).block.BlockCbor},
 		DescendantBlocks: []*ProbabilisticBlock{{Height: NewHeight(0, 43), Slot: 101, Epoch: 8, Timestamp: 1235, Hash: hex.EncodeToString(bytes.Repeat([]byte{6}, 32)), HeaderCbor: []byte{7, 8}}},
 		NewEpochContext:  &EpochContext{Epoch: 8, StakeDistribution: []*StakeDistributionEntry{{PoolId: first, Stake: 10}, {PoolId: second, Stake: 20}}},
 	}
 	plan, err := BuildObservationPlan(client, header, nil, 2, 4)
 	require.NoError(t, err)
+	// Replanning an already encoded body must preserve the entire transcript.
+	header.AnchorBlock = plan.Steps[3].ObservationChunk.Blocks[0]
+	encoded, err := BuildObservationPlan(client, header, nil, 2, 4)
+	require.NoError(t, err)
+	require.Equal(t, plan, encoded)
 	// Rows follow Mithril's pool ID order, which here reverses binary key order.
 	require.Less(t, second, first)
 	require.Equal(t, bytes.Repeat([]byte{2}, 28), plan.Steps[1].ObservationChunk.StakeRows[:28])
-	require.Equal(t, "3bee5b87e4f6fb30cdcf230e735a11c5f31fc4f47380bbda95aac90ff903731a", hex.EncodeToString(plan.Steps[0].ObservationChunk.EvidenceDigest))
-	require.Equal(t, "10495c5e7616f6bdc85b7cfee7b46e71f0f66ae54f369cdc28877190a216fdb9", hex.EncodeToString(plan.Steps[1].ObservationChunk.EvidenceDigest))
 	require.Equal(t, "2e8bcd5d17896af3c4db1ecc52f6d6827ff840aa12a64bc3927f480c0a765845", hex.EncodeToString(plan.Steps[3].ObservationChunk.EvidenceDigest))
 	root, err := observationSegmentCommitment(plan.Steps[1].ObservationChunk, 42)
 	require.NoError(t, err)
 	require.Equal(t, plan.Steps[0].ObservationChunk.EvidenceDigest, root[:])
+
+	// Hermes uses a two-byte payload to test the transcript independently of CBOR.
+	blocks := *plan.Steps[3].ObservationChunk
+	anchor := *blocks.Blocks[0]
+	anchor.BlockCbor = []byte{4, 5}
+	blocks.Blocks = []*ProbabilisticBlock{&anchor, blocks.Blocks[1]}
+	suffix, err := observationSegmentCommitment(&blocks, 42)
+	require.NoError(t, err)
+	require.Equal(t, "10495c5e7616f6bdc85b7cfee7b46e71f0f66ae54f369cdc28877190a216fdb9", hex.EncodeToString(suffix[:]))
+	stake := *plan.Steps[1].ObservationChunk
+	stake.EvidenceDigest = suffix[:]
+	root, err = observationSegmentCommitment(&stake, 42)
+	require.NoError(t, err)
+	require.Equal(t, "3bee5b87e4f6fb30cdcf230e735a11c5f31fc4f47380bbda95aac90ff903731a", hex.EncodeToString(root[:]))
 }
 
 func TestObservationOpeningRoles(t *testing.T) {
-	block := &ProbabilisticBlock{Height: NewHeight(0, 42), Hash: hex.EncodeToString(make([]byte, 32)), OpeningCbor: []byte{4, 5}}
+	block := &ProbabilisticBlock{Height: NewHeight(0, 42), Hash: hex.EncodeToString(make([]byte, 32)), BlockCbor: []byte{4, 5}}
 	before, err := observationBlockDigest([32]byte{}, block, 42)
 	require.NoError(t, err)
-	block.OpeningCbor[1] ^= 1
+	block.BlockCbor[1] ^= 1
 	after, err := observationBlockDigest([32]byte{}, block, 42)
 	require.NoError(t, err)
 	require.NotEqual(t, before, after)
 	_, err = observationBlockDigest([32]byte{}, block, 41)
 	require.ErrorContains(t, err, "descendant cannot use an opening")
-	block.HeaderCbor, block.OpeningCbor = block.OpeningCbor, nil
+	block.HeaderCbor, block.BlockCbor = block.BlockCbor, nil
 	_, err = observationBlockDigest([32]byte{}, block, 42)
-	require.ErrorContains(t, err, "requires full block_cbor or opening_cbor")
+	require.ErrorContains(t, err, "requires a block_cbor opening")
+}
+
+func TestStagedBodyRejectsRawLedgerBlock(t *testing.T) {
+	raw := makeTestProbabilisticBlock(t, 42, 100, "")
+	session := &observationSession{AnchorHeight: 42}
+	session.Working.Height = 41
+	err := appendObservationBlock(Context{}, nil, &ClientState{}, session, raw)
+	require.ErrorIs(t, err, ErrInvalidAcceptedBlock)
+	require.ErrorContains(t, err, "unsupported block opening version or shape")
 }

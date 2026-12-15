@@ -333,8 +333,8 @@ func (cs *ClientState) authenticateHeaderWitnesses(
 	}
 
 	if header.HostStateTxHash != "" {
-		if err := verifyHostStateTxIncludedInAnchorBlock(header); err != nil {
-			return nil, err
+		if _, err := probabilisticcore.FullTransactionBlock(anchorWitness.block).HostStateTxBody(header.HostStateTxHash); err != nil {
+			return nil, hostStateExtractionError(err)
 		}
 	}
 

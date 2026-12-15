@@ -182,13 +182,13 @@ The important thing to notice is that the header does **not** try to prove arbit
 
 The header no longer carries relayed score metrics or a relayed HostState transaction body. The verifier recomputes the probabilistic metrics locally for storage/telemetry, and it recovers the HostState transaction body directly from the authenticated anchor block witness before extracting `ibc_state_root`. On an adjacent epoch rollover update, the header also carries the authenticated epoch context for the new anchor epoch so the client can continue on the same client ID without operational redeployment.
 
-A transaction with no pool certificates still carries witnesses. Sending those witnesses to the light client adds bytes that the packet scanner never reads. Gateway sends exactly one witness per `ProbabilisticBlock`. Bridge blocks and the anchor carry `block_cbor` or `opening_cbor`. Descendants carry `header_cbor`.
+A relayer needs every transaction body to show that it did not skip a packet or pool update. Most blocks need no witness signatures. Gateway reads complete blocks from Cardano and sends one versioned CBOR array in `block_cbor` for every bridge block and anchor. Settlement descendants carry only `header_cbor`.
 
-The version 1 opening is the CBOR array `[1, header, transaction_bodies, witness_sets_hash, auxiliary_data_hash, invalid_indices]`. The two hashes are 32-byte BLAKE2b digests of the original CBOR components. All disclosed fields keep their original encodings. The client authenticates the header as before. It hashes the transaction bodies and invalid indices and combines the four digests in ledger order to check the signed body commitment.
+Version `1` encodes `[1, header, transaction_bodies, witnesses, auxiliary_data_hash, invalid_indices]`. The client authenticates the header and checks the four component hashes against its body commitment. Every disclosed component keeps its original CBOR encoding. Each omitted component is represented by its 32-byte BLAKE2b digest.
 
-The client scans every transaction body. It rejects an opening if a phase-two-valid transaction registers or retires a pool. Gateway keeps the full block in that case so the client can check operator and owner signatures. It also keeps the full block if the opening saves no bytes. The commitment authenticates the hashes of omitted data. It cannot establish whether those bytes are available or well formed.
+Gateway always hashes auxiliary data. It includes the original witness sets only when a phase-two-valid transaction registers or retires a pool. The client checks this condition against the authenticated transaction bodies and invalid indices. It verifies the required operator and owner signatures and rejects unnecessary witness sets. A digest proves neither the availability nor the encoding of the omitted data.
 
-Deploy Gateway with a Hermes version that preserves protobuf field `11` and a destination client that understands openings. Hermes commits to the exact witness bytes before splitting an observation into steps. The four-block limit and the per-step gas ceiling stay in force.
+Upgrade Gateway and the destination client together. The client rejects raw ledger blocks in `block_cbor` even when the opening is larger. Hermes commits to the exact bytes and stages up to four blocks per transaction subject to the gas limit.
 
 ### Latest Height
 
