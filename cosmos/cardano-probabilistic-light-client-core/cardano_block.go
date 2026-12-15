@@ -147,15 +147,19 @@ func attachLegacyDatums(transactions []ledger.Transaction, datums [][]*common.Da
 
 func DecodeLedgerBlock(blockCbor []byte) (block ledger.Block, err error) {
 	defer recoverDecodePanic(&block, &err)
-	if err := validateBlockDecodeShape(blockCbor); err != nil {
+	_, body, err := splitBlock(blockCbor)
+	if err != nil {
+		return nil, err
+	}
+	return body.decodeBlock(blockCbor)
+}
+
+func (bodyFields rawBlockBodyFields) decodeBlock(blockCbor []byte) (ledger.Block, error) {
+	if err := bodyFields.validateShape(); err != nil {
 		return nil, err
 	}
 	decodedBlock, err := decodePrimaryBlock(blockCbor)
 	if err == nil {
-		bodyFields, rawErr := extractRawBlockBodyFields(blockCbor)
-		if rawErr != nil {
-			return nil, rawErr
-		}
 		if wrappedBlock := wrapRawBodyFields(decodedBlock, bodyFields); wrappedBlock != nil {
 			return wrappedBlock, nil
 		}
@@ -263,18 +267,11 @@ func wrapRawBodyFields(decodedBlock ledger.Block, bodyFields rawBlockBodyFields)
 }
 
 func BlockPrevHash(decodedBlock ledger.Block) (string, error) {
-	switch block := decodedBlock.(type) {
-	case *ledger.BabbageBlock:
-		return block.BlockHeader.Body.PrevHash.String(), nil
-	case *ledger.ConwayBlock:
-		return block.BlockHeader.Body.PrevHash.String(), nil
-	case *rawBabbageBlock:
-		return block.BlockHeader.Body.PrevHash.String(), nil
-	case *rawConwayBlock:
-		return block.BlockHeader.Body.PrevHash.String(), nil
-	default:
-		return "", fmt.Errorf("unsupported block era %T", decodedBlock)
+	header, err := nativeBabbageHeader(decodedBlock)
+	if err != nil {
+		return "", err
 	}
+	return HeaderPrevHash(header), nil
 }
 
 func BuildBlockVerificationArtifacts(decodedBlock ledger.Block) (string, string, []byte, error) {
@@ -557,7 +554,7 @@ func nativeBabbageHeader(decodedBlock ledger.Block) (*ledger.BabbageBlockHeader,
 
 func verifyNativeBlockBody(decodedBlock ledger.Block, blockBodyHashHex string) (bool, error) {
 	if rawBlock, ok := decodedBlock.(rawBodyBlock); ok {
-		return verifyRawBlockBody(rawBlock.rawBlockBodyFields(), blockBodyHashHex)
+		return rawBlock.rawBlockBodyFields().verifyCommitment(blockBodyHashHex)
 	}
 
 	_, bodyCborHex, _, err := BuildBlockVerificationArtifacts(decodedBlock)
@@ -571,7 +568,7 @@ func verifyNativeBlockBody(decodedBlock ledger.Block, blockBodyHashHex string) (
 	return isBodyValid, nil
 }
 
-func verifyRawBlockBody(fields rawBlockBodyFields, blockBodyHashHex string) (bool, error) {
+func (fields rawBlockBodyFields) verifyCommitment(blockBodyHashHex string) (bool, error) {
 	blockBodyHash, err := hex.DecodeString(blockBodyHashHex)
 	if err != nil {
 		return false, fmt.Errorf("block body hash decode error: %w", err)
@@ -641,11 +638,6 @@ func decodeRawBodyBlock(blockCbor []byte) (ledger.Block, error) {
 		return block, nil
 	}
 	return decodeRawBabbageBlock(blockCbor, fields, bodyFields)
-}
-
-func extractRawBlockBodyFields(blockCbor []byte) (rawBlockBodyFields, error) {
-	_, bodyFields, err := rawBlockFields(blockCbor)
-	return bodyFields, err
 }
 
 func rawBlockFields(blockCbor []byte) ([]fxcbor.RawMessage, rawBlockBodyFields, error) {
