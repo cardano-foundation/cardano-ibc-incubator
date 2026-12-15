@@ -417,7 +417,7 @@ If the substitute's latest proof-bearing checkpoint is from an earlier epoch, re
 
 Activation installs the pinned roots in a new verification generation. Roots held only by the subject stay in its old generation. A relayer can submit certificates beyond the adopted anchor again. [Substitute-client recovery](#substitute-client-recovery)
 
-Each partner chain can choose either supported Mithril verifier and should use the same one across its validators. Both `CGO_ENABLED=0` and `CGO_ENABLED=1` use `gnark-crypto` by default. Building with `CGO_ENABLED=1` and `-tags=mithril_blst` selects `blst`. BLS point decoding speed can vary between the two libraries, but both use the same gas schedule.
+Each partner chain can choose either supported Mithril verifier and should use the same one across its validators. Both `CGO_ENABLED=0` and `CGO_ENABLED=1` use `gnark-crypto` by default. To select `blst`, build with `CGO_ENABLED=1` and `-tags=mithril_blst`. Requesting `mithril_blst` with cgo disabled fails at compile time. BLS point decoding speed can vary between the two libraries, but both use the same gas schedule.
 
 Choose the build that fits your chain’s existing dependencies. For example, a chain that already uses `gnark-crypto` and builds without cgo can keep `CGO_ENABLED=0` and use the default verifier without adding a C toolchain or `blst`.
 
