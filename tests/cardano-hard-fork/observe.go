@@ -31,7 +31,35 @@ type observation struct {
 	Failure      string   `json:"ibc_error,omitempty"`
 }
 
-func checkBlock(raw []byte, header ledger.BlockHeader) error {
+func checkOpening(raw []byte, expected ledger.Block) error {
+	wire, err := core.EncodeBlockOpening(raw)
+	if err != nil {
+		return fmt.Errorf("encode opening: %w", err)
+	}
+	opened, err := core.DecodeBlockOpening(wire)
+	if err != nil {
+		return fmt.Errorf("decode opening: %w", err)
+	}
+	if opened.Hash() != expected.Hash() || opened.BlockNumber() != expected.BlockNumber() {
+		return fmt.Errorf("opening header does not match ChainSync")
+	}
+	actual, want := opened.Transactions(), expected.Transactions()
+	if len(actual) != len(want) {
+		return fmt.Errorf("opening transaction count does not match ChainSync")
+	}
+	for i, tx := range actual {
+		if tx.Hash() != want[i].Hash() || tx.IsValid() != want[i].IsValid() {
+			return fmt.Errorf("opening transaction %d does not match ChainSync", i)
+		}
+	}
+	return nil
+}
+
+func checkBlock(raw []byte, expected ledger.Block) error {
+	if err := checkOpening(raw, expected); err != nil {
+		return err
+	}
+	header := expected.Header()
 	env, err := core.DecodeBlockEnvelope(raw)
 	if err != nil {
 		return fmt.Errorf("decode envelope: %w", err)
@@ -66,7 +94,7 @@ func inspect(typ uint, raw []byte) (observation, error) {
 	for _, tx := range block.Transactions() {
 		item.Transactions = append(item.Transactions, tx.Hash().String())
 	}
-	if err := checkBlock(raw, block.Header()); err != nil {
+	if err := checkBlock(raw, block); err != nil {
 		item.Failure = err.Error()
 	}
 	return item, nil

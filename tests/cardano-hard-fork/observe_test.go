@@ -65,3 +65,28 @@ func TestBoundaryCommitments(t *testing.T) {
 		previous = block
 	}
 }
+
+func TestBoundaryOpenings(t *testing.T) {
+	pair := strings.Fields(boundary)
+	if len(pair) != 2 {
+		t.Fatal("expected two adjacent blocks")
+	}
+	for i, typ := range []uint{ledger.BlockTypeConway, ledger.BlockTypeDijkstra} {
+		raw, err := hex.DecodeString(pair[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		item, err := inspect(typ, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Until the Dijkstra reader lands, pinpoint where the wire path stops.
+		if typ == ledger.BlockTypeDijkstra {
+			if !strings.HasPrefix(item.Failure, "encode opening: ") {
+				t.Fatalf("expected opening construction to fail on Dijkstra, got %q", item.Failure)
+			}
+		} else if item.Failure != "" {
+			t.Fatalf("unexpected result for %s block %d: %q", item.Era, item.Height, item.Failure)
+		}
+	}
+}
