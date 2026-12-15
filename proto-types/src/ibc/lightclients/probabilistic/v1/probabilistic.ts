@@ -391,9 +391,13 @@ export interface ProbabilisticBlock {
   hash: string;
   epoch: bigint;
   timestamp: bigint;
-  /** Versioned CBOR opening for bridge and anchor blocks. Never a raw ledger block. */
+  /**
+   * Versioned CBOR opening for bridge and anchor blocks. Never a raw ledger block.
+   */
   block_cbor: Uint8Array;
-  /** Only settlement descendants carry a signed header alone. */
+  /**
+   * Only settlement descendants carry a signed header alone.
+   */
   header_cbor: Uint8Array;
 }
 /**
