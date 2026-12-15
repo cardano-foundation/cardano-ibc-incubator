@@ -39,22 +39,12 @@ func validateBlockCBOR(raw []byte) error {
 // collections and a zero fee require seven CBOR bytes (a3 00 80 01 80 02 00).
 // Witness sets cannot outnumber transactions. Check these wire-format lower
 // bounds before the typed decoder allocates a large struct for each entry.
-func validateBlockDecodeShape(raw []byte) error {
-	if err := validateBlockCBOR(raw); err != nil {
-		return err
-	}
-	var fields rawBlockEnvelope
-	if _, err := cbor.Decode(raw, &fields); err != nil {
-		return err
-	}
-	if len(fields.Header) > MaxHeaderCBORBytes {
-		return fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
-	}
-	count, err := validateTransactionBodies(fields.Transactions)
+func (fields rawBlockBodyFields) validateShape() error {
+	count, err := validateTransactionBodies(fields.transactionBodies)
 	if err != nil {
 		return err
 	}
-	return validateWitnessSetCount(fields.Witnesses, count)
+	return validateWitnessSetCount(fields.transactionWitnessSets, count)
 }
 
 func validateTransactionBodies(raw []byte) (int, error) {
