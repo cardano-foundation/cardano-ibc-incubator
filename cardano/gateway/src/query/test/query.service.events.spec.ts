@@ -3,6 +3,7 @@ import { createTestTreeStore } from '../../shared/testing/ibc-tree-test-store';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { QueryService } from '../services/query.service';
+import { GrpcInternalException } from '../../exception/grpc_exceptions';
 import { KupoService } from '../../shared/modules/kupo/kupo.service';
 import { LucidService } from '../../shared/modules/lucid/lucid.service';
 import { MiniProtocalsService } from '../../shared/modules/mini-protocals/mini-protocals.service';
@@ -75,6 +76,50 @@ describe('QueryService queryEvents', () => {
     expect(queryBlockResultsSpy).toHaveBeenCalledTimes(2);
     expect(queryBlockResultsSpy).toHaveBeenNthCalledWith(1, { height: 6n });
     expect(queryBlockResultsSpy).toHaveBeenNthCalledWith(2, { height: 7n });
+  });
+
+  it('rejects the page when the first block fails so the same cursor can be retried', async () => {
+    const failure = new GrpcInternalException('Yaci history changed during the REST read, retry');
+    const read = jest.spyOn(service, 'queryBlockResults').mockRejectedValueOnce(failure).mockResolvedValue({
+      block_results: { txs_results: [] },
+    });
+
+    await expect(service.queryEvents({ since_height: 5n })).rejects.toBe(failure);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await expect(service.queryEvents({ since_height: 5n })).resolves.toEqual({
+      current_height: 7n,
+      scanned_to_height: 7n,
+      events: [],
+    });
+    expect(read.mock.calls.map(([request]) => request.height)).toEqual([6n, 6n, 7n]);
+  });
+
+  it('returns the successful blocks up to a gap and resumes at the failed height', async () => {
+    const sent = { code: 0, events: [{ type: 'send_packet', event_attribute: [] }] };
+    const ack = { code: 0, events: [{ type: 'acknowledge_packet', event_attribute: [] }] };
+    const read = jest
+      .spyOn(service, 'queryBlockResults')
+      .mockResolvedValueOnce({ block_results: { txs_results: [sent] } })
+      .mockResolvedValueOnce({ block_results: { txs_results: [] } })
+      .mockRejectedValueOnce(new Error('Block temporarily unavailable'))
+      .mockResolvedValueOnce({ block_results: { txs_results: [ack] } })
+      .mockResolvedValue({ block_results: { txs_results: [] } });
+
+    const first = await service.queryEvents({ since_height: 3n });
+    expect(first).toEqual({
+      current_height: 7n,
+      scanned_to_height: 5n,
+      events: [{ height: 4n, events: [sent] }],
+    });
+    expect(read).toHaveBeenCalledTimes(3);
+
+    await expect(service.queryEvents({ since_height: first.scanned_to_height })).resolves.toEqual({
+      current_height: 7n,
+      scanned_to_height: 7n,
+      events: [{ height: 6n, events: [ack] }],
+    });
+    expect(read.mock.calls.map(([request]) => request.height)).toEqual([4n, 5n, 6n, 6n, 7n]);
   });
 
   describe('protobuf event cursors', () => {
