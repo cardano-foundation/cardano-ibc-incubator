@@ -1507,30 +1507,31 @@ export class QueryService {
       // Limit to reasonable range (e.g., 100 blocks at a time)
       const endHeight = Math.min(currentHeight, startHeight + 100);
 
+      let scannedToHeight = since_height;
       for (let height = startHeight; height <= endHeight; height++) {
+        const blockHeight = BigInt(height);
         try {
-          // Reuse existing queryBlockResults logic
-          const blockResult = await this.queryBlockResults({ height: BigInt(height) });
+          const blockResult = await this.queryBlockResults({ height: blockHeight });
           const txResults = blockResult.block_results?.txs_results ?? [];
-
           if (txResults.length > 0) {
-            blockEvents.push({
-              height: BigInt(height),
-              events: txResults,
-            });
+            blockEvents.push({ height: blockHeight, events: txResults });
           }
+          scannedToHeight = blockHeight;
         } catch (err) {
+          // Hermes retries RPC errors and resumes partial pages after the last successful height.
+          if (height === startHeight) throw err;
           this.logger.warn(`Failed to query events at height ${height}: ${err.message}`);
-          // Continue with next block
+          break;
         }
       }
 
       return {
         current_height: BigInt(currentHeight),
-        scanned_to_height: BigInt(endHeight),
+        scanned_to_height: scannedToHeight,
         events: blockEvents,
       };
     } catch (err) {
+      if (err instanceof GrpcInternalException) throw err;
       this.logger.error(err);
       this.logger.error(err.message, 'queryEvents');
       throw new GrpcInternalException(err.message);
