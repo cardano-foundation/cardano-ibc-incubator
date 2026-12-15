@@ -50,14 +50,14 @@ func TestCBORDecodeShapeRejectsAllocationAmplifiers(t *testing.T) {
 	raw, err := cbor.Encode(fields)
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(raw), MaxBlockCBORBytes)
-	require.ErrorContains(t, validateBlockDecodeShape(raw), "shorter than its required fields")
 	_, err = DecodeLedgerBlock(raw)
 	require.ErrorContains(t, err, "shorter than its required fields")
 	fields[1] = []byte{0x80}
 	fields[2] = []byte{0x81, 0xa0}
 	raw, err = cbor.Encode(fields)
 	require.NoError(t, err)
-	require.ErrorContains(t, validateBlockDecodeShape(raw), "outnumber")
+	_, err = DecodeLedgerBlock(raw)
+	require.ErrorContains(t, err, "outnumber")
 }
 
 func TestDecodeLedgerBlockWithIndexedWitnesses(t *testing.T) {
@@ -106,7 +106,6 @@ func TestCBORDecodeShapeBoundsIndexedWitnesses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := cbor.Encode([]any{fixtureHeader(), bodies, tc.witnesses, map[uint]any{}, []uint{}})
 			require.NoError(t, err)
-			require.ErrorContains(t, validateBlockDecodeShape(raw), tc.want)
 			_, err = DecodeLedgerBlock(raw)
 			require.ErrorContains(t, err, tc.want)
 		})

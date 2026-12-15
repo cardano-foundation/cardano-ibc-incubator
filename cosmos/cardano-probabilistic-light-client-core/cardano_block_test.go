@@ -685,9 +685,9 @@ func TestVerifyRawBlockBodyUsesEncodedWitnessShape(t *testing.T) {
 	}
 
 	expectedHash := rawBodyHash(fields)
-	isValid, err := verifyRawBlockBody(fields, hex.EncodeToString(expectedHash[:]))
+	isValid, err := fields.verifyCommitment(hex.EncodeToString(expectedHash[:]))
 	if err != nil {
-		t.Fatalf("verifyRawBlockBody: %v", err)
+		t.Fatalf("verifyCommitment: %v", err)
 	}
 	if !isValid {
 		t.Fatal("expected raw body fields to verify")
@@ -695,9 +695,9 @@ func TestVerifyRawBlockBodyUsesEncodedWitnessShape(t *testing.T) {
 
 	arrayWitnessFields := fields
 	arrayWitnessFields.transactionWitnessSets = []byte{0x81, 0xa0}
-	isValid, err = verifyRawBlockBody(arrayWitnessFields, hex.EncodeToString(expectedHash[:]))
+	isValid, err = arrayWitnessFields.verifyCommitment(hex.EncodeToString(expectedHash[:]))
 	if err != nil {
-		t.Fatalf("verifyRawBlockBody with array witnesses: %v", err)
+		t.Fatalf("verifyCommitment with array witnesses: %v", err)
 	}
 	if isValid {
 		t.Fatal("expected changed witness field encoding to produce a different body hash")

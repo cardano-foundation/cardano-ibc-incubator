@@ -19,7 +19,34 @@ type BlockEnvelope struct {
 	body   rawBlockBodyFields
 }
 
-type rawBlockEnvelope struct {
+func DecodeBlockEnvelope(raw []byte) (envelope *BlockEnvelope, err error) {
+	defer recoverDecodePanic(&envelope, &err)
+	headerRaw, body, err := splitBlock(raw)
+	if err != nil {
+		return nil, err
+	}
+	header, err := DecodeLedgerHeader(headerRaw)
+	if err != nil {
+		return nil, err
+	}
+	return &BlockEnvelope{header: header, body: body}, nil
+}
+
+func splitBlock(raw []byte) ([]byte, rawBlockBodyFields, error) {
+	if err := validateBlockCBOR(raw); err != nil {
+		return nil, rawBlockBodyFields{}, err
+	}
+	header, body, err := splitSegmentedBlock(raw)
+	if err != nil {
+		return nil, rawBlockBodyFields{}, err
+	}
+	if len(header) > MaxHeaderCBORBytes {
+		return nil, rawBlockBodyFields{}, fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
+	}
+	return header, body, nil
+}
+
+type segmentedBlockEnvelope struct {
 	cbor.StructAsArray
 	Header              cbor.RawMessage
 	Transactions        cbor.RawMessage
@@ -28,39 +55,32 @@ type rawBlockEnvelope struct {
 	InvalidTransactions cbor.RawMessage
 }
 
-func DecodeBlockEnvelope(raw []byte) (envelope *BlockEnvelope, err error) {
-	defer recoverDecodePanic(&envelope, &err)
-	if err := validateBlockCBOR(raw); err != nil {
-		return nil, err
-	}
-	// A fixed outer shape avoids allocating one RawMessage per element of an
-	// attacker-supplied top-level array before discovering it is not a block.
-	var fields rawBlockEnvelope
+// Babbage and Conway share the same four body components. A fixed
+// outer shape avoids allocating one RawMessage per unexpected field.
+func splitSegmentedBlock(raw []byte) ([]byte, rawBlockBodyFields, error) {
+	var fields segmentedBlockEnvelope
 	consumed, err := cbor.Decode(raw, &fields)
 	if err != nil {
-		return nil, err
+		return nil, rawBlockBodyFields{}, err
 	}
 	if consumed != len(raw) {
-		return nil, fmt.Errorf("unexpected trailing block data")
+		return nil, rawBlockBodyFields{}, fmt.Errorf("unexpected trailing block data")
 	}
-	if len(fields.Header) > MaxHeaderCBORBytes {
-		return nil, fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
-	}
-	header, err := DecodeLedgerHeader(fields.Header)
-	if err != nil {
-		return nil, err
-	}
-	return &BlockEnvelope{header: header, body: rawBlockBodyFields{fields.Transactions, fields.Witnesses, fields.Metadata, fields.InvalidTransactions}}, nil
+	return fields.Header, rawBlockBodyFields{
+		transactionBodies:      fields.Transactions,
+		transactionWitnessSets: fields.Witnesses,
+		transactionMetadataSet: fields.Metadata,
+		invalidTransactions:    fields.InvalidTransactions,
+	}, nil
 }
 
 func (e *BlockEnvelope) Header() *ledger.BabbageBlockHeader { return e.header }
 
 // VerifyBodyCommitment authenticates raw body bytes only after the caller has
 // verified Header against trusted client state. Full decoding may follow only
-// when both checks succeed. This covers all four body fields, including the
-// invalid-transaction list, without interpreting their contents.
+// when both checks succeed.
 func (e *BlockEnvelope) VerifyBodyCommitment() error {
-	valid, err := verifyRawBlockBody(e.body, HeaderBodyHash(e.header))
+	valid, err := e.body.verifyCommitment(HeaderBodyHash(e.header))
 	if err != nil {
 		return err
 	}
