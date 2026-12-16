@@ -1,3 +1,5 @@
+import type { EntityManager } from 'typeorm';
+import { IbcTreeCacheService, ibcTreeCacheIdForRoot } from '../../shared/services/ibc-tree-cache.service';
 import { createBridgeManifest } from '../../config/bridge-manifest';
 import { sqlRestHistoryFixture } from '../../test-config/sql-rest-history-fixture';
 import * as Lucid from '@lucid-evolution/lucid';
@@ -393,6 +395,32 @@ async function expectedTree(n: number) {
     const old = await rebuild();
     expect(old.tree.get('acks/ports/transfer/channels/channel-0/sequences/1')).toBeUndefined();
     expect(old.tree.get('acks/ports/transfer/channels/channel-0/sequences/99')).toBeUndefined();
+  });
+
+  it('recreates the same proof from spent outputs after the snapshot is evicted', async () => {
+    // The fixture already wraps each test in a PostgreSQL transaction.
+    const manager = { ...sql, transaction: (run: (em: typeof sql) => Promise<void>) => run(sql) };
+    const env = process.env;
+    let cache: IbcTreeCacheService;
+    try {
+      process.env = { ...env, IBC_TREE_CACHE_MAX_HISTORY_ALIASES: '1' };
+      cache = new IbcTreeCacheService(manager as unknown as EntityManager);
+    } finally {
+      process.env = env;
+    }
+    await cache.ensureSchema();
+    const old = await rebuild(1n, 10);
+    const id = ibcTreeCacheIdForRoot(old.root);
+    const key = 'acks/ports/transfer/channels/channel-0/sequences/1';
+    await cache.save(old.tree, id);
+    const proof = (await cache.load(id))!.tree.generateProof(key);
+    const latest = await rebuild(3n, 40);
+    await cache.saveAliases(latest.tree, ['current', ibcTreeCacheIdForRoot(latest.root)]);
+    expect(await cache.load(id)).toBeNull();
+    const rebuilt = await rebuild(1n, 10);
+    expect(rebuilt.tree.generateProof(key)).toEqual(proof);
+    await cache.save(rebuilt.tree, id);
+    expect((await cache.load())!.root).toBe(latest.root);
   });
 
   it('excludes failed and orphaned outputs and does not count their inputs as spent', async () => {
