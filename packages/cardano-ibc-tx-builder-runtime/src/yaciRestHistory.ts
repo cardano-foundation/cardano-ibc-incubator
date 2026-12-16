@@ -105,6 +105,25 @@ function mapValue(value: CborObj, key: bigint): CborObj | undefined {
     : undefined;
 }
 
+// CML getters return owned WebAssembly objects. Free them in reverse order
+// when the decode scope exits, including on malformed input.
+class CmlScope {
+  private readonly objects: Array<{ free(): void }> = [];
+
+  own<T extends { free(): void } | undefined>(object: T): T {
+    if (object) this.objects.push(object);
+    return object;
+  }
+
+  transferOwnership(): void {
+    this.objects.length = 0;
+  }
+
+  [Symbol.dispose](): void {
+    while (this.objects.length) this.objects.pop()!.free();
+  }
+}
+
 class YaciRestPageDriftError extends YaciRestHistoryChangedError {}
 
 /** Request-scoped reads from native REST indexes. No chain database or persistent raw cache. */
@@ -416,7 +435,32 @@ export class YaciRestHistory {
     if (!metadata)
       throw new Error(`Yaci does not retain required block ${number}`);
     const bytes = await this.api.blockCbor(metadata.hash);
-    const raw = CML.Block.from_cbor_bytes(bytes);
+    // Only a successful canonical read transfers the bodies and transactions
+    // to the caller. A rollback or failed lookup must release them too.
+    using result = new CmlScope();
+    const transactions = this.decodeBlockTransactions(
+      number,
+      metadata,
+      bytes,
+      result,
+    );
+    const canonical = await this.api.block(number);
+    if (!canonical || canonical.hash !== metadata.hash)
+      throw new YaciRestHistoryChangedError(
+        "Yaci block changed during transaction lookup",
+      );
+    result.transferOwnership();
+    return transactions;
+  }
+
+  private decodeBlockTransactions(
+    number: number,
+    metadata: YaciRestBlock,
+    bytes: Buffer,
+    result: CmlScope,
+  ): RestTransaction[] {
+    using block = new CmlScope();
+    const raw = block.own(CML.Block.from_cbor_bytes(bytes));
     const encoded = Cbor.parseLazy(bytes);
     if (!(encoded instanceof LazyCborArray))
       throw new Error("Invalid raw block array");
@@ -429,26 +473,31 @@ export class YaciRestHistory {
       !(encodedAuxiliary instanceof LazyCborMap)
     )
       throw new Error("Invalid raw block transaction components");
-    const header = raw.header().header_body();
-    const bodies = raw.transaction_bodies();
-    const witnesses = raw.transaction_witness_sets();
+    const rawHeader = block.own(raw.header());
+    const header = block.own(rawHeader.header_body());
+    const bodies = block.own(raw.transaction_bodies());
+    const witnesses = block.own(raw.transaction_witness_sets());
     if (
       header.block_number() !== BigInt(number) ||
       header.slot() !== BigInt(metadata.slot) ||
-      (header.prev_hash()?.to_hex() ?? null) !== metadata.previous_block ||
+      (block.own(header.prev_hash())?.to_hex() ?? null) !==
+        metadata.previous_block ||
       bodies.len() !== metadata.tx_count ||
       witnesses.len() !== bodies.len()
     )
       throw new Error("Yaci raw block does not match its REST metadata");
-    const invalid = new Set(raw.invalid_transactions());
+    const invalidIndices = raw.invalid_transactions();
+    const invalid = new Set(invalidIndices);
     if (
-      invalid.size !== raw.invalid_transactions().length ||
+      invalid.size !== invalidIndices.length ||
       [...invalid].some((index) => index >= bodies.len())
     )
       throw new Error("Invalid Yaci block validity list");
+    const auxiliaryData = block.own(raw.auxiliary_data_set());
     const transactions: RestTransaction[] = [];
     for (let index = 0; index < bodies.len(); index++) {
-      const body = bodies.get(index);
+      using tx = new CmlScope();
+      const body = result.own(bodies.get(index));
       // CML may normalize inline bignums. Hash and retain the original body bytes.
       const bodyBytes = encodedBodies.array[index];
       const bodyCborHex = Buffer.from(bodyBytes).toString("hex");
@@ -460,24 +509,28 @@ export class YaciRestHistory {
         throw new Error("Missing original transaction outputs");
       const valid = !invalid.has(index);
       const outputs: RestOutput[] = [];
-      const list = body.outputs();
-      if (valid)
+      const inputs: RestTransaction["inputs"] = [];
+      if (valid) {
+        const list = tx.own(body.outputs());
         for (let outputIndex = 0; outputIndex < list.len(); outputIndex++) {
-          const output = list.get(outputIndex);
-          const value = output.amount();
+          const output = tx.own(list.get(outputIndex));
+          const value = tx.own(output.amount());
           const amounts = [
             { unit: "lovelace", quantity: value.coin().toString() },
           ];
-          const policies = value.multi_asset().keys();
+          const multiAsset = tx.own(value.multi_asset());
+          const policies = tx.own(multiAsset.keys());
           for (let p = 0; p < policies.len(); p++) {
-            const policy = policies.get(p);
-            const assets = value.multi_asset().get_assets(policy)!;
-            const names = assets.keys();
-            for (let n = 0; n < names.len(); n++)
+            const policy = tx.own(policies.get(p));
+            const assets = tx.own(multiAsset.get_assets(policy)!);
+            const names = tx.own(assets.keys());
+            for (let n = 0; n < names.len(); n++) {
+              const name = tx.own(names.get(n));
               amounts.push({
-                unit: policy.to_hex() + names.get(n).to_hex(),
-                quantity: assets.get(names.get(n))!.toString(),
+                unit: policy.to_hex() + name.to_hex(),
+                quantity: assets.get(name)!.toString(),
               });
+            }
           }
           const datum = mapValue(rawOutputs.array[outputIndex], 2n);
           const inline =
@@ -489,32 +542,34 @@ export class YaciRestHistory {
             datum.array[1].data instanceof CborBytes
               ? datum.array[1].data.bytes
               : null;
-          if (output.datum()?.as_datum() && !inline)
+          const outputDatum = tx.own(output.datum());
+          if (!inline && tx.own(outputDatum?.as_datum()))
             throw new Error("Missing original inline datum bytes");
+          const address = tx.own(output.address());
           outputs.push({
             tx_hash: txHash,
             output_index: outputIndex,
             block: number,
             tx_index: index,
             address:
-              CML.ByronAddress.from_address(output.address())?.to_base58() ??
-              output.address().to_bech32(),
+              tx.own(CML.ByronAddress.from_address(address))?.to_base58() ??
+              address.to_bech32(),
             inline_datum: inline ? Buffer.from(inline).toString("hex") : null,
             data_hash: inline
               ? Buffer.from(blake2b(inline, { dkLen: 32 })).toString("hex")
-              : (output.datum()?.as_hash()?.to_hex() ?? null),
+              : (tx.own(outputDatum?.as_hash())?.to_hex() ?? null),
             amounts,
           });
         }
-      const inputs: RestTransaction["inputs"] = [];
-      if (valid)
-        for (let i = 0; i < body.inputs().len(); i++) {
-          const input = body.inputs().get(i);
+        const inputList = tx.own(body.inputs());
+        for (let i = 0; i < inputList.len(); i++) {
+          const input = tx.own(inputList.get(i));
           inputs.push({
-            txHash: input.transaction_id().to_hex(),
+            txHash: tx.own(input.transaction_id()).to_hex(),
             outputIndex: Number(input.index()),
           });
         }
+      }
       // cbor 1.6.6 exposes lazy maps as `array` despite declaring `map`.
       const auxiliaryEntries = (Reflect.get(encodedAuxiliary, "array") ??
         encodedAuxiliary.map) as Array<{ k: Uint8Array; v: Uint8Array }>;
@@ -540,19 +595,17 @@ export class YaciRestHistory {
         body,
         outputs,
         inputs,
-        transaction: CML.Transaction.new(
-          body,
-          witnesses.get(index),
-          valid,
-          raw.auxiliary_data_set().get(index),
+        // Transaction.new borrows the witnesses but consumes the auxiliary data.
+        transaction: result.own(
+          CML.Transaction.new(
+            body,
+            tx.own(witnesses.get(index)),
+            valid,
+            auxiliaryData.get(index),
+          ),
         ),
       });
     }
-    const canonical = await this.api.block(number);
-    if (!canonical || canonical.hash !== metadata.hash)
-      throw new YaciRestHistoryChangedError(
-        "Yaci block changed during transaction lookup",
-      );
     return transactions;
   }
 
