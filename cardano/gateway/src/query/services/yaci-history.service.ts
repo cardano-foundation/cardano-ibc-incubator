@@ -34,7 +34,7 @@ import {
 import { reconstructHistoricalIbcTree } from './historical-ibc-tree';
 import { initialPoolRegistry, InitialPoolEvent } from './pool-registry-initialization';
 import { readLocalEpochStake } from './local-epoch-stake';
-import { YaciRestClient, YaciRestHistoryChangedError } from '../../shared/helpers/yaci-rest';
+import { type YaciRestBlock, YaciRestClient, YaciRestHistoryChangedError } from '../../shared/helpers/yaci-rest';
 import { YaciRestHistory, type RestOutput, type RestTransaction } from '../../shared/helpers/yaci-rest-history';
 import * as CML from '@dcspark/cardano-multiplatform-lib-nodejs';
 import { decodePacketLaneHistoryTransaction, PacketLaneHistoryStore, packetLaneVersion, type PacketLaneCheckpoint, type PacketLaneTree } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
@@ -124,6 +124,8 @@ const EPOCH_PARAMS_LOOKUP_TIMEOUT_MS = 10_000;
 const EPOCH_PARAMS_LOOKUP_MAX_ATTEMPTS = 3;
 const EPOCH_PARAMS_RETRY_BASE_DELAY_MS = 250;
 const EPOCH_PARAMS_RETRY_MAX_DELAY_MS = 5_000;
+// Keep the overlapping 100-block event window across successive Hermes polls.
+export const EMPTY_EVENT_BLOCK_CACHE_MAX_ENTRIES = 128;
 export const EPOCH_PARAMS_CACHE_MAX_ENTRIES = 128;
 export const EPOCH_LOOKUP_MAX_ENTRIES = 64;
 export const HISTORICAL_EPOCH_CONTEXT_CACHE_MAX_ENTRIES = 16;
@@ -137,6 +139,7 @@ const HISTORICAL_STAKE_REMAINDER_POOL_PREFIX = '__historical_unproduced_stake__'
 const CURRENT_EPOCH_STAKE_PAGE_SIZE = 100;
 const CURRENT_EPOCH_STAKE_MAX_PAGES = 100;
 
+const EMPTY_EVENT_BLOCK_CACHE_METRIC = 'empty_event_blocks';
 const EPOCH_NONCE_CACHE_METRIC = 'epoch_nonce';
 const EPOCH_NONCE_LOOKUPS_METRIC = 'epoch_nonce_lookups';
 const HISTORICAL_EPOCH_CONTEXT_CACHE_METRIC = 'historical_epoch_context';
@@ -303,6 +306,7 @@ export class YaciHistoryService implements HistoryService {
 
   onModuleDestroy(): void { this.packetLaneStore?.close(); }
 
+  private readonly emptyEventBlockCache: BoundedCache<string, string>;
   private readonly epochNonceCache: BoundedCache<string, string>;
   private readonly epochNonceLookups: BoundedCache<string, Promise<string>>;
   private readonly historicalEpochContextCache: BoundedCache<string, HistoryEpochContextAtBlock>;
@@ -322,6 +326,7 @@ export class YaciHistoryService implements HistoryService {
         onSizeChange: (size) => metricsService?.setCacheEntries(metric, size),
       });
 
+    this.emptyEventBlockCache = cache(EMPTY_EVENT_BLOCK_CACHE_MAX_ENTRIES, EMPTY_EVENT_BLOCK_CACHE_METRIC);
     this.epochNonceCache = cache(EPOCH_PARAMS_CACHE_MAX_ENTRIES, EPOCH_NONCE_CACHE_METRIC);
     this.epochNonceLookups = cache(EPOCH_LOOKUP_MAX_ENTRIES, EPOCH_NONCE_LOOKUPS_METRIC);
     this.historicalEpochContextCache = cache(
@@ -386,34 +391,49 @@ export class YaciHistoryService implements HistoryService {
   }
 
   async findBlockEventData(height: number): Promise<BlockEventData> {
-    const transactions = await this.readBlockTransactions(height);
-    const utxos = this.protocolOutputs(transactions);
-    return {
+    const source = this.restHistory();
+    const policies = this.protocolPolicies();
+    const policyKey = [...policies].join('/');
+    const { key, transactions } = await source.snapshot(height, async (anchor) => {
+      const key = [height, anchor.hash, anchor.tx_count, anchor.slot, anchor.previous_block].join('/');
+      if (this.emptyEventBlockCache.get(key) === policyKey) return { key, transactions: null };
+      return { key, transactions: await this.readBlockTransactions(source, anchor) };
+    });
+    if (transactions === null) {
+      return { utxos: [], clientUtxos: [], hasPoolRegistration: false, hasPoolRetirement: false };
+    }
+
+    const utxos = this.protocolOutputs(transactions, policies);
+    const events = {
       utxos,
       clientUtxos: this.clientOutputs(utxos),
       hasPoolRegistration: transactions.some((tx) => this.hasCertificate(tx, 'register')),
       hasPoolRetirement: transactions.some((tx) => this.hasCertificate(tx, 'retire')),
     };
+    // Only remember a result after snapshot has rechecked the canonical hash.
+    if (!utxos.length && !events.hasPoolRegistration && !events.hasPoolRetirement) {
+      this.emptyEventBlockCache.set(key, policyKey);
+    }
+    return events;
   }
 
   async findUtxosByBlockNo(height: number): Promise<UtxoDto[]> {
-    return this.protocolOutputs(await this.readBlockTransactions(height));
-  }
-
-  private async readBlockTransactions(height: number): Promise<RestTransaction[]> {
     const source = this.restHistory();
-    return source.snapshot(height, async (anchor) => {
-      const transactions = await source.blockTransactions(height);
-      if (transactions.length !== anchor.tx_count || transactions.some((tx) => tx.block.hash !== anchor.hash)) {
-        throw new YaciRestHistoryChangedError('Yaci block changed during transaction lookup');
-      }
-      return transactions;
-    });
+    const transactions = await source.snapshot(height, (anchor) => this.readBlockTransactions(source, anchor));
+    return this.protocolOutputs(transactions, this.protocolPolicies());
   }
 
-  private protocolOutputs(transactions: RestTransaction[]): UtxoDto[] {
+  private async readBlockTransactions(source: YaciRestHistory, anchor: YaciRestBlock): Promise<RestTransaction[]> {
+    const transactions = await source.blockTransactions(anchor.number);
+    if (transactions.length !== anchor.tx_count || transactions.some((tx) => tx.block.hash !== anchor.hash)) {
+      throw new YaciRestHistoryChangedError('Yaci block changed during transaction lookup');
+    }
+    return transactions;
+  }
+
+  private protocolPolicies(): Set<string> {
     const deployment = this.configService.getOrThrow('deployment');
-    const policies = new Set<string>(
+    return new Set<string>(
       [
         deployment.hostStateNFT.policyId,
         ...Object.values(deployment.validators).map((v: any) => v.scriptHash),
@@ -422,6 +442,9 @@ export class YaciHistoryService implements HistoryService {
         deployment.packetState?.configToken?.policyId,
       ].filter(Boolean),
     );
+  }
+
+  private protocolOutputs(transactions: RestTransaction[], policies: Set<string>): UtxoDto[] {
     const result: UtxoDto[] = [];
     for (const tx of transactions)
       for (const output of tx.outputs) {
@@ -477,7 +500,7 @@ export class YaciHistoryService implements HistoryService {
     return block ? this.mapRestBlock(block) : null;
   }
 
-  private mapRestBlock(block: import('../../shared/helpers/yaci-rest').YaciRestBlock): HistoryBlock {
+  private mapRestBlock(block: YaciRestBlock): HistoryBlock {
     return this.mapHistoryBlockRow({ ...block, prev_hash: block.previous_block ?? '', block_time: String(block.time) });
   }
 
