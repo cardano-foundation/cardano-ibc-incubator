@@ -47,8 +47,13 @@ RUN npm ci --prefix /usr/packages/cardano-ibc-tx-builder \
   && npm run --prefix /usr/packages/cardano-ibc-tx-builder-runtime build \
   && npm prune --prefix /usr/packages/cardano-ibc-tx-builder-runtime --omit=dev
 
-# Install app dependencies
-RUN npm ci
+# The linked runtime would otherwise load its own Lucid and Cardano WASM.
+# Only share the Gateway installation while both lockfiles agree on Lucid.
+RUN npm ci \
+  && cd /usr/packages/cardano-ibc-tx-builder-runtime/node_modules/@lucid-evolution \
+  && cmp lucid/package.json "$NODE_PATH/@lucid-evolution/lucid/package.json" \
+  && rm -r lucid \
+  && ln -s "$NODE_PATH/@lucid-evolution/lucid" lucid
 
 # Creates a "dist" folder with the production build
 RUN npm run build

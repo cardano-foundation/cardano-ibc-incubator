@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const component = process.argv[2];
@@ -14,6 +15,9 @@ for (let attempt = 0; attempt < 120; attempt++) {
 }
 assert.ok(response?.ok, component + ' did not become ready');
 if (component === 'gateway') {
+  const gateway = createRequire(process.cwd() + '/dist/main.js');
+  const runtime = createRequire(gateway.resolve('@cardano-ibc/tx-builder-runtime'));
+  assert.equal(runtime.resolve('@lucid-evolution/lucid'), gateway.resolve('@lucid-evolution/lucid'));
   const health = await response.json();
   assert.equal(health.status, 'ok');
   assert.equal(health.details.gateway_db.status, 'up');

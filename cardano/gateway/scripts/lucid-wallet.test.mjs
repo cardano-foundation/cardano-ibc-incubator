@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import * as lucidModule from '@lucid-evolution/lucid';
 
 const require = createRequire(import.meta.url);
 const { TxOperationRunnerService } = require('../dist/tx/tx-operation-runner.service.js');
 const { LucidService } = require('../dist/shared/modules/lucid/lucid.service.js');
+const { LucidImporter } = require('../dist/shared/modules/lucid/lucid.provider.js');
+const lucidModule = LucidImporter.useValue;
 const { CML, Lucid, Emulator, generateEmulatorAccount, Data, mintingPolicyToId } = lucidModule;
+
+test('the injected Lucid module is the one used by the Gateway', () => {
+  assert.equal(lucidModule, require('@lucid-evolution/lucid'));
+});
 
 function runner(lucid) {
   // Exercise the real wallet-selection guards without unrelated deployment configuration.

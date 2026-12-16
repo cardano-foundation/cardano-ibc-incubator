@@ -2,9 +2,18 @@ import { ConfigService } from '@nestjs/config';
 import fs from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import * as time from '../../../helpers/time';
 import { gatewayDiagnostics } from '../../../helpers/gateway-diagnostics';
 import { LucidClient } from '../lucid.provider';
-import * as time from '../../../helpers/time';
+import { SLOT_CONFIG_NETWORK } from '@lucid-evolution/lucid';
+
+jest.mock('@lucid-evolution/lucid', () => ({
+  ...jest.requireActual('@lucid-evolution/lucid'),
+  Kupmios: jest.fn(),
+  Lucid: jest.fn(),
+  SLOT_CONFIG_NETWORK: { Custom: { zeroTime: 0, zeroSlot: 0, slotLength: 0 } },
+}));
+const { Kupmios, Lucid } = jest.requireMock<{ Kupmios: jest.Mock; Lucid: jest.Mock }>('@lucid-evolution/lucid');
 
 type EvaluationProvider = {
   evaluateTx: (tx: string, additionalUTxOs?: unknown[]) => Promise<unknown>;
@@ -26,13 +35,8 @@ describe('Lucid provider evaluation diagnostics', () => {
 
   async function createProvider(evaluateTx: EvaluationProvider['evaluateTx']): Promise<EvaluationProvider> {
     const provider = { evaluateTx };
-    // The factory imports Lucid through eval so keep that boundary local to this call.
-    jest.spyOn(globalThis, 'eval').mockReturnValueOnce(
-      Promise.resolve({
-        Kupmios: jest.fn(() => provider),
-        Lucid: jest.fn(async () => provider),
-      }),
-    );
+    Kupmios.mockImplementationOnce(() => provider);
+    Lucid.mockResolvedValueOnce(provider);
     jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -62,10 +66,8 @@ describe('Lucid provider evaluation diagnostics', () => {
     const timing = { zeroTime: 1_000_000, zeroSlot: 0, slotLength: 200 };
     jest.spyOn(time, 'queryLocalSlotConfig').mockResolvedValue(timing);
     const construct = jest.fn(async () => ({}));
-    const slotConfig = { Custom: { zeroTime: 0, zeroSlot: 0, slotLength: 0 } };
-    jest.spyOn(globalThis, 'eval').mockReturnValueOnce(Promise.resolve({
-      Kupmios: jest.fn(() => ({})), Lucid: construct, SLOT_CONFIG_NETWORK: slotConfig,
-    }));
+    Kupmios.mockImplementationOnce(() => ({}));
+    Lucid.mockImplementationOnce(construct);
     jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ result: {
       version: { major: 11, minor: 0 },
       utxoCostPerByte: 4310, plutusCostModels: { 'plutus:v3': [1] },
@@ -76,7 +78,7 @@ describe('Lucid provider evaluation diagnostics', () => {
       ogmiosEndpoint: 'http://localhost:1337', kupoApiKey: '', ogmiosApiKey: '',
     }));
     expect(construct).toHaveBeenCalledWith(expect.anything(), 'Custom', expect.objectContaining({ slotConfig: timing }));
-    expect(slotConfig.Custom).toEqual(timing);
+    expect(SLOT_CONFIG_NETWORK.Custom).toEqual(timing);
   });
 
   beforeEach(async () => {
