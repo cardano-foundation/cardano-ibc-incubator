@@ -24,7 +24,7 @@ python3 tests/injective-probabilistic-lifecycle/run_bounded.py "$HOME/injective-
 
 The [ICS-20 regression baseline](evidence/opening-deliveries.csv) records gas, fees, signed bytes, packing and delivery time. The `full` and `selective` rows come from `65ce34bbd`. The `v1` rows use an opening for every body. An empty block costs slightly more. The median-size 16-body and 97-body updates still saved about 17% in fees over full blocks.
 
-Each size uses four windows from the [mainnet replay](../../cosmos/cardano-probabilistic-light-client-core/testdata/README.md). The percentile ranks the original window by bytes. We kept the transaction data and added a packet transition at the anchor in a locally signed history. Each run used a fresh local Injective chain with 2,500 pools and Hermes packing up to four blocks per step. The median-size rows report medians of five deliveries. Other rows report one delivery.
+Each size uses four windows from the [mainnet replay](../../scripts/benchmarks/cardano-block-openings/). The percentile ranks the original window by bytes. We kept the transaction data and added a packet transition at the anchor in a locally signed history. Each run used a fresh local Injective chain with 2,500 pools and Hermes packing up to four blocks per step. The median-size rows report medians of five deliveries. Other rows report one delivery.
 
 Totals cover the client update through a successful voucher mint. The `update_` columns exclude packet receipt. Fees are actual local debits in atomic INJ at `500000000inj` per gas with the Hermes `1.8` multiplier. Timing starts with the evidence ready. It excludes Cardano settlement and acknowledgement relay back to Cardano.
 
