@@ -1,10 +1,8 @@
 // Merkle tree implementation used for `ibc_state_root`.
 //
-// The key goal of this tree is not "fast inserts", it is "deterministic roots"
-// plus the ability to produce compact per-key proofs and per-key update
-// witnesses.
+// Clones share unchanged paths. The logical tree still has 64 levels even
+// when a single bucket represents a subtree with only one occupied path.
 //
-// This implementation is intentionally simple:
 // - Keys are mapped to a fixed-depth binary tree via `sha256(key)`.
 // - Each stored value is hashed first, so leaves always commit to 32 bytes.
 // - Empty subtrees are represented by a 32-byte zero hash.
@@ -60,81 +58,157 @@ export interface ICS23NonExistenceProof {
   right: ICS23ExistenceProof | null;
 }
 
-/**
- * Fixed-depth Merkle tree keyed by `sha256(key)`.
- */
-export class ICS23MerkleTree {
-  private leaves: Map<string, Buffer> = new Map();
+// A terminal bucket can stand for a whole subtree with just one occupied
+// 64-bit path. Keep the original keys and bytes for queries and snapshots.
+type Entry = BucketEntry & { key: string; value: Buffer; order: number };
+type Bucket = { index: bigint; entries: Entry[] };
+type Branch = { left?: TreeNode; right?: TreeNode };
+type TreeNode = (Bucket | Branch) & { digest?: Buffer };
 
-  private buckets = new Map<bigint, BucketEntry[]>();
-  private root: Buffer = EMPTY_HASH;
-  private dirty = true;
-  private nodesByHeight: Array<Map<bigint, Buffer>> | null = null;
+function isRight(index: bigint, height: number): boolean {
+  return ((index >> BigInt(height - 1)) & 1n) !== 0n;
+}
+
+function bucketDigest(bucket: Bucket, height: number): Buffer {
+  let digest = bucketHash(bucket.entries);
+  for (let level = 1; level <= height; level++) {
+    digest = isRight(bucket.index, level) ? innerHash(EMPTY_HASH, digest) : innerHash(digest, EMPTY_HASH);
+  }
+  return digest;
+}
+
+// Nodes are immutable after publication apart from memoizing their hash.
+// Hash lazily so rebuilding from many leaves still hashes each branch once.
+function digest(node: TreeNode | undefined, height: number): Buffer {
+  if (!node) return EMPTY_HASH;
+  return node.digest ??= 'entries' in node
+    ? bucketDigest(node, height)
+    : innerHash(digest(node.left, height - 1), digest(node.right, height - 1));
+}
+
+function replaceBucket(
+  node: TreeNode | undefined,
+  height: number,
+  index: bigint,
+  bucket: Bucket | undefined,
+): TreeNode | undefined {
+  if (!node || ('entries' in node && node.index === index)) return bucket;
+
+  let left: TreeNode | undefined;
+  let rightChild: TreeNode | undefined;
+  if ('entries' in node) {
+    // Splitting a compressed path changes the bucket's height, so its cached
+    // digest cannot follow it. Keep the old node intact for existing snapshots.
+    const child = { index: node.index, entries: node.entries };
+    if (isRight(node.index, height)) rightChild = child;
+    else left = child;
+  } else {
+    left = node.left;
+    rightChild = node.right;
+  }
+  if (isRight(index, height)) rightChild = replaceBucket(rightChild, height - 1, index, bucket);
+  else left = replaceBucket(left, height - 1, index, bucket);
+
+  if (!left || !rightChild) {
+    const only = left ?? rightChild;
+    if (!only) return undefined;
+    if ('entries' in only) return { index: only.index, entries: only.entries };
+  }
+  return { left, right: rightChild };
+}
+
+/** Fixed-depth Merkle tree keyed by sha256(key). Clones share untouched paths. */
+export class ICS23MerkleTree {
+  private root?: TreeNode;
+  private count = 0;
+  private nextOrder = 0;
 
   clone(): ICS23MerkleTree {
     const cloned = new ICS23MerkleTree();
-    for (const [key, value] of this.leaves) {
-      cloned.leaves.set(key, Buffer.from(value));
-    }
-    cloned.dirty = true;
+    cloned.root = this.root;
+    cloned.count = this.count;
+    cloned.nextOrder = this.nextOrder;
     return cloned;
   }
 
-  set(key: string, value: Buffer | string): void {
-    const valueBuffer = typeof value === 'string' ? Buffer.from(value, 'hex') : value;
-    // Empty values are treated as "absent" in this commitment scheme, so we
-    // model them as deletion to avoid ambiguous state.
-    if (valueBuffer.length === 0) {
-      this.leaves.delete(key);
-    } else {
-      this.leaves.set(key, valueBuffer);
+  private lookup(index: bigint, siblings?: Buffer[]): Entry[] {
+    let node = this.root;
+    let height = MERKLE_DEPTH_BITS;
+    while (node && !('entries' in node)) {
+      const goRight = isRight(index, height);
+      height--;
+      if (siblings) siblings[height] = Buffer.from(digest(goRight ? node.left : node.right, height));
+      node = goRight ? node.right : node.left;
     }
-    this.dirty = true;
+    if (!node) return [];
+    if (node.index === index) return node.entries;
+    if (siblings) {
+      // A missing key can diverge inside a compressed path. The occupied
+      // side is the only nonempty sibling on that part of the path.
+      const split = (index ^ node.index).toString(2).length - 1;
+      siblings[split] = bucketDigest(node, split);
+    }
+    return [];
+  }
+
+  set(key: string, value: Buffer | string): void {
+    const bytes = typeof value === 'string' ? Buffer.from(value, 'hex') : Buffer.from(value);
+    const keyDigest = keyHash(key);
+    const index = keyDigest.readBigUInt64BE();
+    const current = this.lookup(index);
+    const previous = current.find((entry) => entry.key === key);
+    if (previous ? previous.value.equals(bytes) : !bytes.length) return;
+    const entries = current.filter((entry) => entry.key !== key);
+    if (bytes.length) {
+      entries.push({ key, value: bytes, keyHash: keyDigest, valueHash: hash(bytes), order: previous?.order ?? this.nextOrder++ });
+      sortBucket(entries);
+    }
+    this.root = replaceBucket(this.root, MERKLE_DEPTH_BITS, index, entries.length ? { index, entries } : undefined);
+    this.count += entries.length - current.length;
   }
 
   get(key: string): Buffer | undefined {
-    return this.leaves.get(key);
+    const entry = this.lookup(keyIndex64(key)).find((candidate) => candidate.key === key);
+    return entry && Buffer.from(entry.value);
   }
 
   delete(key: string): void {
-    this.leaves.delete(key);
-    this.dirty = true;
+    this.set(key, '');
   }
 
   size(): number {
-    return this.leaves.size;
+    return this.count;
+  }
+
+  private entries(): Entry[] {
+    const entries: Entry[] = [];
+    function visit(node?: TreeNode): void {
+      if (!node) return;
+      if ('entries' in node) entries.push(...node.entries);
+      else {
+        visit(node.left);
+        visit(node.right);
+      }
+    }
+    visit(this.root);
+    return entries.sort((a, b) => a.order - b.order);
   }
 
   getKeys(): string[] {
-    return Array.from(this.leaves.keys());
+    return this.entries().map((entry) => entry.key);
   }
 
   getRoot(): string {
-    this.ensureRebuilt();
-    return this.root.toString('hex');
+    return digest(this.root, MERKLE_DEPTH_BITS).toString('hex');
   }
 
-  /**
-   * Return the per-level sibling hashes for this key, even if the key is not present.
-   *
-   * An occupied collision position prepends its complete bucket descriptor.
-   * This is the exact structure we use as an on-chain update witness.
-   */
+  // Return siblings from leaf to root. An occupied collision position
+  // prepends its bucket descriptor for the on-chain update witness.
   getSiblings(key: string): Buffer[] {
-    this.ensureRebuilt();
-
-    const digest = keyHash(key);
-    let index = digest.readBigUInt64BE();
-    const bucket = this.buckets.get(index) ?? [];
-    const siblings: Buffer[] = needsBucketWitness(bucket, digest) ? [encodeBucket(bucket)] : [];
-
-    for (let height = 0; height < MERKLE_DEPTH_BITS; height++) {
-      const siblingIndex = index ^ 1n;
-      const siblingHash = this.nodesByHeight![height].get(siblingIndex) ?? EMPTY_HASH;
-      siblings.push(Buffer.from(siblingHash));
-      index >>= 1n;
-    }
-
+    const keyDigest = keyHash(key);
+    const siblings: Buffer[] = Array.from({ length: MERKLE_DEPTH_BITS }, () => Buffer.from(EMPTY_HASH));
+    const bucket = this.lookup(keyDigest.readBigUInt64BE(), siblings);
+    if (needsBucketWitness(bucket, keyDigest)) siblings.unshift(encodeBucket(bucket));
     return siblings;
   }
 
@@ -142,11 +216,11 @@ export class ICS23MerkleTree {
    * Generate a membership proof for an existing key.
    */
   generateProof(key: string): ICS23ExistenceProof {
-    if (this.leaves.size === 0) {
+    if (this.count === 0) {
       throw new Error(`Cannot generate proof: tree is empty`);
     }
 
-    const value = this.leaves.get(key);
+    const value = this.get(key);
     if (!value) {
       throw new Error(`Cannot generate proof: key '${key}' not found in tree`);
     }
@@ -176,11 +250,11 @@ export class ICS23MerkleTree {
    * position the proof includes the bucket to show that its other keys remain.
    */
   generateNonExistenceProof(key: string): ICS23NonExistenceProof {
-    if (this.leaves.has(key)) {
+    if (this.get(key)) {
       throw new Error(`Cannot generate non-existence proof: key '${key}' exists in tree`);
     }
 
-    if (this.leaves.size === 0) {
+    if (this.count === 0) {
       throw new Error(`Cannot generate non-existence proof: tree is empty`);
     }
 
@@ -212,8 +286,6 @@ export class ICS23MerkleTree {
    * This is primarily used by unit tests to sanity-check the proof generator.
    */
   verifyProof(proof: ICS23ExistenceProof): boolean {
-    this.ensureRebuilt();
-
     try {
       const key = proof.key.toString('utf8');
       if (!Buffer.from(key, 'utf8').equals(proof.key)) return false;
@@ -245,7 +317,7 @@ export class ICS23MerkleTree {
         current = (index & 1n) === 0n ? innerHash(current, sibling) : innerHash(sibling, current);
         index >>= 1n;
       }
-      return current.equals(this.root);
+      return current.equals(digest(this.root, MERKLE_DEPTH_BITS));
     } catch {
       return false;
     }
@@ -267,10 +339,7 @@ export class ICS23MerkleTree {
   }
 
   toJSON(): { leaves: Record<string, string>; root: string } {
-    const leaves: Record<string, string> = {};
-    this.leaves.forEach((value, key) => {
-      leaves[key] = value.toString('hex');
-    });
+    const leaves = Object.fromEntries(this.entries().map(({ key, value }) => [key, value.toString('hex')]));
     return { leaves, root: this.getRoot() };
   }
 
@@ -280,52 +349,5 @@ export class ICS23MerkleTree {
       tree.set(key, Buffer.from(value, 'hex'));
     }
     return tree;
-  }
-
-  private ensureRebuilt(): void {
-    if (!this.dirty && this.nodesByHeight) return;
-
-    const nodesByHeight: Array<Map<bigint, Buffer>> = Array.from(
-      { length: MERKLE_DEPTH_BITS + 1 },
-      () => new Map<bigint, Buffer>(),
-    );
-
-    const buckets = new Map<bigint, BucketEntry[]>();
-    for (const [key, value] of this.leaves) {
-      const digest = keyHash(key);
-      const index = digest.readBigUInt64BE();
-      const bucket = buckets.get(index) ?? [];
-      bucket.push({ keyHash: digest, valueHash: hash(value) });
-      buckets.set(index, bucket);
-    }
-    for (const [index, bucket] of buckets) {
-      nodesByHeight[0].set(index, bucketHash(sortBucket(bucket)));
-    }
-
-    for (let height = 1; height <= MERKLE_DEPTH_BITS; height++) {
-      const childMap = nodesByHeight[height - 1];
-      const parentMap = nodesByHeight[height];
-
-      const parents = new Set<bigint>();
-      for (const childIndex of childMap.keys()) {
-        parents.add(childIndex >> 1n);
-      }
-
-      for (const parentIndex of parents) {
-        const leftIndex = parentIndex << 1n;
-        const rightIndex = leftIndex + 1n;
-
-        const left = childMap.get(leftIndex) ?? EMPTY_HASH;
-        const right = childMap.get(rightIndex) ?? EMPTY_HASH;
-
-        const p = innerHash(left, right);
-        if (!p.equals(EMPTY_HASH)) parentMap.set(parentIndex, p);
-      }
-    }
-
-    this.buckets = buckets;
-    this.nodesByHeight = nodesByHeight;
-    this.root = nodesByHeight[MERKLE_DEPTH_BITS].get(0n) ?? EMPTY_HASH;
-    this.dirty = false;
   }
 }

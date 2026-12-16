@@ -60,4 +60,53 @@ describe('shared ICS23MerkleTree', () => {
     assert.equal(restored.size(), 4);
     assert.equal(restored.getRoot(), tree.getRoot());
   });
+
+  it('updates only one path on a warm clone without exposing mutable bytes across forks', (t) => {
+    const tree = new ICS23MerkleTree();
+    const key = (n: number) => `clients/07-tendermint-0/consensusStates/0-${n}`;
+    for (let n = 1; n <= 500; n++) tree.set(key(n), '01');
+    const original = tree.getRoot();
+    const originalProof = tree.generateProof(key(1));
+    const commitment = require('./ibcStateCommitment') as typeof import('./ibcStateCommitment');
+    const hashes = t.mock.method(commitment, 'innerHash');
+    const fork = tree.clone();
+    assert.equal(fork.getRoot(), original);
+    assert.equal(hashes.mock.callCount(), 0);
+
+    const value = Buffer.from('ab', 'hex');
+    fork.set(key(1), value);
+    value.fill(0);
+    const updated = fork.getRoot();
+    assert.notEqual(updated, original);
+    assert.equal(hashes.mock.callCount(), 64);
+    fork.get(key(1))!.fill(0);
+    fork.generateProof(key(1)).value.fill(0);
+    fork.getSiblings(key(1)).forEach((sibling) => sibling.fill(0));
+    assert.equal(fork.get(key(1))!.toString('hex'), 'ab');
+    assert.equal(fork.verifyProof(fork.generateProof(key(1))), true);
+    assert.equal(tree.getRoot(), original);
+    assert.deepEqual(tree.generateProof(key(1)), originalProof);
+    fork.set(key(1), '01');
+    assert.equal(fork.getRoot(), original);
+  });
+
+  it('preserves missing-key proofs when splitting and recombining compressed paths', () => {
+    const tree = new ICS23MerkleTree();
+    tree.set('ports/transfer', '01');
+    const before = tree.generateNonExistenceProof('connections/connection-1');
+    const fork = tree.clone();
+    fork.set('connections/connection-1', '02');
+    const proof = fork.generateProof('connections/connection-1');
+    assert.equal(fork.verifyProof(proof), true);
+    assert.equal(tree.verifyProof(before.left!), true);
+    assert.equal(tree.verifyProof(proof), false);
+    fork.delete('ports/transfer');
+    const restored = ICS23MerkleTree.fromJSON(fork.toJSON());
+    assert.equal(restored.getRoot(), fork.getRoot());
+    assert.equal(fork.verifyProof(fork.generateNonExistenceProof('ports/transfer').left!), true);
+    fork.set('ports/transfer', '01');
+    fork.delete('connections/connection-1');
+    assert.deepEqual(fork.generateNonExistenceProof('connections/connection-1'), before);
+    assert.equal(fork.getRoot(), tree.getRoot());
+  });
 });
