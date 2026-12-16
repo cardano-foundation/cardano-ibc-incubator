@@ -1,7 +1,8 @@
 import { normalizeWalletLookup } from '@cardano-ibc/tx-builder-runtime';
 import { ConfigService } from '@nestjs/config';
 import { queryLocalSlotConfig, queryTransactionInclusionBlockHeight } from '../../helpers/time';
-import { Network } from '@lucid-evolution/lucid';
+import * as Lucid from '@lucid-evolution/lucid';
+import type { Network } from '@lucid-evolution/lucid';
 import { createScalusEvaluator } from '@lucid-evolution/scalus-uplc';
 import { applyDoubleCborEncoding } from '@lucid-evolution/utils';
 import { gatewayDiagnostics } from '../../helpers/gateway-diagnostics';
@@ -911,8 +912,6 @@ async function retryRuntimeProviderOperation<T>(operation: () => Promise<T>, lab
 export const LucidClient = {
   provide: LUCID_CLIENT,
   useFactory: async (configService: ConfigService) => {
-    // Dynamically import Lucid library
-    const Lucid = await (eval(`import('@lucid-evolution/lucid')`) as Promise<typeof import('@lucid-evolution/lucid')>);
     // Create Lucid provider and instance
     const kupoApiKey = configService.get('kupoApiKey') ?? process.env.KUPO_API_KEY;
     const ogmiosApiKey = configService.get('ogmiosApiKey') ?? process.env.OGMIOS_API_KEY;
@@ -1049,8 +1048,5 @@ export const LucidClient = {
 
 export const LucidImporter = {
   provide: LUCID_IMPORTER,
-  useFactory: async () => {
-    // Dynamically import Lucid library
-    return await (eval(`import('@lucid-evolution/lucid')`) as Promise<typeof import('@lucid-evolution/lucid')>);
-  },
+  useValue: Lucid,
 };

@@ -2,6 +2,13 @@ import { ConfigService } from '@nestjs/config';
 import { credentialToAddress, getAddressDetails } from '@lucid-evolution/lucid';
 import { LucidClient } from '../lucid.provider';
 
+jest.mock('@lucid-evolution/lucid', () => ({
+  ...jest.requireActual('@lucid-evolution/lucid'),
+  Kupmios: jest.fn(),
+  Lucid: jest.fn(),
+}));
+const { Kupmios, Lucid } = jest.requireMock<{ Kupmios: jest.Mock; Lucid: jest.Mock }>('@lucid-evolution/lucid');
+
 describe('Kupo wallet lookup boundary', () => {
   const hash = 'ab'.repeat(28);
   const address = credentialToAddress('Preprod', { type: 'Key', hash });
@@ -13,9 +20,8 @@ describe('Kupo wallet lookup boundary', () => {
 
   beforeEach(async () => {
     provider = { getUtxos: jest.fn(), getUtxosWithUnit: jest.fn() };
-    jest.spyOn(globalThis, 'eval').mockReturnValueOnce(Promise.resolve({
-      Kupmios: jest.fn(() => provider), Lucid: jest.fn(async () => provider),
-    }));
+    Kupmios.mockImplementationOnce(() => provider);
+    Lucid.mockResolvedValueOnce(provider);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ result: {
       version: { major: 11, minor: 0 }, utxoCostPerByte: 4310,
