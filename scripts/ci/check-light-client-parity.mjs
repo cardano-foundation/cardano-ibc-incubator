@@ -302,7 +302,6 @@ function assertFileInventory() {
     ...sharedSourceFiles,
     "events_test.go",
     "internal/cardanodatum/channel.go",
-    "ordered_timeout_test.go",
     "light_client_module.go",
     "internal/cardanodatum/channel_upgrade_sequence.go",
     "module.go",
@@ -396,10 +395,12 @@ function assertCoreSourceParity() {
   // Both SDKs also verify channel upgrades but use different concrete types.
   for (const version of ["v8", "v10"]) {
     const dir = path.join(vectors, version);
+    const expected = [...sharedVectorTests, "channel_upgrade_proof_test.go"];
+    if (version === "v10") expected.push("ordered_timeout_test.go");
     assertEqual(
       version + " proof vector tests",
       stableJson(listFiles(dir, file => file.endsWith(".go"))),
-      stableJson([...sharedVectorTests, "channel_upgrade_proof_test.go"].sort()),
+      stableJson(expected.sort()),
     );
   }
   for (const file of sharedVectorTests) {
