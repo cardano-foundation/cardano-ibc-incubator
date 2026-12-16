@@ -320,3 +320,61 @@ test("SQLite lane checkpoints reopen current and historical versions without rep
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("retention protects live forks and reclaims only unreachable nodes", () => {
+  const directory = mkdtempSync(join(tmpdir(), "packet-retention-"));
+  const path = join(directory, "history.sqlite");
+  assert.throws(() => new PacketLaneHistoryStore(path, 0), /positive/);
+  let store = new PacketLaneHistoryStore(path, 2);
+  try {
+    const history = store.empty(unit, batchPolicy);
+    const tree = new PacketLaneTree();
+    const initial = transaction(0n, tree.getRoot());
+    history.apply(initial);
+    const publish = (blockNo: number) => store.publish([{
+      unit, batchPolicy, history: history.clone(), blockNo,
+      blockHash: "aa".repeat(32), txIndex: 0,
+    }]);
+    publish(1);
+    const first = receive(1n, initial.outputs[0], tree);
+    history.apply(first);
+    publish(2);
+    const reader = history.at(first.outputs[0]);
+    const fork = reader.clone();
+    fork.set(key("acks", 1n), "cd".repeat(32));
+    const second = receive(2n, first.outputs[0], tree);
+    history.apply(second);
+    publish(3);
+    const third = receive(3n, second.outputs[0], tree);
+    history.apply(third);
+    publish(4);
+    assert.equal(store.find(unit, batchPolicy, first.outputs[0]), undefined);
+    // Trigger a collection while a historical query and a speculative build
+    // still use roots that are not in the persisted window.
+    for (let i = 0; i < 16; i++) publish(4);
+    assert.equal(reader.get(key("acks", 1n)), ack);
+    assert.equal(fork.get(key("acks", 1n)), "cd".repeat(32));
+    assert.equal(fork.tree.count("acks"), 1);
+    const proof = reader.tree.generateProof(key("acks", 1n));
+    const orphan = fork.getRoot();
+    store.close();
+    store = new PacketLaneHistoryStore(path, 1);
+    assert.equal(store.find(unit, batchPolicy, second.outputs[0]), undefined);
+    const last = store.find(unit, batchPolicy, third.outputs[0])!;
+    const recovered = last.history.at(third.outputs[0]);
+    assert.equal(recovered.tree.count("receipts"), 3);
+    assert.equal(recovered.getRoot(), tree.getRoot());
+    assert.equal(recovered.tree.verifyProof(recovered.tree.generateProof(key("acks", 1n))), true);
+    assert.equal(
+      recovered.tree.store.db.prepare("SELECT hash FROM ibc_versioned_nodes WHERE hash = ?").get(orphan),
+      undefined,
+    );
+    const replay = store.empty(unit, batchPolicy);
+    replay.apply(initial);
+    replay.apply(first);
+    assert.deepEqual(replay.at(first.outputs[0]).tree.generateProof(key("acks", 1n)), proof);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

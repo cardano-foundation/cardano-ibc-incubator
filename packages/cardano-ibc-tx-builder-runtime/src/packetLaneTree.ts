@@ -44,6 +44,7 @@ export class PacketMerkleTree {
   constructor(
     readonly store = new IbcTreeNodeStore(new DatabaseSync(":memory:")),
     state?: PacketTreeState,
+    private readonly track?: (tree: PacketMerkleTree) => void,
   ) {
     this.primary = new VersionedIbcTree(store, state?.root);
     this.scope = state?.scope;
@@ -58,6 +59,7 @@ export class PacketMerkleTree {
       receipts: index("receipts"),
       acks: index("acks"),
     };
+    track?.(this);
   }
 
   state(): PacketTreeState {
@@ -73,7 +75,7 @@ export class PacketMerkleTree {
   }
 
   clone(): PacketMerkleTree {
-    return new PacketMerkleTree(this.store, this.state());
+    return new PacketMerkleTree(this.store, this.state(), this.track);
   }
 
   getRoot(): string {
