@@ -64,10 +64,3 @@ func TestClientStateComparisonUsesAllFields(t *testing.T) {
 	v.ProofSpecs[0].PrehashKeyBeforeComparison = false
 	require.Error(t, datum.Compare(v))
 }
-
-func TestNullaryConstructorRejectsMalformedValues(t *testing.T) {
-	for _, value := range []any{nil, false, uint64(121), cbor.Tag{Number: 120, Content: []any{}}, cbor.Tag{Number: 123, Content: []any{}}, cbor.Tag{Number: 121}, cbor.Tag{Number: 121, Content: []any{1}}} {
-		_, err := DecodeNullaryConstructor(value, 1)
-		require.Error(t, err)
-	}
-}

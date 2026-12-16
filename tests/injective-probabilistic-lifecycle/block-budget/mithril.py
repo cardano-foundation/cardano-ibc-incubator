@@ -24,7 +24,7 @@ def main():
         parser.error('samples must be positive')
     build, root = args.build.resolve(), args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    fixture = budget.REPO / 'cosmos/cardano-probabilistic-light-client-core/testdata/mithril/benchmark-chain.jsonl.gz'
+    fixture = budget.REPO / 'scripts/benchmarks/light-client/testdata/benchmark-chain.jsonl.gz'
     with gzip.open(fixture) as stream:
         certs = stream.read().splitlines()
     cert = json.loads(certs[-1])

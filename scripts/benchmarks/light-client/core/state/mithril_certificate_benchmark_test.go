@@ -24,7 +24,7 @@ import (
 
 func readBenchmarkChain(b *testing.B, file string) []string {
 	b.Helper()
-	f, err := os.Open("../testdata/mithril/" + file)
+	f, err := os.Open("../../../scripts/benchmarks/light-client/testdata/" + file)
 	require.NoError(b, err)
 	defer f.Close()
 	gz, err := gzip.NewReader(f)

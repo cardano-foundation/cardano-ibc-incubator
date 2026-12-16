@@ -1102,6 +1102,7 @@ describe('native epoch-boundary catch-up', () => {
   for (const name of ['size', 'count', 'control', 'combined']) {
     it(`advances the ${name} case within the supported encoded budget`, async () => {
       const path = resolve(process.cwd(), '../../cosmos/cardano-probabilistic-light-client-core/testdata');
+      const expectedHeaders = resolve(process.cwd(), '../../tests/light-client/fixtures');
       const fixture = JSON.parse(gunzipSync(readFileSync(`${path}/native-boundary-${name}.json.gz`)).toString());
       const original = ProbabilisticHeader.fromJSON(fixture.header);
       const client = ClientStateProbabilistic.fromJSON(fixture.size_client ?? fixture.client);
@@ -1175,8 +1176,8 @@ describe('native epoch-boundary catch-up', () => {
         expect((await service.queryStabilityIBCHeader(anchored)).header).toEqual(response.header);
         get.mockImplementation(implementation);
       }
-      if (process.env.UPDATE_NATIVE_BOUNDARY_FIXTURE === '1') writeFileSync(`${path}/gateway-boundary-${name}.pb.gz`, gzipSync(response.header!.value));
-      expect(Buffer.from(response.header!.value)).toEqual(gunzipSync(readFileSync(`${path}/gateway-boundary-${name}.pb.gz`)));
+      if (process.env.UPDATE_NATIVE_BOUNDARY_FIXTURE === '1') writeFileSync(`${expectedHeaders}/gateway-boundary-${name}.pb.gz`, gzipSync(response.header!.value));
+      expect(Buffer.from(response.header!.value)).toEqual(gunzipSync(readFileSync(`${expectedHeaders}/gateway-boundary-${name}.pb.gz`)));
 
     });
   }

@@ -20,7 +20,7 @@ The `certificate_workload` example generates and verifies synthetic concatenatio
 From the repository root, regenerate the compressed fixtures with these commands.
 
 ```sh
-fixtures=cosmos/cardano-probabilistic-light-client-core/testdata/mithril
+fixtures=scripts/benchmarks/light-client/testdata
 cargo run --release --manifest-path tests/mithril-reference/Cargo.toml --example certificate_workload \
   | gzip -n -9 > "$fixtures/benchmark-chain.jsonl.gz"
 cargo run --release --manifest-path tests/mithril-reference/Cargo.toml --example certificate_workload -- --larger \

@@ -4,6 +4,8 @@ Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.
 
 To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
+See [light client tests](../../tests/light-client/) for standalone tests, shared proof vectors and benchmarks.
+
 ## Build the Mithril verifier
 
 Hosts using `blst` must build with `CGO_ENABLED=1`. See the [Mithril verifier build requirements](../../docs/probabilistic-light-client.md#mithril-certified-stake).

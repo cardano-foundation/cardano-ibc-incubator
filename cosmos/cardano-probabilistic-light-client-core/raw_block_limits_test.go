@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"testing"
 
 	ledgercbor "github.com/blinklabs-io/gouroboros/cbor"
@@ -151,19 +150,4 @@ func TestRawWitnessDecoderResourceBounds(t *testing.T) {
 	allocated := after.TotalAlloc - before.TotalAlloc
 	require.Less(t, allocated, uint64(16<<20), "raw extraction must not build a nested object tree")
 	t.Logf("16 maximum-depth decodes allocated %d bytes with a 32 MiB stack cap and 128 MiB soft memory limit", allocated)
-}
-
-func BenchmarkRawWitnessDecoderNesting(b *testing.B) {
-	for _, depth := range []int{32, 88, 4096, ledgercbor.MaxNestedLevels - 4} {
-		b.Run(strconv.Itoa(depth), func(b *testing.B) {
-			raw := nestedWitnessSet(depth, true)
-			b.SetBytes(int64(len(raw)))
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := decodeConwayWitnessSets(raw, 1); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
 }

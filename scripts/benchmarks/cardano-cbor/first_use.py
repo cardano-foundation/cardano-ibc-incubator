@@ -7,15 +7,16 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[3]
+go_test = [sys.executable, str(root / 'scripts/test-light-client.py'), '--benchmarks', 'core']
 core = root/'cosmos/cardano-probabilistic-light-client-core'
 out = Path(sys.argv[1]).resolve()
 fixtures = json.loads((out/'fixtures.json').read_text())
 with tempfile.TemporaryDirectory(prefix='cardano-cbor-first-') as work:
     work = Path(work)
     env = dict(os.environ, CARDANO_CBOR_BENCH_INPUTS=str(work))
-    subprocess.run(['go','test','.','-run','^TestCardanoCBORBenchmarkFixtures$','-count=1'],cwd=core,env=env,check=True)
+    subprocess.run([*go_test, '.','-run','^TestCardanoCBORBenchmarkFixtures$','-count=1'],cwd=core,env=env,check=True)
     binary = work/'decoder.test'
-    subprocess.run(['go','test','-c','-o',str(binary),'.'],cwd=core,check=True)
+    subprocess.run([*go_test, '-c','-o',str(binary),'.'],cwd=core,check=True)
     with (out/'first-use.jsonl').open('w') as output:
         for fixture in fixtures:
             if fixture['header']:
