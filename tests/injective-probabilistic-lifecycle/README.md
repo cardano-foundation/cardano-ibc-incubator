@@ -126,11 +126,10 @@ Using the [current gas charges](../../cosmos/cardano-probabilistic-light-client-
 
 #### Reproduce the measurements
 
-Run all eleven workloads from the Go core. To reproduce a process peak, run one named case per invocation, for example with `-bench '^BenchmarkMithrilCertificateWorkloads$/^large$'`. The host benchmark needs a fresh output directory and the pinned build from the whole-block benchmark above.
+Run all eleven workloads from the repository root. To reproduce a process peak, run one named case per invocation, for example with `-bench '^BenchmarkMithrilCertificateWorkloads$/^large$'`. The host benchmark needs a fresh output directory and the pinned build from the whole-block benchmark above.
 
 ```sh
-(cd cosmos/cardano-probabilistic-light-client-core && \
-  go test ./state -run '^$' -bench '^BenchmarkMithrilCertificateWorkloads$' -benchtime=1x -benchmem)
+python3 scripts/test-light-client.py --benchmarks core ./state -run '^$' -bench '^BenchmarkMithrilCertificateWorkloads$' -benchtime=1x -benchmem
 python3 tests/injective-probabilistic-lifecycle/block-budget/mithril.py \
   /tmp/injective-budget-build /tmp/mithril-host-results --samples 5
 ```

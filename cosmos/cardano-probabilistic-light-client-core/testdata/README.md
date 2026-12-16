@@ -28,7 +28,7 @@ done
 go test . -run '^TestMainnetGatewayOpenings$' -count=1 -v
 ```
 
-The `native-boundary-*.json.gz` fixtures contain deterministic signed synthetic Praos chains with authenticated complete bodies. The `gateway-boundary-*.pb.gz` files contain the protobuf headers Gateway constructs from those chains. The large synthetic bodies pad auxiliary data. Their openings replace that padding with a fixed-size digest. Gzip reduces repository fixture size only. The submitted witnesses use ordinary uncompressed protobuf bytes. Regenerate the native fixtures with `UPDATE_NATIVE_BOUNDARY_FIXTURE=1 go test ./state -run TestNativeBoundaryFixture` in the core module. Then regenerate the Gateway headers by running its stability-anchor contract test with the same environment variable. Both SDK modules consume these exact Gateway bytes.
+The `native-boundary-*.json.gz` fixtures contain signed synthetic Praos chains. Some bodies pad auxiliary data to exercise the size limits. Openings replace that padding with a fixed-size digest. The [Gateway fixtures](../../../tests/light-client/fixtures/) preserve the expected protobuf headers. Run Gateway's stability-anchor contract test with `UPDATE_NATIVE_BOUNDARY_FIXTURE=1` to regenerate them. Gzip only compresses files in the repository. Submitted witnesses use uncompressed protobuf bytes.
 
 `native-recovery.json.gz` contains the signed Cardano source history for
 `caribic test --light-client challenge-recovery --network v8-classic`. It has a

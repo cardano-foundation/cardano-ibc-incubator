@@ -106,20 +106,3 @@ func nativeScriptDecoder(era, path string) func([]byte) (ledger.Block, error) {
 		return decodeRawConwayBlock(raw, fields, body)
 	}
 }
-
-func BenchmarkDeepNativeReferenceScript(b *testing.B) {
-	for _, era := range []string{"babbage", "conway"} {
-		raw := blockWithDeepNativeScript(b, era)
-		for _, path := range []string{"primary", "fallback", "combined"} {
-			b.Run(era+"/"+path, func(b *testing.B) {
-				decode := nativeScriptDecoder(era, path)
-				b.ReportAllocs()
-				for b.Loop() {
-					if _, err := decode(raw); err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
-		}
-	}
-}

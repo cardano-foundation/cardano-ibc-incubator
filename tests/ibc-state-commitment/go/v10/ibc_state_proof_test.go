@@ -12,15 +12,15 @@ import (
 	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 
 	probabilisticcore "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
-	datum "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v8/internal/cardanodatum"
+	datum "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10/internal/cardanodatum"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	proto "github.com/cosmos/gogoproto/proto"
 	gogotypes "github.com/cosmos/gogoproto/types"
-	clienttypes "github.com/cosmos/ibc-go/v8/modules/core/02-client/types"
-	connectiontypes "github.com/cosmos/ibc-go/v8/modules/core/03-connection/types"
-	channeltypes "github.com/cosmos/ibc-go/v8/modules/core/04-channel/types"
-	commitmenttypes "github.com/cosmos/ibc-go/v8/modules/core/23-commitment/types"
-	tm "github.com/cosmos/ibc-go/v8/modules/light-clients/07-tendermint"
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
+	connectiontypes "github.com/cosmos/ibc-go/v10/modules/core/03-connection/types"
+	channeltypes "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
+	commitmenttypes "github.com/cosmos/ibc-go/v10/modules/core/23-commitment/types"
+	tm "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 	ics23 "github.com/cosmos/ics23/go"
 	"github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/require"
@@ -53,13 +53,6 @@ func loadNextSequenceRecvFixture(t *testing.T) nextSequenceRecvFixture {
 	require.Len(t, fixture.ProofPath, 64)
 	require.NotEmpty(t, fixture.Vectors)
 	return fixture
-}
-
-func nextSequenceRecvHex(t *testing.T, value string) []byte {
-	t.Helper()
-	decoded, err := hex.DecodeString(value)
-	require.NoError(t, err)
-	return decoded
 }
 
 func nextSequenceRecvProof(t *testing.T, fixture nextSequenceRecvFixture, vector nextSequenceRecvVector) []byte {
@@ -110,26 +103,6 @@ func TestNextSequenceRecvGatewayProofs(t *testing.T) {
 				})
 			}
 		})
-	}
-}
-
-func TestNextSequenceRecvRejectsInvalidEncoding(t *testing.T) {
-	key := []byte("nextSequenceRecv/ports/mock/channels/channel-0")
-	expected := []byte{0, 0, 0, 0, 0, 0, 0, 1}
-	for name, committed := range map[string]string{
-		"empty": "", "negative": "20", "bytestring": "480000000000000001",
-		"text": "6131", "float": "f93c00", "boolean": "f5",
-		"bignum overflow": "c249010000000000000000", "truncated": "1b01", "trailing data": "0100",
-	} {
-		t.Run(name, func(t *testing.T) {
-			require.Error(t, verifyCardanoValueMatchesExpected(key, expected, nextSequenceRecvHex(t, committed)))
-		})
-	}
-	for _, committed := range []byte{0xf6, 0xf7} {
-		require.Error(t, verifyCardanoValueMatchesExpected(key, make([]byte, 8), []byte{committed}))
-	}
-	for _, length := range []int{0, 1, 7, 9} {
-		require.Error(t, verifyCardanoValueMatchesExpected(key, make([]byte, length), []byte{0}))
 	}
 }
 
@@ -215,7 +188,7 @@ func storedProofVerifier(t *testing.T, vector stateProofVector) func([]byte, []b
 	cs, _ = getClientState(store, cdc)
 	ctx = ctx.WithBlockTime(ctx.BlockTime().Add(state.VerificationRetentionGracePeriod + 2*time.Nanosecond))
 	return func(key, value, proof []byte, membership bool) error {
-		path := commitmenttypes.NewMerklePath("ibc", string(key))
+		path := commitmenttypes.NewMerklePath([]byte("ibc"), key)
 		if membership {
 			return cs.VerifyMembership(ctx, store, cdc, cs.LatestHeight, 0, 0, proof, path, value)
 		}
@@ -407,7 +380,7 @@ func TestIbcProofDelays(t *testing.T) {
 			SetProcessedTime(store, cs.LatestHeight, processedTime)
 			SetProcessedHeight(store, cs.LatestHeight, clienttypes.GetSelfHeight(ctx))
 			key, value, proof := []byte(vector.Key), expectedProofValue(t, vector), vectorProofProto(t, vector)
-			path := commitmenttypes.NewMerklePath("ibc", string(key))
+			path := commitmenttypes.NewMerklePath([]byte("ibc"), key)
 			afterUpgrade := ctx.WithChainID("cosmos-2").WithBlockHeight(10)
 			for _, tc := range []struct {
 				name                  string

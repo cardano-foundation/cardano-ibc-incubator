@@ -14,6 +14,8 @@ function check(mutate) {
       const relative = `cosmos/cardano-probabilistic-light-client-${suffix}`;
       fs.cpSync(path.join(root, relative), path.join(fixture, relative), { recursive: true });
     }
+    const vectors = 'tests/ibc-state-commitment/go';
+    fs.cpSync(path.join(root, vectors), path.join(fixture, vectors), { recursive: true });
     mutate?.(fixture);
     return spawnSync(process.execPath, [script], { cwd: fixture, encoding: 'utf8' });
   } finally {
@@ -57,4 +59,11 @@ test('adapter growth requires an explicit budget review', () => {
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /thin adapter budget/);
+});
+test('cross-language proof tests still require adapter parity', () => {
+  const result = check(dir => {
+    fs.appendFileSync(path.join(dir, 'tests/ibc-state-commitment/go/v8/collision_buckets_test.go'), '\nfunc onlyV8() {}\n');
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /collision_buckets_test.go/);
 });

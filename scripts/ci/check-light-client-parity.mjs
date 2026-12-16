@@ -11,6 +11,14 @@ const coreDir = path.join(
 const v8Dir = path.join(root, "cosmos/cardano-probabilistic-light-client-v8");
 const v10Dir = path.join(root, "cosmos/cardano-probabilistic-light-client-v10");
 
+const vectors = path.join(root, "tests/ibc-state-commitment/go");
+const sharedVectorTests = [
+  "collision_buckets_test.go",
+  "historical_codec_test.go",
+  "ibc_state_proof_test.go",
+  "internal/cardanodatum/tm_upgrade_test.go",
+];
+
 const sharedSourceFiles = [
   "adapter_test.go",
   "admission_challenge_test.go",
@@ -23,7 +31,6 @@ const sharedSourceFiles = [
   "cmd/prepare-client/main.go",
   "cmd/prepare-client/main_test.go",
   "codec.go",
-  "collision_buckets_test.go",
   "consensus_state.go",
   "core_bridge.go",
   "core_bridge_test.go",
@@ -33,15 +40,13 @@ const sharedSourceFiles = [
   "errors.go",
   "events.go",
   "header.go",
-  "historical_codec_test.go",
   "height.go",
   "heuristic_policy.go",
   "host_state_commitment.go",
   "host_state_datum.go",
   "ibc_state_proof.go",
-  "ibc_state_proof_test.go",
+  "ibc_state_proof_unit_test.go",
   "internal/cardanodatum/tm_helper.go",
-  "internal/cardanodatum/tm_upgrade_test.go",
   "internal/cardanodatum/types.go",
   "keys.go",
   "misbehavour.go",
@@ -287,7 +292,6 @@ function assertFileInventory() {
     // Channel upgrades exist only in ibc-go v8. v10 must still verify
     // upgradable Cardano channel ends.
     "channel_upgrade_app_test.go",
-    "channel_upgrade_proof_test.go",
     "internal/cardanodatum/channel.go",
     "module.go",
     "recovery_app_test.go",
@@ -296,7 +300,6 @@ function assertFileInventory() {
   ].sort();
   const expectedV10 = [
     ...sharedSourceFiles,
-    "channel_upgrade_proof_test.go",
     "events_test.go",
     "internal/cardanodatum/channel.go",
     "ordered_timeout_test.go",
@@ -390,6 +393,19 @@ function assertPublicIdentity() {
 }
 
 function assertCoreSourceParity() {
+  // Both SDKs also verify channel upgrades but use different concrete types.
+  for (const version of ["v8", "v10"]) {
+    const dir = path.join(vectors, version);
+    assertEqual(
+      version + " proof vector tests",
+      stableJson(listFiles(dir, file => file.endsWith(".go"))),
+      stableJson([...sharedVectorTests, "channel_upgrade_proof_test.go"].sort()),
+    );
+  }
+  for (const file of sharedVectorTests) {
+    assertEqual(file, normalizeGo(path.join(vectors, "v8", file)), normalizeGo(path.join(vectors, "v10", file)));
+  }
+
   for (const relativePath of sharedSourceFiles) {
     const v8File = path.join(v8Dir, relativePath);
     const v10File = path.join(v10Dir, relativePath);

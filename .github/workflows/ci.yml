@@ -1586,7 +1586,17 @@ jobs:
       - name: Test
         env:
           GOWORK: off
-        run: go test ./...
+        run: |
+          if [[ "$PWD" == */cosmos/cardano-probabilistic-light-client-* ]]
+          then
+            python3 ../../scripts/test-light-client.py "${PWD##*-}" ./...
+          else
+            go test ./...
+          fi
+
+      - name: Check light client benchmark fixtures
+        if: contains(fromJSON('["core", "ibc-go-v8"]'), matrix.module.name)
+        run: python3 ../../scripts/test-light-client.py --benchmarks "${PWD##*-}" ./... -run '^TestCardanoCBORBenchmarkFixtures$' -bench . -benchtime=1x
 
       - name: Enforce deterministic light-client map traversal
         if: contains(fromJSON('["core", "ibc-go-v8", "ibc-go-v10"]'), matrix.module.name)

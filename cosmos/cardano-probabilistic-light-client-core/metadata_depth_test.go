@@ -140,18 +140,3 @@ func TestMetadataDecoderResourceBounds(t *testing.T) {
 	require.Less(t, allocated, uint64(64<<20))
 	t.Logf("16 maximum-depth metadata decodes allocated %d bytes with a 32 MiB stack cap and 128 MiB soft memory limit", allocated)
 }
-
-func BenchmarkMetadataDecoderNesting(b *testing.B) {
-	for _, depth := range []int{32, 1100, 4096, cbor.MaxNestedLevels - 2} {
-		b.Run(strconv.Itoa(depth), func(b *testing.B) {
-			raw := nestedMetadataSet(depth)
-			b.SetBytes(int64(len(raw)))
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := decodeTransactionMetadataSet(raw); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
-}
