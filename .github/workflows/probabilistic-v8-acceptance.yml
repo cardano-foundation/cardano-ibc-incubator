@@ -6,6 +6,7 @@ on:
       - 'cosmos/cardano-probabilistic-light-client-core/**'
       - 'cosmos/cardano-probabilistic-light-client-v8/**'
       - 'cosmos/cardano-probabilistic-light-client-v10/**'
+      - 'scripts/benchmarks/cardano-block-openings/**'
       - 'caribic/**'
       - 'chains/cosmos/**'
       - '.github/workflows/probabilistic-v8-acceptance.yml'
@@ -26,6 +27,8 @@ jobs:
       - name: Test the shared verifier and host interruption policy
         working-directory: cosmos/cardano-probabilistic-light-client-core
         run: go test ./...
+      - name: Check block openings and replay packing from saved mainnet sizes
+        run: python3 scripts/benchmarks/cardano-block-openings/run.py
   challenge-recovery:
     runs-on: ubuntu-latest
     timeout-minutes: 30
