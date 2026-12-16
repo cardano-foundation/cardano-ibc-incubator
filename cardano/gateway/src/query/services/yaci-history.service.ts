@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -209,6 +211,17 @@ export class YaciHistoryService implements HistoryService {
   private readonly packetLaneRebuilds = new Map<string, Promise<{ checkpoint: PacketLaneCheckpoint; staged: PacketLaneCheckpoint[] }>>();
   private packetLaneStore?: PacketLaneHistoryStore;
 
+  private openPacketLaneStore(): PacketLaneHistoryStore {
+    let path = process.env.PACKET_LANE_HISTORY_DB;
+    if (!path) {
+      const directory = process.env.CONSENSUS_HISTORY_CACHE_DIR || '.consensus-history';
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      path = join(directory, 'packet-lanes.db');
+    }
+    const limit = process.env.PACKET_LANE_HISTORY_MAX_VERSIONS;
+    return new PacketLaneHistoryStore(path, limit === undefined ? undefined : Number(limit));
+  }
+
   async rebuildPacketLaneTreeAtBlock(height: bigint, target: UTxO): Promise<PacketLaneTree> {
     const config = this.configService.getOrThrow('deployment').packetState;
     const units = Object.entries(target.assets).filter(([unit, amount]) =>
@@ -218,7 +231,7 @@ export class YaciHistoryService implements HistoryService {
     const unit = units[0][0];
     const key = `${unit}:${config.batch.scriptHash}:${target.txHash}#${target.outputIndex}`;
     const source = this.restHistory();
-    const store = this.packetLaneStore ??= new PacketLaneHistoryStore(process.env.PACKET_LANE_HISTORY_DB ?? ':memory:');
+    const store = this.packetLaneStore ??= this.openPacketLaneStore();
     let pending: Promise<{ checkpoint: PacketLaneCheckpoint; staged: PacketLaneCheckpoint[] }> | undefined;
     try {
       const result = await source.snapshot(height, async () => {
@@ -284,6 +297,8 @@ export class YaciHistoryService implements HistoryService {
         history.apply(decodePacketLaneHistoryTransaction(tx.cborHex, tx.hash));
         const output = history.current();
         if (output && (previous?.txHash !== output.txHash || previous.outputIndex !== output.outputIndex)) {
+          // A cold replay can span years. Only publish the retained suffix.
+          if (staged.length >= 2 * store.maxVersions) staged.splice(0, store.maxVersions);
           staged.push({ unit, batchPolicy, history: history.clone(), blockNo: tx.block.number, blockHash: tx.block.hash, txIndex: tx.index });
         }
         if (sameTarget()) return { checkpoint: staged[staged.length - 1], staged };

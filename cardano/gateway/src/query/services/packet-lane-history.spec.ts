@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Constr, Data, fromText, type UTxO } from '@lucid-evolution/lucid';
 import { packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
 import { decodePacketLaneHistoryTransaction, PacketLaneTree } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
@@ -76,6 +79,45 @@ function fixture() {
 }
 
 describe('canonical packet history cache', () => {
+  const environment = process.env;
+  beforeEach(() => {
+    process.env = { ...environment, PACKET_LANE_HISTORY_DB: ':memory:' };
+    delete process.env.PACKET_LANE_HISTORY_MAX_VERSIONS;
+  });
+  afterEach(() => { process.env = environment; });
+
+  it('replays evicted versions without replacing the durable head and recovers from a rollback', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gateway-packet-history-'));
+    delete process.env.PACKET_LANE_HISTORY_DB;
+    process.env.CONSENSUS_HISTORY_CACHE_DIR = directory;
+    process.env.PACKET_LANE_HISTORY_MAX_VERSIONS = '1';
+    const f = fixture();
+    let service = f.create();
+    try {
+      const latest = await service.rebuildPacketLaneTreeAtBlock(11n, f.accepted);
+      const proof = latest.tree.generateProof(path);
+      expect(existsSync(join(directory, 'packet-lanes.db'))).toBe(true);
+      service.onModuleDestroy();
+
+      service = f.create();
+      expect((await service.rebuildPacketLaneTreeAtBlock(11n, f.accepted)).tree.generateProof(path)).toEqual(proof);
+      expect(f.source.transactionsFor).toHaveBeenCalledTimes(1);
+      expect((await service.rebuildPacketLaneTreeAtBlock(10n, f.initial)).tree.size()).toBe(0);
+      expect(f.source.transactionsFor).toHaveBeenCalledTimes(2);
+      service.onModuleDestroy();
+
+      service = f.create();
+      expect((await service.rebuildPacketLaneTreeAtBlock(11n, f.accepted)).tree.generateProof(path)).toEqual(proof);
+      expect(f.source.transactionsFor).toHaveBeenCalledTimes(2);
+      f.rollback();
+      expect((await service.rebuildPacketLaneTreeAtBlock(11n, f.replacement)).get(path)).toBe('cd'.repeat(32));
+      expect(f.source.transactionsFor).toHaveBeenLastCalledWith(`assets/${unit}/transactions`, 11, 0);
+    } finally {
+      service.onModuleDestroy();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('rebuilds after restart and returns independent trees from a checked checkpoint', async () => {
     const f = fixture();
     const service = f.create();
