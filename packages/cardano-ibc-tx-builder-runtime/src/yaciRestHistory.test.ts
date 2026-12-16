@@ -1,5 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { Cbor, CborArray, CborBytes, CborMap, CborUInt } from "@harmoniclabs/cbor";
+import { CML } from "@lucid-evolution/lucid";
 import { YaciRestClient, YaciRestHistoryChangedError } from "./yaciRest.ts";
 import {
   YaciRestHistory,
@@ -18,6 +20,97 @@ const anchor = {
   tx_count: 0,
 };
 const page = { blocks: [{ ...anchor, number: 101, slot: 1001 }, anchor] };
+
+// Structural block with one transaction and auxiliary data. The decoder
+// borrows some CML objects and transfers others into the transaction.
+function singleTransactionBlock() {
+  const uint = (n: number) => new CborUInt(n);
+  const bytes = (n: number) => new CborBytes(Buffer.alloc(n));
+  const header = new CborArray([
+    new CborArray([
+      uint(anchor.number), uint(anchor.slot), bytes(32), bytes(32), bytes(32),
+      new CborArray([bytes(64), bytes(80)]), uint(0), bytes(32),
+      new CborArray([bytes(32), uint(0), uint(0), bytes(64)]),
+      new CborArray([uint(8), uint(0)]),
+    ]),
+    bytes(448),
+  ]);
+  const body = new CborMap([
+    { k: uint(0), v: new CborArray([]) },
+    { k: uint(1), v: new CborArray([]) },
+    { k: uint(2), v: uint(1) },
+  ]);
+  const block = new CborArray([
+    header,
+    new CborArray([body]),
+    new CborArray([new CborMap([])]),
+    new CborMap([{ k: uint(0), v: new CborMap([]) }]),
+    new CborArray([]),
+  ]);
+  return {
+    metadata: { ...anchor, previous_block: "00".repeat(32), tx_count: 1 },
+    blockCbor: async () => Buffer.from(Cbor.encode(block).toString(), "hex"),
+  };
+}
+
+test("block decoding frees temporaries before checking the chain and preserves the result", async (t) => {
+  const { metadata, blockCbor } = singleTransactionBlock();
+  const blockFree = t.mock.method(CML.Block.prototype, "free");
+  const witnessFree = t.mock.method(CML.TransactionWitnessSet.prototype, "free");
+  let reads = 0;
+  const history = new YaciRestHistory({
+    blockCbor,
+    block: async () => {
+      if (++reads === 2) {
+        assert.equal(blockFree.mock.callCount(), 1);
+        assert.equal(witnessFree.mock.callCount(), 1);
+      }
+      return metadata;
+    },
+  } as unknown as YaciRestClient);
+
+  const [tx] = await history.blockTransactions(anchor.number);
+  assert.equal(reads, 2);
+  assert.equal(tx.body.to_cbor_hex(), tx.bodyCborHex);
+  assert.equal(tx.transaction.to_cbor_hex(), tx.cborHex);
+});
+
+for (const failure of ["rollback", "cancellation"]) {
+  test(`a ${failure} during the final lookup releases the decoded result`, async (t) => {
+    const { metadata, blockCbor } = singleTransactionBlock();
+    const bodyFree = t.mock.method(CML.TransactionBody.prototype, "free");
+    const txFree = t.mock.method(CML.Transaction.prototype, "free");
+    const cancelled = new Error("Request cancelled");
+    let reads = 0;
+    const history = new YaciRestHistory({
+      blockCbor,
+      block: async () => {
+        if (++reads === 1) return metadata;
+        if (failure === "cancellation") throw cancelled;
+        return null;
+      },
+    } as unknown as YaciRestClient);
+
+    await assert.rejects(
+      history.blockTransactions(anchor.number),
+      failure === "rollback" ? YaciRestHistoryChangedError : cancelled,
+    );
+    assert.equal(bodyFree.mock.callCount(), 1);
+    assert.equal(txFree.mock.callCount(), 1);
+  });
+}
+
+test("a metadata mismatch releases the raw block", async (t) => {
+  const { metadata, blockCbor } = singleTransactionBlock();
+  const blockFree = t.mock.method(CML.Block.prototype, "free");
+  const history = new YaciRestHistory({
+    blockCbor,
+    block: async () => ({ ...metadata, tx_count: 2 }),
+  } as unknown as YaciRestClient);
+
+  await assert.rejects(history.blockTransactions(anchor.number), /does not match/);
+  assert.equal(blockFree.mock.callCount(), 1);
+});
 
 test("a failed range read is classified as changed history when its anchor rolled back", async () => {
   let reads = 0;
