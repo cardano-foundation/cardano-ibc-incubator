@@ -758,6 +758,9 @@ export class QueryService {
       const hostStateDatum = await this.lucidService.decodeDatum<HostStateDatum>(hostStateUtxo.datum!, 'host_state');
       const hostStateRootBytes = Buffer.from(hostStateDatum.state.ibc_state_root, 'hex');
       const stabilitySlotTiming = this.getStabilitySlotTiming(stabilityEvidence.anchorBlock);
+      if (stabilitySlotTiming.slotLengthNs !== stabilityEvidence.epochVerificationContext.slotLengthNs) {
+        throw new GrpcInternalException('Cardano epoch slot length differs from the configured light client clock');
+      }
       const currentEpochContext = withAuthenticatedPoolBindings(
         this.toStabilityEpochContext(
           Number(stabilityEvidence.anchorEpoch),

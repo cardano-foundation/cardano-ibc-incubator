@@ -134,6 +134,7 @@ describe('stability-evidence', () => {
     activeSlotCoefficientNumerator: 1n,
     activeSlotCoefficientDenominator: 20n,
     maxKesEvolutions: 62,
+    slotLengthNs: 1_000_000_000n,
     currentEpochStartSlot: MATURE_POOL_SLOT + 900n,
     currentEpochEndSlotExclusive: MATURE_POOL_SLOT + 1200n,
   };

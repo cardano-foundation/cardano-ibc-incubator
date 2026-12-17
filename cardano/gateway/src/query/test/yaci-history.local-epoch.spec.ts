@@ -37,7 +37,7 @@ describe('Local epoch Set snapshots', () => {
     const configuration: Record<string, unknown> = {
       cardanoNetwork: 'Custom', ogmiosEndpoint: 'ws://ogmios.local',
       cardanoEpochParamsEndpoint: 'http://nonce:8080',
-      cardanoLocalEpochContextEndpoint: 'http://nonce:8080', cardanoEpochLength: 600,
+      cardanoLocalEpochContextEndpoint: 'http://nonce:8080',
     };
     const entityManager = { query: jest.fn()
       .mockResolvedValueOnce([{ start_slot: '1000' }])
@@ -49,7 +49,7 @@ describe('Local epoch Set snapshots', () => {
     );
     jest.spyOn(service as any, 'findLocalPoolRegistrationSlots').mockResolvedValue(new Map());
     jest.spyOn(service as any, 'findLatestBlockInEpoch').mockResolvedValue(null);
-    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1600n });
+    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ slotLengthNs: 1_000_000_000n, currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1600n });
     (queryEpochContextAtPoint as jest.Mock).mockResolvedValue({
       currentEpoch: 7, epochNonce: '11'.repeat(32), slotsPerKesPeriod: 129600,
       maxKesEvolutions: 62, activeSlotCoefficientNumerator: 1n, activeSlotCoefficientDenominator: 4n,
@@ -118,6 +118,7 @@ describe('Local epoch Set snapshots', () => {
         relativeStakeNumerator: 300000000000n, relativeStakeDenominator: 300000000000n }],
       verificationContext: { epochNonce: '11'.repeat(32), slotsPerKesPeriod: 129600,
         maxKesEvolutions: 62, activeSlotCoefficientNumerator: 1n, activeSlotCoefficientDenominator: 4n,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1600n },
     });
     expect(queryCurrentEpochVerificationData).toHaveBeenCalledWith('ws://ogmios.local', '11'.repeat(32));

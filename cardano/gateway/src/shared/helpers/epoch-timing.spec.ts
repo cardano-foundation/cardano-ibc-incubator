@@ -21,6 +21,12 @@ describe('epochTimingAtSlot', () => {
     });
   });
 
+  it('accepts a null forecast end and rejects overlapping eras', () => {
+    const last = { ...eras[1], end: null };
+    expect(epochTimingAtSlot([eras[0], last], 4_492_800n, 208).firstEpochSlot).toBe(4_492_800n);
+    expect(() => epochTimingAtSlot([...eras, last], 4_492_800n, 208)).toThrow('unavailable');
+  });
+
   it('rejects stale history that reports the wrong epoch', () => {
     expect(() => epochTimingAtSlot(eras, 4_492_800n + 432_000n, 208)).toThrow();
   });

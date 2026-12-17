@@ -219,6 +219,7 @@ beforeEach(() => {
         activeSlotCoefficientNumerator: 1n,
         activeSlotCoefficientDenominator: 20n,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: MATURE_POOL_SLOT + 900n,
         currentEpochEndSlotExclusive: MATURE_POOL_SLOT + 3000n,
       },
@@ -350,6 +351,7 @@ describe('QueryService stability anchor contract', () => {
       block.epochNo === 6
         ? { ...table, epoch: 6, verificationContext: {
             ...table.verificationContext,
+            slotLengthNs: 1_000_000_000n,
             currentEpochStartSlot: MATURE_POOL_SLOT,
             currentEpochEndSlotExclusive: MATURE_POOL_SLOT + 1000n,
           } }
@@ -675,6 +677,7 @@ describe('QueryService stability anchor contract', () => {
           activeSlotCoefficientNumerator: 1n,
           activeSlotCoefficientDenominator: 20n,
           maxKesEvolutions: 62,
+          slotLengthNs: 1_000_000_000n,
           currentEpochStartSlot: MATURE_POOL_SLOT + currentEpochStartSlot,
           currentEpochEndSlotExclusive: MATURE_POOL_SLOT + currentEpochEndSlotExclusive,
         },
@@ -945,6 +948,7 @@ describe('historical Hermes challenge request', () => {
         activeSlotCoefficientNumerator: 1n,
         activeSlotCoefficientDenominator: 20n,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: MATURE_POOL_SLOT + 900n,
         currentEpochEndSlotExclusive: MATURE_POOL_SLOT + 3000n,
       },
@@ -1065,6 +1069,7 @@ describe('heartbeat-free packet-proof height', () => {
       verificationContext: {
         epochNonce: Buffer.from(context.epoch_nonce).toString('hex'), slotsPerKesPeriod: Number(context.slots_per_kes_period),
         activeSlotCoefficientNumerator: 1n, activeSlotCoefficientDenominator: 2n, maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: context.epoch_start_slot, currentEpochEndSlotExclusive: context.epoch_end_slot_exclusive,
       },
     });
@@ -1133,6 +1138,7 @@ describe('native epoch-boundary catch-up', () => {
           verificationContext: {
             epochNonce: Buffer.from(context.epoch_nonce).toString('hex'), slotsPerKesPeriod: Number(context.slots_per_kes_period),
             activeSlotCoefficientNumerator: 1n, activeSlotCoefficientDenominator: 20n, maxKesEvolutions: 62,
+            slotLengthNs: 1_000_000_000n,
             currentEpochStartSlot: context.epoch_start_slot, currentEpochEndSlotExclusive: context.epoch_end_slot_exclusive,
           },
         };
@@ -1216,6 +1222,7 @@ describe('bounded boundary workload', () => {
             maxKesEvolutions: 62,
             activeSlotCoefficientNumerator: 1n,
             activeSlotCoefficientDenominator: 20n,
+            slotLengthNs: client.slot_length_ns,
             currentEpochStartSlot: row.epoch_start_slot,
             currentEpochEndSlotExclusive: row.epoch_end_slot_exclusive,
           },
@@ -1356,6 +1363,7 @@ describe('bounded boundary workload', () => {
           activeSlotCoefficientNumerator: client.active_slot_coefficient_numerator,
           activeSlotCoefficientDenominator: client.active_slot_coefficient_denominator,
           maxKesEvolutions: Number(client.max_kes_evolutions),
+          slotLengthNs: client.slot_length_ns,
           currentEpochStartSlot: context.epoch_start_slot,
           currentEpochEndSlotExclusive: context.epoch_end_slot_exclusive,
         },

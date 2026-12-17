@@ -45,6 +45,9 @@ import {
   type IbcTreeSnapshot,
 } from '../../shared/helpers/ibc-state-root';
 
+type EpochSlotBounds = Pick<HistoryEpochVerificationContext,
+  'currentEpochStartSlot' | 'currentEpochEndSlotExclusive' | 'slotLengthNs'>;
+
 type HistoryBlockRow = {
   number: string | number;
   hash: string;
@@ -790,8 +793,7 @@ export class YaciHistoryService implements HistoryService {
         maxKesEvolutions: epochContext.maxKesEvolutions,
         activeSlotCoefficientNumerator: epochContext.activeSlotCoefficientNumerator,
         activeSlotCoefficientDenominator: epochContext.activeSlotCoefficientDenominator,
-        currentEpochStartSlot: slotBounds.currentEpochStartSlot,
-        currentEpochEndSlotExclusive: slotBounds.currentEpochEndSlotExclusive,
+        ...slotBounds,
       },
     };
   }
@@ -1070,10 +1072,7 @@ export class YaciHistoryService implements HistoryService {
 
   private async findStalePointEpochContextFallback(
     block: HistoryBlock,
-    slotBounds: {
-      currentEpochStartSlot: bigint;
-      currentEpochEndSlotExclusive: bigint;
-    },
+    slotBounds: EpochSlotBounds,
     ogmiosEndpoint: string,
     epochNonce: string,
   ): Promise<HistoryEpochContextAtBlock> {
@@ -1117,7 +1116,7 @@ export class YaciHistoryService implements HistoryService {
 
   private async findObservedLocalEpochContext(
     block: HistoryBlock,
-    slotBounds: { currentEpochStartSlot: bigint; currentEpochEndSlotExclusive: bigint },
+    slotBounds: EpochSlotBounds,
     ogmiosEndpoint: string,
     epochNonce: string,
     endpoint: string,
@@ -1150,10 +1149,7 @@ export class YaciHistoryService implements HistoryService {
 
   private async findHistoricalEpochContextFallback(
     block: HistoryBlock,
-    slotBounds: {
-      currentEpochStartSlot: bigint;
-      currentEpochEndSlotExclusive: bigint;
-    },
+    slotBounds: EpochSlotBounds,
     ogmiosEndpoint: string,
     epochNonce: string,
     historicalStakeEndpoint: string,
@@ -1188,10 +1184,7 @@ export class YaciHistoryService implements HistoryService {
 
   private async buildHistoricalEpochContext(
     block: HistoryBlock,
-    slotBounds: {
-      currentEpochStartSlot: bigint;
-      currentEpochEndSlotExclusive: bigint;
-    },
+    slotBounds: EpochSlotBounds,
     ogmiosEndpoint: string,
     epochNonce: string,
     historicalStakeEndpoint: string,
@@ -1287,8 +1280,7 @@ export class YaciHistoryService implements HistoryService {
         maxKesEvolutions: verificationContext.maxKesEvolutions,
         activeSlotCoefficientNumerator: verificationContext.activeSlotCoefficientNumerator,
         activeSlotCoefficientDenominator: verificationContext.activeSlotCoefficientDenominator,
-        currentEpochStartSlot: slotBounds.currentEpochStartSlot,
-        currentEpochEndSlotExclusive: slotBounds.currentEpochEndSlotExclusive,
+        ...slotBounds,
       },
     };
   }
@@ -1532,10 +1524,7 @@ export class YaciHistoryService implements HistoryService {
 
   private async findLocalStalePointEpochContextFallback(
     block: HistoryBlock,
-    slotBounds: {
-      currentEpochStartSlot: bigint;
-      currentEpochEndSlotExclusive: bigint;
-    },
+    slotBounds: EpochSlotBounds,
     ogmiosEndpoint: string,
     epochNonce: string,
   ): Promise<HistoryEpochContextAtBlock> {
@@ -1567,8 +1556,7 @@ export class YaciHistoryService implements HistoryService {
         maxKesEvolutions: verificationContext.maxKesEvolutions,
         activeSlotCoefficientNumerator: verificationContext.activeSlotCoefficientNumerator,
         activeSlotCoefficientDenominator: verificationContext.activeSlotCoefficientDenominator,
-        currentEpochStartSlot: slotBounds.currentEpochStartSlot,
-        currentEpochEndSlotExclusive: slotBounds.currentEpochEndSlotExclusive,
+        ...slotBounds,
       },
     };
   }
@@ -2012,7 +2000,9 @@ export class YaciHistoryService implements HistoryService {
       return null;
     }
 
-    const slotLengthNs = BigInt(this.localSlotConfig()?.slotLength ?? 1000) * 1_000_000n;
+    const slotLength = this.localSlotConfig()?.slotLength ?? this.lucidService?.lucid?.config().slotConfig?.slotLength;
+    if (!slotLength || !Number.isSafeInteger(slotLength) || slotLength <= 0) return null;
+    const slotLengthNs = BigInt(slotLength) * 1_000_000n;
     const systemStartUnixNs = referenceBlock.timestampUnixNs - referenceBlock.slotNo * slotLengthNs;
     const unixNs = parsedSeconds * NANOSECONDS_PER_SECOND;
     if (unixNs <= systemStartUnixNs) {
@@ -2139,7 +2129,7 @@ export class YaciHistoryService implements HistoryService {
 
   private async findEpochSlotBounds(
     block: Pick<HistoryBlock, 'epochNo' | 'slotNo'>,
-  ): Promise<Pick<HistoryEpochVerificationContext, 'currentEpochStartSlot' | 'currentEpochEndSlotExclusive'> | null> {
+  ): Promise<EpochSlotBounds | null> {
     const endpoint = this.configService.get<string>('ogmiosEndpoint');
     if (!endpoint) return null;
     const eras = await ogmiosRequest<Parameters<typeof epochTimingAtSlot>[0]>(
@@ -2147,6 +2137,7 @@ export class YaciHistoryService implements HistoryService {
     );
     const timing = epochTimingAtSlot(eras, block.slotNo, block.epochNo);
     return {
+      slotLengthNs: BigInt(timing.slotLengthMs) * 1_000_000n,
       currentEpochStartSlot: timing.firstEpochSlot,
       currentEpochEndSlotExclusive: timing.firstEpochSlot + timing.epochLengthSlots,
     };

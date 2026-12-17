@@ -44,7 +44,6 @@ type StabilityScoringOptions = {
   nextEpochStakeDistribution?: HistoryStakeDistributionEntry[];
 };
 
-const DEFAULT_CARDANO_SLOT_LENGTH_NS = 1_000_000_000n;
 
 export function assertEpochStakeDistributionAvailable(
   epochStakeDistribution: HistoryStakeDistributionEntry[],
@@ -76,9 +75,9 @@ export function getStabilityPolicy(): StabilityPolicy {
 
 export function computePoolRegistrationCutoffSlot(
   anchorBlock: Pick<HistoryBlock, 'slotNo' | 'timestampUnixNs'>,
-  slotLengthNs: bigint = DEFAULT_CARDANO_SLOT_LENGTH_NS,
+  slotLengthNs: bigint,
 ): bigint {
-  if (slotLengthNs <= 0n) {
+  if (typeof slotLengthNs !== 'bigint' || slotLengthNs <= 0n) {
     throw new Error('Cardano slot length must be greater than zero');
   }
   if (

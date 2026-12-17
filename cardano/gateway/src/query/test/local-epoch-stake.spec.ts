@@ -157,7 +157,7 @@ describe('actual local Praos ledger stake snapshots', () => {
       );
       jest
         .spyOn(service as any, 'findEpochSlotBounds')
-        .mockResolvedValue({ currentEpochStartSlot: 0n, currentEpochEndSlotExclusive: 5000n });
+        .mockResolvedValue({ slotLengthNs: 1_000_000_000n, currentEpochStartSlot: 0n, currentEpochEndSlotExclusive: 5000n });
       jest.spyOn(service as any, 'fetchEpochNonce').mockResolvedValue(genesis);
       jest.spyOn(service as any, 'findKnownPoolRegistrationSlots').mockResolvedValue(new Map());
       config.yaciStoreEndpoint = 'https://yaci.example';

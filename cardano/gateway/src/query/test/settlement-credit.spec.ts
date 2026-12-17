@@ -112,6 +112,7 @@ describe('settlement credit', () => {
           maxKesEvolutions: 62,
           activeSlotCoefficientNumerator: 1n,
           activeSlotCoefficientDenominator: 20n,
+          slotLengthNs: 1_000_000_000n,
           currentEpochStartSlot: maturePoolSlot + 900n,
           currentEpochEndSlotExclusive: maturePoolSlot + 5000n,
         },

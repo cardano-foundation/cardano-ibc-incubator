@@ -55,6 +55,7 @@ export type HistoryEpochVerificationContext = {
   maxKesEvolutions: number;
   activeSlotCoefficientNumerator: bigint;
   activeSlotCoefficientDenominator: bigint;
+  slotLengthNs: bigint;
   currentEpochStartSlot: bigint;
   currentEpochEndSlotExclusive: bigint;
 };

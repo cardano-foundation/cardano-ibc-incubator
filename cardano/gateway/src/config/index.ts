@@ -60,17 +60,6 @@ const defaultBlockfrostEndpoint = (networkMagic?: string): string | undefined =>
   }
 };
 
-const defaultEpochLength = (networkMagic?: string): number => {
-  switch (networkMagic) {
-    case '2':
-      return 86_400;
-    case '42':
-      return 5_000;
-    default:
-      return 432_000;
-  }
-};
-
 export const validatePublicNetworkStabilityConfig = (network?: string, endpoint?: string): void => {
   if (network !== 'Mainnet' && network !== 'Preprod' && network !== 'Preview') {
     return;
@@ -133,7 +122,6 @@ interface Config {
   // Cardano itself does not have a Cosmos-style chain-id; we use this as the IBC identifier.
   cardanoChainId: string;
   cardanoNetwork: Network;
-  cardanoEpochLength: number;
   cardanoClientTrustingPeriodSeconds: number;
   cardanoHandshakeTxTtlMs: number;
   cardanoClientMaxClockDriftSeconds: number;
@@ -191,9 +179,6 @@ export default (): Partial<Config> => {
     cardanoChainNetworkMagic: Number(process.env.CARDANO_CHAIN_NETWORK_MAGIC || 42),
     cardanoChainId: process.env.CARDANO_CHAIN_ID || 'cardano-devnet',
     cardanoNetwork: cardanoNetwork,
-    cardanoEpochLength: Number(
-      process.env.CARDANO_EPOCH_LENGTH || defaultEpochLength(process.env.CARDANO_NETWORK_MAGIC),
-    ),
     cardanoRandomnessStabilisationWindowSlots: process.env.CARDANO_RANDOMNESS_STABILISATION_WINDOW_SLOTS,
     cardanoClientTrustingPeriodSeconds,
     cardanoHandshakeTxTtlMs,
