@@ -16,7 +16,6 @@ const {
   queryProtocolParametersCompat,
   resolveOgmiosHttpUrl,
   queryLocalSlotConfig,
-  sanitizeProtocolParameters,
 } = await import("./src/external_cardano.ts");
 
 const deployerSk = Deno.env.get("DEPLOYER_SK");
@@ -77,9 +76,7 @@ const kupmiosSubmitTimeoutMs = parsePositiveIntEnv(
   DEFAULT_KUPMIOS_SUBMIT_TIMEOUT_MS,
 );
 installManagedCardanoAuthFetch();
-const protocolParameters = sanitizeProtocolParameters(
-  await queryProtocolParametersCompat(ogmiosUrl),
-);
+const protocolParameters = await queryProtocolParametersCompat(ogmiosUrl);
 const {
   Kupmios,
   Lucid,
@@ -537,7 +534,9 @@ try {
     cardanoNetwork,
     {
       presetProtocolParameters: protocolParameters,
-      evaluator: createCardanoScalusEvaluator(),
+      evaluator: createCardanoScalusEvaluator(
+        protocolParameters.protocolMajorVersion,
+      ),
       slotConfig,
     } as any,
   );

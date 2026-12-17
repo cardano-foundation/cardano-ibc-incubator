@@ -28,7 +28,7 @@ function protocolParameters(overrides: Record<string, unknown> = {}): Record<str
     },
     collateralPercentage: 150,
     maxCollateralInputs: 3,
-    minFeeReferenceScripts: { base: 15 },
+    minFeeReferenceScripts: { base: 15, range: 25_600, multiplier: 1.2 },
     ...overrides,
   };
 }

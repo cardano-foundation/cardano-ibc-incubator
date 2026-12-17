@@ -9,7 +9,10 @@ import { querySystemStart } from "./utils.ts";
 import { queryOgmiosJsonRpc } from "./external_cardano.ts";
 import { createCardanoScalusEvaluator } from "./scalus-evaluator.ts";
 
-const MAX_SAFE_COST_MODEL_VALUE = Number.MAX_SAFE_INTEGER;
+import {
+  mapOgmiosProtocolParameters,
+  requireBridgeParameters,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 
 export function parseNetwork(networkMagic: string): Network {
   switch (networkMagic) {
@@ -22,85 +25,6 @@ export function parseNetwork(networkMagic: string): Network {
     default:
       return "Custom";
   }
-}
-
-function toSafeCostModelInteger(value: unknown): number {
-  let parsedValue: number;
-
-  if (typeof value === "number") {
-    parsedValue = value;
-  } else if (typeof value === "bigint") {
-    parsedValue = Number(value);
-  } else if (typeof value === "string") {
-    parsedValue = Number(value);
-  } else {
-    throw new Error(`Unsupported cost model value type: ${typeof value}`);
-  }
-
-  if (!Number.isFinite(parsedValue)) {
-    throw new Error(`Invalid non-finite cost model value: ${String(value)}`);
-  }
-
-  if (!Number.isInteger(parsedValue)) {
-    parsedValue = Math.trunc(parsedValue);
-  }
-
-  if (!Number.isSafeInteger(parsedValue)) {
-    return parsedValue > 0
-      ? MAX_SAFE_COST_MODEL_VALUE
-      : -MAX_SAFE_COST_MODEL_VALUE;
-  }
-
-  return parsedValue;
-}
-
-function parseRatio(value: string): number {
-  const [numerator, denominator] = value.split("/").map((entry) =>
-    Number.parseFloat(entry)
-  );
-  if (
-    !Number.isFinite(numerator) || !Number.isFinite(denominator) ||
-    denominator === 0
-  ) {
-    throw new Error(`Invalid Ogmios ratio value: ${value}`);
-  }
-  return numerator / denominator;
-}
-
-function toCostModelEntries(
-  values: unknown[] | undefined,
-): number[] {
-  return (values ?? []).map(toSafeCostModelInteger);
-}
-
-export function sanitizeProtocolParameters(
-  protocolParameters: ProtocolParameters,
-): ProtocolParameters {
-  let sanitizedEntries = 0;
-  const sanitizeModel = (model: number[]): number[] =>
-    model.map((value) => {
-      const sanitized = toSafeCostModelInteger(value);
-      if (sanitized !== value) {
-        sanitizedEntries += 1;
-      }
-      return sanitized;
-    });
-  const sanitizedCostModels: ProtocolParameters["costModels"] = {
-    PlutusV1: sanitizeModel(protocolParameters.costModels.PlutusV1),
-    PlutusV2: sanitizeModel(protocolParameters.costModels.PlutusV2),
-    PlutusV3: sanitizeModel(protocolParameters.costModels.PlutusV3),
-  };
-
-  if (sanitizedEntries > 0) {
-    console.warn(
-      `Normalized ${sanitizedEntries} cost model value(s) to safe integers before Lucid initialization.`,
-    );
-  }
-
-  return {
-    ...protocolParameters,
-    costModels: sanitizedCostModels,
-  };
 }
 
 function resolveOgmiosHttpRequestConfig(ogmiosUrl: string): {
@@ -175,43 +99,9 @@ export async function queryProtocolParametersCompat(
     );
   }
 
-  const result = parsedResponse.result;
-  if (result?.version?.major !== 11) {
-    throw new Error("Cardano protocol version 11 is required");
-  }
-  const plutusCostModels = result?.plutusCostModels ?? {};
-  const plutusV2CostModel = plutusCostModels["plutus:v2"] ?? [];
-  return {
-    minFeeA: result.minFeeCoefficient,
-    minFeeB: result.minFeeConstant.ada.lovelace,
-    maxTxSize: result.maxTransactionSize.bytes,
-    maxValSize: result.maxValueSize.bytes,
-    keyDeposit: BigInt(result.stakeCredentialDeposit.ada.lovelace),
-    poolDeposit: BigInt(result.stakePoolDeposit.ada.lovelace),
-    drepDeposit: BigInt(
-      result.delegateRepresentativeDeposit?.ada?.lovelace ?? 0,
-    ),
-    govActionDeposit: BigInt(
-      result.governanceActionDeposit?.ada?.lovelace ?? 0,
-    ),
-    priceMem: parseRatio(result.scriptExecutionPrices.memory),
-    priceStep: parseRatio(result.scriptExecutionPrices.cpu),
-    maxTxExMem: BigInt(result.maxExecutionUnitsPerTransaction.memory),
-    maxTxExSteps: BigInt(result.maxExecutionUnitsPerTransaction.cpu),
-    coinsPerUtxoByte: BigInt(
-      result.utxoCostPerByte ?? result.minUtxoDepositCoefficient,
-    ),
-    collateralPercentage: result.collateralPercentage,
-    maxCollateralInputs: result.maxCollateralInputs,
-    minFeeRefScriptCostPerByte: result.minFeeReferenceScripts?.base ?? 0,
-    costModels: {
-      PlutusV1: toCostModelEntries(plutusCostModels["plutus:v1"]),
-      PlutusV2: toCostModelEntries(plutusV2CostModel),
-      PlutusV3: toCostModelEntries(
-        plutusCostModels["plutus:v3"] ?? plutusV2CostModel,
-      ),
-    },
-  };
+  return requireBridgeParameters(
+    mapOgmiosProtocolParameters(parsedResponse.result),
+  );
 }
 
 export async function buildLucidWithCompatibleProtocolParameters(
@@ -232,16 +122,16 @@ export async function buildLucidWithCompatibleProtocolParameters(
       result,
     );
   }
-  const protocolParameters = sanitizeProtocolParameters(
-    await queryProtocolParametersCompat(ogmiosUrl),
-  );
+  const protocolParameters = await queryProtocolParametersCompat(ogmiosUrl);
 
   return await Lucid(
     provider as Parameters<typeof Lucid>[0],
     network,
     {
       presetProtocolParameters: protocolParameters,
-      evaluator: createCardanoScalusEvaluator(),
+      evaluator: createCardanoScalusEvaluator(
+        protocolParameters.protocolMajorVersion,
+      ),
       slotConfig: SLOT_CONFIG_NETWORK[network],
     },
   );

@@ -1,3 +1,5 @@
+import { mapOgmiosProtocolParameters, requireBridgeParameters } from './protocolParameters';
+export { mapOgmiosProtocolParameters };
 import { createTraceRegistryClient } from "@cardano-ibc/trace-registry";
 import { type SendPacketOperator } from "@cardano-ibc/tx-builder";
 import type {
@@ -11,7 +13,7 @@ import { buildWalletMintLock, readMintLockState, type MintLockAction } from "./m
 export type { MintLockAction } from "./mintLock";
 import { AsyncMutex } from "./asyncMutex";
 import { createKupoConsensusHistoryReader } from "./consensusHistoryKupo";
-import { assertExecutionBudget, parseExecutionLimit } from "./executionBudget";
+import { assertExecutionBudget } from "./executionBudget";
 import type { HistoryBootstrap } from "./historyBootstrap";
 import { LucidIbcAdapter } from "./lucidIbcAdapter";
 import {
@@ -32,7 +34,6 @@ const TRANSACTION_TIME_TO_LIVE = 10 * 60 * 1000;
 // Keep the collateral floor aligned with the Gateway and within Hermes's default loss limit.
 // Lucid still raises this when protocol collateral requirements exceed the floor.
 const TRANSACTION_SET_COLLATERAL = BigInt(5_000_000);
-const MAX_SAFE_COST_MODEL_VALUE = Number.MAX_SAFE_INTEGER;
 export const OGMIOS_PROTOCOL_PARAMETERS_REQUEST_TIMEOUT_MS = 10_000;
 export const OGMIOS_WEBSOCKET_REQUEST_TIMEOUT_MS = 10_000;
 const PROTOCOL_PARAMETERS_MAX_ATTEMPTS = 5;
@@ -962,151 +963,6 @@ async function submitSignedTxCbor(
   return txHash;
 }
 
-function toSafeCostModelInteger(value: unknown): number {
-  let parsedValue: number;
-
-  if (typeof value === 'number') {
-    parsedValue = value;
-  } else if (typeof value === 'bigint') {
-    parsedValue = Number(value);
-  } else if (typeof value === 'string') {
-    parsedValue = Number(value);
-  } else {
-    throw new Error(`Unsupported cost model value type: ${typeof value}`);
-  }
-
-  if (!Number.isFinite(parsedValue)) {
-    throw new Error(`Invalid non-finite cost model value: ${String(value)}`);
-  }
-
-  if (!Number.isInteger(parsedValue)) {
-    parsedValue = Math.trunc(parsedValue);
-  }
-
-  if (!Number.isSafeInteger(parsedValue)) {
-    return parsedValue > 0 ? MAX_SAFE_COST_MODEL_VALUE : -MAX_SAFE_COST_MODEL_VALUE;
-  }
-
-  return parsedValue;
-}
-
-function costModelRecordEntries(values: Record<string, unknown>): Array<[string, unknown]> {
-  const entries = Object.entries(values);
-  const hasOnlyNumericIndexes = entries.every(([index]) => /^\d+$/.test(index));
-  return hasOnlyNumericIndexes
-    ? entries.sort(([left], [right]) => Number(left) - Number(right))
-    : entries;
-}
-
-function toCostModelArray(values: unknown[] | Record<string, unknown> | undefined): number[] {
-  if (!values) {
-    return [];
-  }
-
-  const rawValues = Array.isArray(values)
-    ? values
-    : costModelRecordEntries(values).map(([, value]) => value);
-  return rawValues.map((value) => toSafeCostModelInteger(value));
-}
-
-function mapOgmiosCostModels(plutusCostModels: unknown): Record<string, number[]> {
-  // Lucid's cost-model constructor iterates all three language keys
-  // unconditionally. Keep unavailable models empty so the object has the
-  // shape Lucid requires without copying another language's parameters.
-  const mappedModels: Record<string, number[]> = {
-    PlutusV1: [],
-    PlutusV2: [],
-    PlutusV3: [],
-  };
-  if (
-    plutusCostModels !== undefined &&
-    plutusCostModels !== null &&
-    (typeof plutusCostModels !== 'object' || Array.isArray(plutusCostModels))
-  ) {
-    throw new Error('Ogmios protocol parameters response contains invalid plutusCostModels');
-  }
-
-  const rawModels = (plutusCostModels ?? {}) as Record<string, unknown>;
-  const modelNames = [
-    ['plutus:v1', 'PlutusV1'],
-    ['plutus:v2', 'PlutusV2'],
-    ['plutus:v3', 'PlutusV3'],
-  ] as const;
-
-  for (const [ogmiosName, lucidName] of modelNames) {
-    const rawModel = rawModels[ogmiosName];
-    if (rawModel === undefined || rawModel === null) {
-      continue;
-    }
-    if (!Array.isArray(rawModel) && typeof rawModel !== 'object') {
-      throw new Error(`Ogmios protocol parameters response contains invalid ${ogmiosName} cost model`);
-    }
-    mappedModels[lucidName] = toCostModelArray(rawModel as unknown[] | Record<string, unknown>);
-  }
-
-  for (const [ogmiosName, lucidName] of modelNames.slice(0, 2)) {
-    if (mappedModels[lucidName].length === 0) {
-      throw new Error(
-        `Ogmios protocol parameters response is missing a non-empty ${ogmiosName} cost model`,
-      );
-    }
-  }
-
-  return mappedModels;
-}
-
-function sanitizeProtocolParameters(protocolParameters: any): any {
-  if (!protocolParameters?.costModels) {
-    return protocolParameters;
-  }
-
-  const sanitizedCostModels: Record<string, number[]> = {};
-  for (const [version, model] of Object.entries(protocolParameters.costModels as Record<string, unknown>)) {
-    if (Array.isArray(model) || (typeof model === 'object' && model !== null)) {
-      sanitizedCostModels[version] = toCostModelArray(model as unknown[] | Record<string, unknown>);
-    }
-  }
-
-  return {
-    ...protocolParameters,
-    costModels: sanitizedCostModels,
-  };
-}
-
-function parseOgmiosRatio(value: unknown, label: string): number {
-  if (Array.isArray(value) && value.length >= 2) {
-    const numerator = Number(value[0]);
-    const denominator = Number(value[1]);
-    if (Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0) {
-      return numerator / denominator;
-    }
-  }
-
-  if (typeof value === 'string') {
-    const [rawNumerator, rawDenominator] = value.includes('/') ? value.split('/') : [value, '1'];
-    const numerator = Number(rawNumerator);
-    const denominator = Number(rawDenominator);
-    if (Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0) {
-      return numerator / denominator;
-    }
-  }
-
-  if (typeof value === 'object' && value !== null) {
-    const record = value as Record<string, unknown>;
-    const numerator = Number(record.numerator ?? record.num ?? record[0]);
-    const denominator = Number(record.denominator ?? record.den ?? record[1]);
-    if (Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0) {
-      return numerator / denominator;
-    }
-  }
-
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-
-  throw new Error(`Invalid Ogmios ratio for ${label}: ${JSON.stringify(value)}`);
-}
-
 function parseRetryAfterMs(headers: Headers | undefined): number | undefined {
   const retryAfter = headers?.get?.('retry-after')?.trim();
   if (!retryAfter) {
@@ -1122,46 +978,6 @@ function parseRetryAfterMs(headers: Headers | undefined): number | undefined {
     return undefined;
   }
   return Math.max(0, retryAt - Date.now());
-}
-
-function lovelaceValue(value: any, fallback: bigint = 0n): bigint {
-  const raw = value?.ada?.lovelace ?? value?.lovelace ?? value;
-  if (raw === undefined || raw === null || raw === '') {
-    return fallback;
-  }
-  return BigInt(raw);
-}
-
-export function mapOgmiosProtocolParameters(result: any): any {
-  if (!result) {
-    throw new Error('Ogmios protocol parameters response is missing result');
-  }
-
-  const coinsPerUtxoByte = result.utxoCostPerByte ?? result.minUtxoDepositCoefficient;
-  if (coinsPerUtxoByte === undefined || coinsPerUtxoByte === null) {
-    throw new Error('Ogmios protocol parameters response is missing utxoCostPerByte/minUtxoDepositCoefficient');
-  }
-  const costModels = mapOgmiosCostModels(result.plutusCostModels);
-
-  return {
-    minFeeA: result.minFeeCoefficient,
-    minFeeB: Number(lovelaceValue(result.minFeeConstant)),
-    maxTxSize: result.maxTransactionSize?.bytes,
-    maxValSize: result.maxValueSize?.bytes,
-    keyDeposit: lovelaceValue(result.stakeCredentialDeposit),
-    poolDeposit: lovelaceValue(result.stakePoolDeposit),
-    drepDeposit: lovelaceValue(result.delegateRepresentativeDeposit),
-    govActionDeposit: lovelaceValue(result.governanceActionDeposit),
-    priceMem: parseOgmiosRatio(result.scriptExecutionPrices?.memory, 'scriptExecutionPrices.memory'),
-    priceStep: parseOgmiosRatio(result.scriptExecutionPrices?.cpu, 'scriptExecutionPrices.cpu'),
-    maxTxExMem: parseExecutionLimit(result.maxExecutionUnitsPerTransaction?.memory, 'memory'),
-    maxTxExSteps: parseExecutionLimit(result.maxExecutionUnitsPerTransaction?.cpu, 'cpu'),
-    coinsPerUtxoByte: BigInt(coinsPerUtxoByte),
-    collateralPercentage: result.collateralPercentage,
-    maxCollateralInputs: result.maxCollateralInputs,
-    minFeeRefScriptCostPerByte: result.minFeeReferenceScripts?.base ?? 0,
-    costModels,
-  };
 }
 
 export async function queryProtocolParametersCompat(
@@ -1374,7 +1190,7 @@ export async function createLucidRuntime(
   // JSON script decoder: it checks at the language's introduction version.
   // Do not retry with operator-supplied UTxOs or a local evaluator on failure.
   provider.evaluateTx = (transaction) => evaluateOnLedger(transaction);
-  const protocolParameters = sanitizeProtocolParameters(await timed(logger, '[context]', 'fetch protocol parameters', () => retryWithBackoff(() => queryProtocolParametersCompat(ogmiosEndpoint, headers?.ogmiosHeader, fetchImpl))));
+  const protocolParameters = requireBridgeParameters(await timed(logger, '[context]', 'fetch protocol parameters', () => retryWithBackoff(() => queryProtocolParametersCompat(ogmiosEndpoint, headers?.ogmiosHeader, fetchImpl))));
   const slotConfig = cardanoNetwork === 'Custom'
     ? {
         zeroTime: await timed(logger, '[context]', 'query system start', () =>

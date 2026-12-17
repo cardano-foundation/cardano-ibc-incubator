@@ -10,11 +10,13 @@ import {
   retryWithBackoff,
   withKupoStringQuantityHeader,
 } from './index';
+import { requireBridgeParameters, requireMaxTxSize } from './protocolParameters';
 import { Lucid } from '@lucid-evolution/lucid';
 import { assertExecutionBudget } from './executionBudget';
 
 function protocolParameters(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
+    version: { major: 11, minor: 0 },
     minFeeCoefficient: 44,
     minFeeConstant: { ada: { lovelace: 155381 } },
     maxTransactionSize: { bytes: 16384 },
@@ -33,12 +35,64 @@ function protocolParameters(overrides: Record<string, unknown> = {}): Record<str
     },
     collateralPercentage: 150,
     maxCollateralInputs: 3,
-    minFeeReferenceScripts: { base: 15 },
+    minFeeReferenceScripts: { base: 15, range: 25_600, multiplier: 1.2 },
     ...overrides,
   };
 }
 
 describe('Ogmios protocol parameter compatibility', () => {
+  const live = (changes: Record<string, unknown> = {}) => requireBridgeParameters(mapOgmiosProtocolParameters(
+    protocolParameters({
+      minUtxoDepositCoefficient: 4310,
+      plutusCostModels: { 'plutus:v3': [7, -1] },
+      ...changes,
+    }),
+  ));
+
+  it('reads enacted versions, fee schedules, deposits, prices and limits from the same response', () => {
+    const changed = live({
+      version: { major: 11, minor: 2 }, minUtxoDepositCoefficient: 5000,
+      minFeeCoefficient: 62, minFeeConstant: 215000, stakePoolDeposit: 0,
+      minFeeReferenceScripts: { base: 19, range: 25600, multiplier: 1.2 },
+      maxTransactionSize: { bytes: 23000 }, maxValueSize: { bytes: 3000 },
+      scriptExecutionPrices: { memory: '1/50', cpu: '5/10000' },
+      collateralPercentage: 190, maxCollateralInputs: 1,
+    });
+    assert.equal(changed.protocolMajorVersion, 11);
+    assert.equal(changed.protocolMinorVersion, 2);
+    assert.equal(changed.coinsPerUtxoByte, 5000n);
+    assert.equal(changed.poolDeposit, 0n);
+    assert.equal(changed.minFeeA, 62);
+    assert.equal(changed.minFeeB, 215000);
+    assert.equal(changed.minFeeRefScriptCostPerByte, 19);
+    assert.equal(requireMaxTxSize(changed), 23000);
+    assert.equal(changed.maxValSize, 3000);
+    assert.equal(changed.maxCollateralInputs, 1);
+    assert.equal(changed.collateralPercentage, 190);
+    assert.equal(changed.priceMem, 0.02);
+    assert.equal(changed.priceStep, 0.0005);
+  });
+
+  it('fails closed on missing fields, incompatible schedules, versions and inexact V3 models', () => {
+    for (const key of ['version', 'minFeeCoefficient', 'minFeeConstant', 'minFeeReferenceScripts',
+      'maxTransactionSize', 'maxValueSize', 'stakePoolDeposit', 'stakeCredentialDeposit',
+      'delegateRepresentativeDeposit', 'governanceActionDeposit', 'collateralPercentage', 'maxCollateralInputs']) {
+      assert.throws(() => live({ [key]: undefined }), key);
+    }
+    for (const major of [10, 12]) {
+      assert.throws(() => live({ version: { major, minor: 0 } }), /protocol version 11/);
+    }
+    assert.throws(() => live({ minFeeReferenceScripts: { base: 15, range: 20000, multiplier: 1.2 } }), /schedule/);
+    assert.throws(() => live({ scriptExecutionPrices: { memory: '1/3', cpu: '1/1000' } }), /represent/);
+    assert.throws(() => live({ minUtxoDepositConstant: 5 }), /nonzero/);
+    assert.throws(() => live({ utxoCostPerByte: 4500 }), /Conflicting/);
+    assert.throws(() => live({ plutusCostModels: { 'plutus:v2': [1] } }), /plutus:v3/);
+    for (const model of [[], [0.5], [2 ** 63], [''], [false], { 1: 3 }]) {
+      assert.throws(() => live({ plutusCostModels: { 'plutus:v3': model } }), /cost model/);
+    }
+    assert.throws(() => requireMaxTxSize(), /maxTxSize/);
+  });
+
   it('validates raw execution limits before coercion and final budget checks', () => {
     const map = (memory: unknown, cpu: unknown) => mapOgmiosProtocolParameters(protocolParameters({
       utxoCostPerByte: 4310, maxExecutionUnitsPerTransaction: { memory, cpu },
@@ -120,20 +174,7 @@ describe('Ogmios protocol parameter compatibility', () => {
             utxoCostPerByte: 4310,
           }),
         ),
-      /missing a non-empty plutus:v1 cost model/,
-    );
-    assert.throws(
-      () =>
-        mapOgmiosProtocolParameters(
-          protocolParameters({
-            utxoCostPerByte: 4310,
-            plutusCostModels: {
-              'plutus:v1': [1, 2],
-              'plutus:v2': [],
-            },
-          }),
-        ),
-      /missing a non-empty plutus:v2 cost model/,
+      /missing a non-empty Plutus cost model/,
     );
     assert.throws(
       () =>
