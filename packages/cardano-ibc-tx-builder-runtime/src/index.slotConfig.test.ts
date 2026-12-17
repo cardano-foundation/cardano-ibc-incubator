@@ -35,6 +35,7 @@ it('keeps runtime timestamps and completed transaction slots aligned across netw
   const endpoint = `ws://127.0.0.1:${address.port}`;
   let systemStart = '';
   let startQueries = 0;
+  let summaries: unknown[] = [];
   server.on('connection', (socket) => socket.on('message', (message) => {
     const request = JSON.parse(message.toString());
     if (request.method === 'queryNetwork/startTime') startQueries += 1;
@@ -42,7 +43,9 @@ it('keeps runtime timestamps and completed transaction slots aligned across netw
       id: request.id,
       result: request.method === 'queryNetwork/startTime'
         ? systemStart
-        : { slot: currentSlot, id: 'tip' },
+        : request.method === 'queryLedgerState/eraSummaries'
+          ? summaries
+          : { slot: currentSlot, id: 'tip' },
     }));
   }));
 
@@ -58,19 +61,29 @@ it('keeps runtime timestamps and completed transaction slots aligned across netw
     const contexts = [];
     for (const [cardanoNetwork, start] of cases) {
       systemStart = start;
-      const { lucid } = await createLucidRuntime('http://kupo.test', endpoint, cardanoNetwork, logger, undefined, fetchParameters);
       const expectedConfig = cardanoNetwork === 'Custom'
         ? { zeroTime: Date.parse(start), zeroSlot: 0, slotLength: 1000 }
         : presetsBefore[cardanoNetwork];
+      const { zeroSlot, zeroTime, slotLength } = expectedConfig;
+      summaries = [{
+        start: { slot: zeroSlot, time: { seconds: (zeroTime - Date.parse(start)) / 1000 } },
+        parameters: { slotLength: { milliseconds: slotLength }, safeZone: 5000 },
+      }];
+      if (zeroSlot > 0) summaries.unshift({
+        start: { slot: 0, time: { seconds: 0 } }, end: { slot: zeroSlot },
+        parameters: { slotLength: { milliseconds: 20_000 } },
+      });
+      const { lucid } = await createLucidRuntime('http://kupo.test', endpoint, cardanoNetwork, logger, undefined, fetchParameters);
       assert.deepEqual(lucid.config().slotConfig, expectedConfig);
       assert.ok(Object.isFrozen(lucid.config().slotConfig));
-      contexts.push({ lucid, cardanoNetwork, ogmiosEndpoint: endpoint });
+      contexts.push({ lucid, cardanoNetwork, ogmiosEndpoint: endpoint, summaries });
     }
-    assert.equal(startQueries, 2, 'only Custom needs the chain system start');
+    assert.equal(startQueries, cases.length, 'check the system start on every network');
     assert.deepEqual(SLOT_CONFIG_NETWORK, presetsBefore);
 
     // Check earlier instances after other networks and another Custom chain initialize.
     for (const context of contexts) {
+      summaries = context.summaries;
       const window = await computeTxValidityWindow(context);
       const walletAddress = credentialToAddress(context.cardanoNetwork, { type: 'Key', hash: '11'.repeat(28) });
       context.lucid.selectWallet.fromAddress(walletAddress, [{

@@ -1,3 +1,4 @@
+import { queryLedgerValidityWindow } from "../src/external_cardano.ts";
 import { Registry } from "../types/plutus/Migration.ts";
 import {
   shutdownRegistryReference,
@@ -90,6 +91,7 @@ export function shutdownTiming(
   >,
   grace: Pick<ScriptArgs, "gracePeriodEnd" | "gracePeriodMs">,
   now = Date.now(),
+  expiry = now + TX_VALIDITY_WINDOW_MS,
 ) {
   if (
     (grace.gracePeriodEnd === undefined) === (grace.gracePeriodMs === undefined)
@@ -102,7 +104,7 @@ export function shutdownTiming(
   }
   const validFrom = lucid.slotToUnixTime(lucid.unixTimeToSlot(now));
   const validTo = lucid.slotToUnixTime(
-    lucid.unixTimeToSlot(now + TX_VALIDITY_WINDOW_MS),
+    lucid.unixTimeToSlot(expiry),
   );
   const gracePeriodEnd = grace.gracePeriodEnd ?? validTo + grace.gracePeriodMs!;
   if (
@@ -1084,14 +1086,22 @@ function requireShutdownGracePeriodEnd(datum: HostStateDatumType): number {
   return parsed;
 }
 
-function requireGracePeriodElapsed(gracePeriodEnd: number): number {
-  const now = Date.now();
-  if (now < gracePeriodEnd) {
+type ShutdownWindow = { validFrom: number; validTo: number };
+
+async function shutdownWindow(
+  lucid: LucidEvolution,
+  gracePeriodEnd?: number,
+  ttlMs = TX_VALIDITY_WINDOW_MS,
+) {
+  const url = Deno.env.get("OGMIOS_URL");
+  if (!url) throw new Error("OGMIOS_URL is required for shutdown timing");
+  const window = await queryLedgerValidityWindow(lucid, url, ttlMs);
+  if (gracePeriodEnd !== undefined && window.validFrom < gracePeriodEnd) {
     throw new Error(
-      `Shutdown grace period has not elapsed: now=${now}, grace_period_end=${gracePeriodEnd}`,
+      `Shutdown grace period has not elapsed: ledger time=${window.validFrom}, grace_period_end=${gracePeriodEnd}`,
     );
   }
-  return now;
+  return window;
 }
 
 async function status(lucid: LucidEvolution, deployment: DeploymentTemplate) {
@@ -1140,6 +1150,7 @@ export async function buildEnterShutdownTx(
     ScriptArgs,
     "gracePeriodEnd" | "gracePeriodMs" | "signers" | "out"
   >,
+  window?: ShutdownWindow,
 ) {
   const hostUtxo = await getHostStateUtxo(lucid, deployment);
   const currentDatum = decodeHostStateDatum(hostUtxo);
@@ -1147,7 +1158,12 @@ export async function buildEnterShutdownTx(
     throw new Error("HostState is already shutting down");
   }
 
-  const { validFrom, validTo, gracePeriodEnd } = shutdownTiming(lucid, grace);
+  const { validFrom, validTo, gracePeriodEnd } = shutdownTiming(
+    lucid,
+    grace,
+    window?.validFrom,
+    window?.validTo,
+  );
 
   const walletAddress = await lucid.wallet().address();
   const signerKeyHash = deployerPaymentKeyHash(walletAddress);
@@ -1251,6 +1267,7 @@ export async function buildMintLockTx(
   deployment: DeploymentTemplate,
   command: MintLockCommand,
   signers: string[] = [],
+  window: ShutdownWindow,
 ) {
   const hostStateNFT = deployment.hostStateNFT;
   if (!hostStateNFT) throw new Error("Missing bridge HostState NFT");
@@ -1260,6 +1277,7 @@ export async function buildMintLockTx(
     deployment.migration?.governanceAuthority,
     command,
     signers,
+    window,
   );
   return tx;
 }
@@ -1271,13 +1289,14 @@ export async function enterShutdown(
     ScriptArgs,
     "gracePeriodEnd" | "gracePeriodMs" | "signers" | "out"
   >,
+  window?: ShutdownWindow,
 ) {
   if (!grace.out) {
     throw new Error(
       "Shutdown requires --out for signing the exact transaction with the deployer and governance quorum",
     );
   }
-  const tx = await buildEnterShutdownTx(lucid, deployment, grace);
+  const tx = await buildEnterShutdownTx(lucid, deployment, grace, window);
   if (grace.out) {
     const completed = await tx.complete({ localUPLCEval: false });
     await Deno.writeTextFile(
@@ -1360,7 +1379,7 @@ export function buildReclaimRecoveryStakeTx(
   validators: DeployedScriptReference[],
   hostUtxo: UTxO,
   signerKeyHash: string,
-  validFrom: number,
+  window: number | ShutdownWindow,
   registryReferences: UTxO[],
   recordedDeposit: bigint,
 ) {
@@ -1385,8 +1404,10 @@ export function buildReclaimRecoveryStakeTx(
   for (const validator of validators) {
     tx.deregister.Stake(validator.address, Data.void());
   }
-  return tx.addSignerKey(signerKeyHash)
-    .validFrom(validFrom).validTo(validFrom + TX_VALIDITY_WINDOW_MS);
+  const { validFrom, validTo } = typeof window === "number"
+    ? { validFrom: window, validTo: window + TX_VALIDITY_WINDOW_MS }
+    : window;
+  return tx.addSignerKey(signerKeyHash).validFrom(validFrom).validTo(validTo);
 }
 
 async function requireCleanupComplete(
@@ -1414,7 +1435,7 @@ async function reclaimState(
   );
   let groups = await scanDeploymentState(lucid, deployment);
   assertStateDrained(groups, deployment);
-  requireGracePeriodElapsed(graceEnd);
+  await shutdownWindow(lucid, graceEnd);
 
   // Each shard is removed from the authenticated registry before the root can close.
   while (true) {
@@ -1424,6 +1445,7 @@ async function reclaimState(
       Object.keys(utxo.assets).some((unit) => unit.startsWith(policy))
     );
     if (!transfer || !shard) break;
+    const window = await shutdownWindow(lucid, graceEnd);
     const tx = await buildReclaimEscrowTx(
       lucid,
       deployment,
@@ -1431,7 +1453,8 @@ async function reclaimState(
       transfer,
       shard,
       walletAddress,
-      requireGracePeriodElapsed(graceEnd),
+      window.validFrom,
+      window.validTo,
     );
     await submitTx(() => tx, lucid, "ReclaimEmptyEscrow");
     groups = await scanDeploymentState(lucid, deployment);
@@ -1474,13 +1497,15 @@ async function reclaimState(
         );
       const liveHostUtxo = await getHostStateUtxo(lucid, deployment);
       if (kind === "channel") {
+        const window = await shutdownWindow(lucid, graceEnd, 60_000);
         const retirement = await buildRetirePacketLanesTx(
           lucid,
           deployment,
           liveHostUtxo,
           batch.utxos[0],
           walletAddress,
-          requireGracePeriodElapsed(graceEnd),
+          window.validFrom,
+          window.validTo,
         );
         if (retirement) {
           await submitTx(() => retirement, lucid, "Retire packet lanes");
@@ -1492,6 +1517,7 @@ async function reclaimState(
         deployment,
         batch,
       );
+      const window = await shutdownWindow(lucid, graceEnd);
       await submitTx(
         () =>
           buildReclaimStateTx(
@@ -1500,11 +1526,12 @@ async function reclaimState(
             liveHostUtxo,
             batch,
             walletAddress,
-            requireGracePeriodElapsed(graceEnd),
+            window.validFrom,
             ["packet-registry", "packet-certificates"].includes(kind)
               ? groups.find((entry) => entry.kind === "packet-config")?.utxos[0]
               : transferRoot,
             packetReferences,
+            window.validTo,
           ),
         lucid,
         `Reclaim ${kind}`,
@@ -1517,6 +1544,7 @@ async function reclaimState(
       lucid,
       deployment,
     );
+    const window = await shutdownWindow(lucid, graceEnd);
     await submitTx(
       () =>
         buildReclaimRecoveryStakeTx(
@@ -1524,7 +1552,7 @@ async function reclaimState(
           validators,
           liveHostUtxo,
           signer,
-          requireGracePeriodElapsed(graceEnd),
+          window,
           registryReferences,
           deposit,
         ),
@@ -1549,7 +1577,6 @@ async function reclaimReferenceScripts(
   const hostUtxo = await getHostStateUtxo(lucid, deployment);
   const hostDatum = decodeHostStateDatum(hostUtxo);
   const gracePeriodEnd = requireShutdownGracePeriodEnd(hostDatum);
-  const validFrom = requireGracePeriodElapsed(gracePeriodEnd);
 
   const [referenceValidator] = readReferenceValidator(lucid, deployment);
   const referenceScriptUtxos = (await lucid.utxosByOutRef(
@@ -1568,6 +1595,7 @@ async function reclaimReferenceScripts(
     index < reclaimableReferences.length;
     index += batchSize
   ) {
+    const { validFrom, validTo } = await shutdownWindow(lucid, gracePeriodEnd);
     const batch = reclaimableReferences.slice(index, index + batchSize);
     const txHash = await submitTx(
       () =>
@@ -1578,7 +1606,7 @@ async function reclaimReferenceScripts(
           .collectFrom(batch, Data.void())
           .addSignerKey(signerKeyHash)
           .validFrom(validFrom)
-          .validTo(validFrom + TX_VALIDITY_WINDOW_MS),
+          .validTo(validTo),
       lucid,
       `ReclaimReferenceScripts ${index + 1}-${index + batch.length}`,
     );
@@ -1604,7 +1632,7 @@ async function finalizeShutdown(
   const hostUtxo = await getHostStateUtxo(lucid, deployment);
   const hostDatum = decodeHostStateDatum(hostUtxo);
   const gracePeriodEnd = requireShutdownGracePeriodEnd(hostDatum);
-  const validFrom = requireGracePeriodElapsed(gracePeriodEnd);
+  const { validFrom, validTo } = await shutdownWindow(lucid, gracePeriodEnd);
   const liveReferences = (await lucid.utxosByOutRef(
     deploymentReferenceOutRefs(deployment),
   ))
@@ -1633,6 +1661,7 @@ async function finalizeShutdown(
         signerKeyHash,
         validFrom,
         registryReferences,
+        validTo,
       ),
     lucid,
     "FinalizeDeploymentShutdown",
@@ -1650,6 +1679,7 @@ export function buildFinalizeShutdownTx(
   signerKeyHash: string,
   validFrom: number,
   registryReferences: UTxO[] = [],
+  validTo = validFrom + TX_VALIDITY_WINDOW_MS,
 ) {
   const nftUnit = hostStateUnit(deployment);
   const nftPolicy = hostStateNftPolicy(deployment);
@@ -1680,7 +1710,7 @@ export function buildFinalizeShutdownTx(
     .pay.ToAddress(walletAddress, reclaimedAssets)
     .addSignerKey(signerKeyHash)
     .validFrom(validFrom)
-    .validTo(validFrom + TX_VALIDITY_WINDOW_MS);
+    .validTo(validTo);
 }
 
 async function main() {
@@ -1704,6 +1734,7 @@ async function main() {
         deployment,
         args.command,
         args.signers,
+        await shutdownWindow(lucid),
       );
       const completed = await tx.complete({ localUPLCEval: false });
       await Deno.writeTextFile(
@@ -1722,7 +1753,7 @@ async function main() {
       await status(lucid, deployment);
       break;
     case "enter": {
-      await enterShutdown(lucid, deployment, args);
+      await enterShutdown(lucid, deployment, args, await shutdownWindow(lucid));
       break;
     }
     case "reclaim-state":

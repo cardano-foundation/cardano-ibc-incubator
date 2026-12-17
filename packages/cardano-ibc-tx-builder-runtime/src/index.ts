@@ -1,6 +1,7 @@
 import { assertCurrentParameters, assertTransactionLimits, mapOgmiosProtocolParameters, requireBridgeParameters } from './protocolParameters';
 export { mapOgmiosProtocolParameters };
 import { createTraceRegistryClient } from "@cardano-ibc/trace-registry";
+import { operationalSlotConfig, validityWindow } from './slotTiming';
 import { type SendPacketOperator } from "@cardano-ibc/tx-builder";
 import type {
   LucidEvolution,
@@ -1190,15 +1191,13 @@ export async function createLucidRuntime(
   // Do not retry with operator-supplied UTxOs or a local evaluator on failure.
   provider.evaluateTx = (transaction) => evaluateOnLedger(transaction);
   const protocolParameters = requireBridgeParameters(await timed(logger, '[context]', 'fetch protocol parameters', () => retryWithBackoff(() => queryProtocolParametersCompat(ogmiosEndpoint, headers?.ogmiosHeader, fetchImpl))));
-  const slotConfig = cardanoNetwork === 'Custom'
-    ? {
-        zeroTime: await timed(logger, '[context]', 'query system start', () =>
-          querySystemStart(ogmiosEndpoint, headers?.ogmiosHeader),
-        ),
-        zeroSlot: 0,
-        slotLength: 1000,
-      }
-    : undefined;
+  const [systemStart, summaries] = await Promise.all([
+    querySystemStart(ogmiosEndpoint, headers?.ogmiosHeader),
+    ogmiosRequest(ogmiosEndpoint, 'queryLedgerState/eraSummaries', {}, headers?.ogmiosHeader),
+  ]);
+  const slotConfig = operationalSlotConfig(
+    systemStart, summaries, cardanoNetwork === 'Custom' ? undefined : Lucid.SLOT_CONFIG_NETWORK[cardanoNetwork],
+  );
   const lucid = await timed(logger, '[context]', 'create lucid runtime', () =>
     Lucid.Lucid(provider, cardanoNetwork, {
       presetProtocolParameters: protocolParameters,
@@ -1236,23 +1235,12 @@ export async function computeTxValidityWindow(
 ) {
   const tip = await queryNetworkTipPoint(context.ogmiosEndpoint, context.kupmiosHeaders?.ogmiosHeader);
   const currentSlot = tip === 'origin' ? 0 : tip.slot;
-  const ttlSlots = Math.max(1, Math.ceil(TRANSACTION_TIME_TO_LIVE / 1000));
-  const validToSlot = currentSlot + ttlSlots;
-  const slotConfig = context.lucid.config().slotConfig;
-  if (!slotConfig || slotConfig.slotLength <= 0) {
-    throw new Error(`Invalid Cardano slot configuration for network ${context.cardanoNetwork}`);
-  }
-
-  const currentLedgerTime = slotConfig.zeroTime + (currentSlot - slotConfig.zeroSlot) * slotConfig.slotLength;
-  const validToTime = slotConfig.zeroTime + (validToSlot + 1 - slotConfig.zeroSlot) * slotConfig.slotLength - 1;
-  const validFromTime = Math.max(slotConfig.zeroTime, currentLedgerTime);
-
-  return {
-    currentSlot,
-    validFromTime,
-    validToSlot,
-    validToTime,
-  };
+  const clock = context.lucid.config().slotConfig;
+  if (!clock) throw new Error('Missing Cardano slot configuration');
+  const summaries = await ogmiosRequest(
+    context.ogmiosEndpoint, 'queryLedgerState/eraSummaries', {}, context.kupmiosHeaders?.ogmiosHeader,
+  );
+  return validityWindow(clock, currentSlot, TRANSACTION_TIME_TO_LIVE, summaries);
 }
 
 export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
@@ -1524,7 +1512,10 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     return transferBuildQueue.runExclusive(async () => {
       const context = await getContext();
       const { lucid, deployment } = context;
-      const built = await buildWalletMintLock(lucid, deployment, deployment.migration.governanceAuthority, action, feeAddress, signers);
+      const { validFromTime, validToTime } = await computeTxValidityWindow(context);
+      const built = await buildWalletMintLock(lucid, deployment, deployment.migration.governanceAuthority, action, feeAddress, signers, {
+        validFrom: validFromTime, validTo: validToTime,
+      });
       const current = await checkLedgerParameters(context);
       assertTransactionLimits(context.lucidService.LucidImporter.CML, built.cbor, current);
       return built;
