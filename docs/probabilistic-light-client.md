@@ -445,20 +445,21 @@ The Gateway defaults to 50 million gas per certificate verification pass during 
 
 ## Host-Chain Software Upgrades
 
-The [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks)
-cover a software upgrade with pending transfers and a subsequent Cardano era change.
+A Cosmos partner needs a new binary when its Go light client or a linked dependency requires one of these changes.
 
-A Cosmos binary replacement runs the selected verifier against existing
-`08-cardano-probabilistic-N` stores. A compatible update preserves the client,
-connection and channel IDs; it requires neither a new Cardano `CreateClient`
-nor an Aiken redeployment or replacement voucher denomination. Creating a new
-client does not retarget an existing connection.
+- Support a new Cardano header, body, transaction or witness encoding, signature scheme or commitment rule.
+- Match Cardano's rules for leader eligibility, epoch nonces, pool certificates or transaction effects.
+- Verify Mithril certificates, [signer weights](https://github.com/cardano-foundation/cardano-ibc-incubator/pull/1277) or stake distributions correctly.
+- Follow changes to `HostState`, packet lanes or IBC membership and non-membership proofs.
+- Raise a built-in size, gas or storage limit when required evidence cannot fit even with batching.
+- Fix unsafe, inconsistent or stalled verification, or change trust, settlement, misbehaviour, expiry or recovery rules.
+- Adapt to incompatible Cosmos SDK, ibc-go, message or storage changes.
 
-Software upgrades require stable type URLs, safe historical-state decoding,
-compatible private store keys and defined verifier activation. Test the exact
-old and new artifacts and apply any required host app migration before normal
-operation.
-The supported client format and authenticated snapshot objects must survive any compatible host replacement. Migration from the removed inline format is not implemented by this client. Standard IBC `MsgUpgradeClient` is deliberately unsupported because this client defines no authenticated on-chain commitment authorizing state replacement.
+Even **without a hard fork**, a `cardano-node` release can start using a valid encoding the client cannot read, expose a disagreement with a corrected ledger rule or produce a block above a fixed limit. The [advertised version change from `11.1` to `11.3`](../tests/cardano-hard-fork/README.md) needed no upgrade. If only delivery fails, fix the provider, Gateway or relayer.
+
+Test the [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) with both binaries and packets in flight. Preserve the `08-cardano-probabilistic-N` store, type URLs, keys, historical states and authenticated snapshots. Define the activation height and apply any required migration. The client cannot migrate the old inline format.
+
+A compatible upgrade keeps client, connection and channel IDs, Aiken scripts and voucher denominations. Creating a new client leaves existing connections bound to the old ID. The Go client rejects `MsgUpgradeClient` because it has no authenticated commitment authorizing state replacement.
 
 ## Substitute-Client Recovery
 
