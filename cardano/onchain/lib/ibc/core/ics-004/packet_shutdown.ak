@@ -17,6 +17,10 @@ use ibc/core/ics_004/packet_lanes
 use ibc/utils/shutdown
 use ibc/utils/validator_utils
 
+// Only this much may be withheld from the first refund. The operator funds
+// any additional ADA required by the ledger and it stays with the certificate.
+const certificate_reserve = 2_000_000
+
 pub fn certificate_name(channel_token: AuthToken) -> ByteArray {
   crypto.blake2b_256(bytearray.concat("ibc/retired-lanes/", channel_token.name))
 }
@@ -93,13 +97,13 @@ pub fn retire_lanes(
       fn(input) { assets.has_nft(input.output.value, policy, certificate) },
     )
   let first = previous == []
-  let start =
+  let (start, minimum_reserve) =
     when previous is {
-      [] -> 0
+      [] -> (0, certificate_reserve)
       [input] -> {
         expect old: PacketRegistry =
           validator_utils.get_inline_datum(input.output)
-        old.next_channel
+        (old.next_channel, assets.lovelace_of(input.output.value))
       }
       _ -> fail
     }
@@ -181,7 +185,7 @@ pub fn retire_lanes(
         )
       (
         dict.insert(dict.insert(burns, sequence_name, -1), certificate, 1),
-        reserve + assets.lovelace_of(sequencer.output.value) - 2_000_000,
+        reserve + assets.lovelace_of(sequencer.output.value) - certificate_reserve,
       )
     } else {
       (burns, reserve)
@@ -196,11 +200,14 @@ pub fn retire_lanes(
   expect next: PacketRegistry = validator_utils.get_inline_datum(output)
   expect next.next_channel == end
   expect
-    output.value == assets.add(
-      assets.from_asset(policy, certificate, 1),
-      "",
-      "",
-      2_000_000,
+    validator_utils.preserves_state_value(
+      assets.add(
+        assets.from_asset(policy, certificate, 1),
+        "",
+        "",
+        minimum_reserve,
+      ),
+      output.value,
     )
   let refunded =
     list.foldl(

@@ -1,5 +1,7 @@
 # State-preserving bridge redeployment
 
+A replacement output can need more ADA than its input. New packet lane, retirement and mock module validators allow the wallet to add that ADA while preserving non-ADA assets. Existing deployments keep their original script hashes. These scripts are outside the five roles in [`roleValidators`](../cardano/offchain/src/migration-plan.ts). Plan a drain or a compatible redeployment before changing them.
+
 This implements compatible contract replacement for [issue #462](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/462): new contracts, the same bridge, existing vouchers and outstanding claims. It requires a fresh `cardano-ibc-compatible-v6` governed deployment. Production release remains blocked on the qualifications below.
 
 ## Mechanism and compatibility

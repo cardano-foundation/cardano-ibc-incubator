@@ -47,16 +47,16 @@ validator spend_mock_module(host_state_nft_policy_id: PolicyId) {
       expect InlineDatum(_) = host_state_input.output.datum
       expect Some(spent_input) =
         transaction.find_input(inputs, spent_output_ref)
-      // One byte-identical continuation prevents moving, splitting, or mutating the registered module witness.
+      // Keep the witness intact and allow the operator to fund a higher minimum ADA.
       expect [continuing_output] =
         list.filter(
           outputs,
           fn(output) {
-            output_is_exact_continuation(output, spent_input.output)
+            output_preserves_witness(output, spent_input.output)
           },
         )
       and {
-        output_is_exact_continuation(continuing_output, spent_input.output),
+        output_preserves_witness(continuing_output, spent_input.output),
         when redeemer is {
           ReclaimModule -> fail
           Callback(callback) -> validate_callback(callback)
@@ -71,10 +71,10 @@ validator spend_mock_module(host_state_nft_policy_id: PolicyId) {
   }
 }
 
-fn output_is_exact_continuation(output: Output, spent_output: Output) -> Bool {
+fn output_preserves_witness(output: Output, spent_output: Output) -> Bool {
   and {
     output.address == spent_output.address,
-    output.value == spent_output.value,
+    validator_utils.preserves_state_value(spent_output.value, output.value),
     output.datum == spent_output.datum,
     output.reference_script == spent_output.reference_script,
   }
