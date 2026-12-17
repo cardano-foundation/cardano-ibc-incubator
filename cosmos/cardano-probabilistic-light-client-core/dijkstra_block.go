@@ -14,7 +14,7 @@ import (
 // the array prefix, until after the caller authenticates the Praos header.
 type dijkstraBody []byte
 
-func splitDijkstraBlock(raw []byte) ([]byte, blockBody, error) {
+func splitDijkstraBlock(raw []byte) ([]byte, dijkstraBody, error) {
 	var fields struct {
 		cbor.StructAsArray
 		Header cbor.RawMessage
@@ -104,7 +104,7 @@ type dijkstraOpening struct {
 }
 
 func (body dijkstraBody) encodeOpening(header *ledger.BabbageBlockHeader) ([]byte, error) {
-	opening := OpeningEnvelope{header: header, body: body}
+	opening := OpeningEnvelope{header: header, dijkstra: body}
 	if _, err := opening.DecodeBody(); err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func decodeDijkstraOpening(raw []byte) (*OpeningEnvelope, error) {
 	if count, _, indefinite := cbor.ArrayInfo(w.Body); indefinite || count != 3 {
 		return nil, fmt.Errorf("expected three Dijkstra body fields")
 	}
-	return &OpeningEnvelope{header: h, body: dijkstraBody(w.Body)}, nil
+	return &OpeningEnvelope{header: h, dijkstra: dijkstraBody(w.Body)}, nil
 }
 
 func (body dijkstraBody) open(header *ledger.BabbageBlockHeader) (*TransactionBlock, error) {
