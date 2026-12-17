@@ -1,0 +1,143 @@
+--- a/block_envelope.go
++++ b/block_envelope.go
+@@ -17,5 +17,5 @@
+ type BlockEnvelope struct {
+    header *ledger.BabbageBlockHeader
+-	body   rawBlockBodyFields
++	body   blockBody
+ }
+
+@@ -33,14 +33,23 @@
+ }
+
+-func splitBlock(raw []byte) ([]byte, rawBlockBodyFields, error) {
++func splitBlock(raw []byte) ([]byte, blockBody, error) {
+    if err := validateBlockCBOR(raw); err != nil {
+-		return nil, rawBlockBodyFields{}, err
++		return nil, blockBody{}, err
+    }
+-	header, body, err := splitSegmentedBlock(raw)
++	// The producer can advertise the same version across a fork. Shape
++	// selects a candidate. Only the signed commitment authenticates it.
++	var header []byte
++	var body blockBody
++	var err error
++	if count, _, indefinite := cbor.ArrayInfo(raw); !indefinite && count == 2 {
++		header, body.dijkstra, err = splitDijkstraBlock(raw)
++	} else {
++		header, body.rawBlockBodyFields, err = splitSegmentedBlock(raw)
++	}
+    if err != nil {
+-		return nil, rawBlockBodyFields{}, err
++		return nil, blockBody{}, err
+    }
+    if len(header) > MaxHeaderCBORBytes {
+-		return nil, rawBlockBodyFields{}, fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
++		return nil, blockBody{}, fmt.Errorf("embedded header exceeds %d bytes", MaxHeaderCBORBytes)
+    }
+    return header, body, nil
+--- a/block_opening.go
++++ b/block_opening.go
+@@ -90,4 +90,5 @@
+    header *ledger.BabbageBlockHeader
+    fields blockOpening
++	dijkstra dijkstraBody
+ }
+
+@@ -99,4 +100,7 @@
+        return nil, err
+    }
++	if len(raw) >= 2 && raw[0] == 0x83 && raw[1] == 2 {
++		return decodeDijkstraOpening(raw)
++	}
+    if len(raw) < 2 || raw[0] != 0x86 || raw[1] != 1 {
+        return nil, errors.New("unsupported block opening version or shape")
+@@ -122,5 +126,5 @@
+        return nil, err
+    }
+-	return &OpeningEnvelope{h, w}, nil
++	return &OpeningEnvelope{header: h, fields: w}, nil
+ }
+
+@@ -137,4 +141,7 @@
+ func (e *OpeningEnvelope) DecodeBody() (result *TransactionBlock, err error) {
+    defer recoverDecodePanic(&result, &err)
++	if e.dijkstra != nil {
++		return e.dijkstra.open(e.header)
++	}
+    w := e.fields
+    var witnessHash []byte
+@@ -226,4 +233,7 @@
+        return nil, err
+    }
++	if envelope.body.dijkstra != nil {
++		return envelope.body.dijkstra.encodeOpening(envelope.header)
++	}
+    w := makeBlockOpening(envelope)
+    opening := OpeningEnvelope{header: envelope.header, fields: w}
+--- a/cardano_block.go
++++ b/cardano_block.go
+@@ -544,4 +544,9 @@
+    case *ledger.ConwayBlock:
+        return &block.BlockHeader.BabbageBlockHeader, nil
++	case *ledger.DijkstraBlock:
++		if block.BlockHeader == nil || len(block.BlockHeader.LeiosHeaderExtension) != 0 {
++			return nil, fmt.Errorf("expected a Dijkstra Praos header")
++		}
++		return &block.BlockHeader.BabbageBlockHeader, nil
+    case *rawBabbageBlock:
+        return block.BlockHeader, nil
+@@ -554,4 +559,10 @@
+
+ func verifyNativeBlockBody(decodedBlock ledger.Block, blockBodyHashHex string) (bool, error) {
++	if block, ok := decodedBlock.(*ledger.DijkstraBlock); ok {
++		if err := validateDijkstraBody(block); err != nil {
++			return false, err
++		}
++		return dijkstraBody(block.BlockBody.Cbor()).verifyCommitment(blockBodyHashHex)
++	}
+    if rawBlock, ok := decodedBlock.(rawBodyBlock); ok {
+        return rawBlock.rawBlockBodyFields().verifyCommitment(blockBodyHashHex)
+@@ -1187,4 +1198,6 @@
+    case *ledger.ConwayTransaction:
+        return typedTx.Body.Cbor(), nil
++	case *ledger.DijkstraTransaction:
++		return typedTx.Body.Cbor(), nil
+    case legacyDatumTransaction:
+        return ExtractTransactionBodyCbor(typedTx.Transaction)
+--- a/host_state.go
++++ b/host_state.go
+@@ -197,4 +197,7 @@
+        return body, nil
+    }
++	if body, err := ledger.NewDijkstraTransactionBodyFromCbor(data); err == nil && len(body.TxSubTransactions.Items()) == 0 {
++		return body, nil
++	}
+    if body, err := ledger.NewAlonzoTransactionBodyFromCbor(data); err == nil {
+        return body, nil
+--- a/state/observation_plan.go
++++ b/state/observation_plan.go
+@@ -63,5 +63,7 @@
+            return nil, err
+        }
+-		if b.BlockCbor[0] != 0x86 {
++		// Only native history uses the two- or five-field ledger envelope.
++		// The body decoder below verifies every opening, including supplied ones.
++		if n, _, indefinite := cbor.ArrayInfo(b.BlockCbor); indefinite || n == 5 || n == 2 {
+            wire, err := core.EncodeBlockOpening(b.BlockCbor)
+            if err != nil {
+@@ -79,10 +81,10 @@
+        normalized := *block
+        if len(block.BlockCbor) > 0 {
+-			var fields []cbor.RawMessage
+-			if _, err := cbor.Decode(block.BlockCbor, &fields); err != nil || len(fields) != 5 {
+-				return nil, fmt.Errorf("invalid descendant block")
++			envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
++			if err != nil {
++				return nil, fmt.Errorf("invalid descendant block: %w", err)
+            }
+            normalized.BlockCbor = nil
+-			normalized.HeaderCbor = bytes.Clone(fields[0])
++			normalized.HeaderCbor = bytes.Clone(envelope.Header().Cbor())
+        }
+        blocks = append(blocks, &normalized)
