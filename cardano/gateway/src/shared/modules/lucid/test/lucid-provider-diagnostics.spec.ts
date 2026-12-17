@@ -37,6 +37,7 @@ describe('Lucid provider evaluation diagnostics', () => {
 
   async function createProvider(evaluateTx: EvaluationProvider['evaluateTx']): Promise<EvaluationProvider> {
     const provider = { evaluateTx, submitTx: jest.fn() };
+    jest.spyOn(time, 'queryLocalSlotConfig').mockResolvedValue({ zeroTime: 0, zeroSlot: 0, slotLength: 1000 });
     Kupmios.mockImplementationOnce(() => provider);
     Lucid.mockResolvedValueOnce(provider);
     jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ result: parameters })));

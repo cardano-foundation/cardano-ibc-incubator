@@ -75,6 +75,7 @@ Deno.test("admin wallets independently sign and submit the same MintLock body", 
         "mint-lock",
         f.address,
         keys,
+        { validFrom: f.emulator.now(), validTo: f.emulator.now() + 600_000 },
       );
     await assertRejects(() => build([signers[0]]), Error, "quorum");
     // A previous request could have selected an entirely different wallet.

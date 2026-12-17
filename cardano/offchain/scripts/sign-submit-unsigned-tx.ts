@@ -71,9 +71,10 @@ const provider = new Kupmios(
   ),
 );
 const network = parseNetwork(cardanoNetworkMagic);
-const slotConfig = network === "Custom"
-  ? await queryLocalSlotConfig(ogmiosUrl)
-  : SLOT_CONFIG_NETWORK[network];
+const slotConfig = await queryLocalSlotConfig(
+  ogmiosUrl,
+  network === "Custom" ? undefined : SLOT_CONFIG_NETWORK[network],
+);
 guardLiveSubmissions(
   provider,
   protocolParameters,

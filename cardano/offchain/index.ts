@@ -527,9 +527,12 @@ try {
     );
   }
   const cardanoNetwork = parseNetwork(cardanoNetworkMagic);
-  const slotConfig = cardanoNetwork === "Custom"
-    ? await queryLocalSlotConfig(ogmiosUrl)
-    : SLOT_CONFIG_NETWORK[cardanoNetwork];
+  const slotConfig = await queryLocalSlotConfig(
+    ogmiosUrl,
+    cardanoNetwork === "Custom"
+      ? undefined
+      : SLOT_CONFIG_NETWORK[cardanoNetwork],
+  );
   guardLiveSubmissions(
     provider,
     protocolParameters,

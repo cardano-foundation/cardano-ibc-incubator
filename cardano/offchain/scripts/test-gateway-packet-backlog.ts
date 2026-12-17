@@ -104,10 +104,12 @@ const server = Deno.serve(
       const { socket, response } = Deno.upgradeWebSocket(request);
       socket.onmessage = async (event) => {
         const body = parse(String(event.data));
-        if (native && body.method === "queryLedgerState/eraSummaries") {
-          socket.send(
-            json({ jsonrpc: "2.0", id: body.id, result: native.eraSummaries }),
-          );
+        if (body.method === "queryLedgerState/eraSummaries") {
+          const result = native?.eraSummaries ?? [{
+            start: { slot: 0, time: { seconds: 0 } },
+            parameters: { slotLength: { milliseconds: 1_000 }, safeZone: 4320 },
+          }];
+          socket.send(json({ jsonrpc: "2.0", id: body.id, result }));
           return;
         }
         if (
