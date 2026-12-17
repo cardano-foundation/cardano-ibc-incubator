@@ -4,10 +4,10 @@ use serde::Deserialize;
 use std::time::Duration;
 use std::{fs, path::Path};
 
-/// Blocks deeper than the Ouroboros security parameter (k = 2160 on preprod
-/// and mainnet) can no longer be rolled back. Every operator of a bridge syncs
-/// Yaci from this point, so it must be final when it is recorded.
-pub const DEFAULT_YACI_CHECKPOINT_DEPTH: u64 = 2161;
+#[derive(Debug, Deserialize)]
+struct BlockfrostGenesis {
+    security_param: u64,
+}
 
 #[derive(Debug, Deserialize)]
 struct BlockfrostTip {
@@ -26,7 +26,7 @@ struct BlockfrostBlock {
 pub async fn run_yaci_checkpoint(
     project_root_path: &Path,
     network: &str,
-    depth: u64,
+    depth: Option<u64>,
     write_env: bool,
 ) -> Result<(), String> {
     let cardano_network = config::CoreCardanoNetwork::parse(Some(network))?;
@@ -46,6 +46,14 @@ pub async fn run_yaci_checkpoint(
         .map_err(|error| format!("ERROR: Failed to initialize HTTP client: {}", error))?;
     let project_id = blockfrost_project_id(project_root_path)?;
 
+    let genesis = get_json::<BlockfrostGenesis>(
+        &client,
+        &format!("{blockfrost_base_url}/genesis"),
+        "Blockfrost genesis",
+        project_id.as_str(),
+    )
+    .await?;
+    let depth = checkpoint_depth(genesis.security_param, depth)?;
     let tip_url = format!("{blockfrost_base_url}/blocks/latest");
     let tip = get_json::<BlockfrostTip>(
         &client,
@@ -110,15 +118,23 @@ pub async fn run_yaci_checkpoint(
     Ok(())
 }
 
-/// The checkpoint height `depth` blocks below the tip. Shallower checkpoints
-/// could still be rolled back after they are recorded in a bridge manifest.
-fn checkpoint_height(tip_height: u64, depth: u64) -> Result<u64, String> {
-    if depth < DEFAULT_YACI_CHECKPOINT_DEPTH {
+/// Bootstrap policy for the supported Praos networks. Genesis supplies k.
+/// Reassess this policy if a hard fork changes settlement or the effective k.
+fn checkpoint_depth(k: u64, requested: Option<u64>) -> Result<u64, String> {
+    let minimum = k
+        .checked_add(1)
+        .filter(|_| k > 0)
+        .ok_or_else(|| format!("Invalid Blockfrost genesis security_param {k}"))?;
+    let depth = requested.unwrap_or(minimum);
+    if depth < minimum {
         return Err(format!(
-            "ERROR: --depth must be at least {} so the checkpoint cannot be rolled back, got {}.",
-            DEFAULT_YACI_CHECKPOINT_DEPTH, depth
+            "ERROR: --depth must exceed the network security parameter {k}, got {depth}."
         ));
     }
+    Ok(depth)
+}
+
+fn checkpoint_height(tip_height: u64, depth: u64) -> Result<u64, String> {
     tip_height.checked_sub(depth).ok_or_else(|| {
         format!(
             "ERROR: Cannot select a checkpoint {} blocks below tip block {}.",
@@ -261,21 +277,21 @@ fn write_checkpoint_env(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        checkpoint_height, write_checkpoint_env, BlockfrostBlock, DEFAULT_YACI_CHECKPOINT_DEPTH,
-    };
+    use super::{checkpoint_depth, checkpoint_height, write_checkpoint_env, BlockfrostBlock};
     use crate::config::CoreCardanoNetwork;
     use std::{fs, time::SystemTime};
 
     #[test]
-    fn checkpoint_is_one_block_past_the_rollback_window() {
-        assert_eq!(
-            checkpoint_height(10_000, DEFAULT_YACI_CHECKPOINT_DEPTH),
-            Ok(7_839)
-        );
-        assert_eq!(checkpoint_height(10_000, 5_000), Ok(5_000));
-        assert!(checkpoint_height(10_000, 2_160).is_err());
-        assert!(checkpoint_height(2_000, DEFAULT_YACI_CHECKPOINT_DEPTH).is_err());
+    fn checkpoint_depth_tracks_network_security_parameter() {
+        assert_eq!(checkpoint_depth(2160, None), Ok(2161));
+        assert_eq!(checkpoint_depth(3000, None), Ok(3001));
+        assert_eq!(checkpoint_depth(3000, Some(5000)), Ok(5000));
+        assert!(checkpoint_depth(3000, Some(2161)).is_err());
+        assert!(checkpoint_depth(3000, Some(3000)).is_err());
+        assert!(checkpoint_depth(0, None).is_err());
+        assert!(checkpoint_depth(u64::MAX, None).is_err());
+        assert_eq!(checkpoint_height(10_000, 5000), Ok(5000));
+        assert!(checkpoint_height(2000, 2161).is_err());
     }
 
     #[test]

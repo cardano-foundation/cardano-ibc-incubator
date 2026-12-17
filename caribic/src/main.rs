@@ -203,10 +203,10 @@ enum Commands {
         /// Cardano network profile to query
         #[arg(long, default_value = "preprod")]
         network: String,
-        /// Select the block this many blocks below the tip (at least 2161, one
-        /// past the 2160-block rollback limit, so the checkpoint is final)
-        #[arg(long, default_value_t = commands::DEFAULT_YACI_CHECKPOINT_DEPTH)]
-        depth: u64,
+        /// Select a block this many blocks below the tip. Defaults to one
+        /// more than the network's genesis security parameter.
+        #[arg(long)]
+        depth: Option<u64>,
         /// Write the network marker and YACI_SYNC_START_* values into cardano/gateway/.env
         #[arg(long, default_value_t = false)]
         write_env: bool,
