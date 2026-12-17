@@ -75,7 +75,7 @@ def submit(era, name, key, *options, signers=()):
     return txid
 
 
-def configure():
+def configure(*, experimental_hard_forks=True):
     # Make the short testnet start in Conway at PV11. Dijkstra must be
     # enacted by the ledger. Forcing the era by epoch can leave PV11 active.
     start = int(time.time()) + 4
@@ -89,7 +89,7 @@ def configure():
     alonzo["extraConfig"]["costModels"] = params["costModels"]
     config = json.loads(Path("configuration.yaml").read_text())
     testing = config["Configuration"]["Testing"]
-    testing["ExperimentalHardForksEnabled"] = True
+    testing["ExperimentalHardForksEnabled"] = experimental_hard_forks
     if "TestDijkstraHardForkAtEpoch" in testing:
         raise RuntimeError("Expected a governance-driven Dijkstra fork")
     for era, data in [("Byron", byron), ("Shelley", shelley), ("Alonzo", alonzo)]:
@@ -104,9 +104,9 @@ def configure():
 
 
 @contextmanager
-def node():
+def node(binary="cardano-node"):
     args = [
-        "cardano-node",
+        binary,
         "run",
         "--config",
         "config.json",
@@ -332,7 +332,7 @@ def check_balance(txid, cancellation, amount):
     return {"funded": amount, "returned": returned, "fee": fee}
 
 
-def summarize(blocks, tip, transactions):
+def check_chain(blocks, tip):
     if not blocks or blocks[0]["height"] != 0 or blocks[-1]["hash"] != tip:
         raise RuntimeError("Expected a capture from genesis to the requested tip")
     for left, right in zip(blocks, blocks[1:]):
@@ -342,6 +342,10 @@ def summarize(blocks, tip, transactions):
             or left["slot"] >= right["slot"]
         ):
             raise RuntimeError("Discontinuous ChainSync capture")
+
+
+def summarize(blocks, tip, transactions):
+    check_chain(blocks, tip)
     eras = [b["era"] for b in blocks]
     fork = eras.count("Conway")
     if not 0 < fork < len(blocks) or eras != ["Conway"] * fork + ["Dijkstra"] * (len(blocks) - fork):
@@ -382,9 +386,8 @@ def record_epoch(context):
     context["nonces"][epoch] = state["epochNonce"]
 
 
-def rehearse(work, output, restart):
-    os.environ.pop("PACKET_LANE_NODE_URL", None)
-    os.environ.update(CARDANO_NODE=shutil.which("cardano-node"), CARDANO_CLI=shutil.which("cardano-cli"))
+def prepare_network(work, node_binary, epoch_length, *, dijkstra=False):
+    os.environ.update(CARDANO_NODE=str(node_binary), CARDANO_CLI=shutil.which("cardano-cli"))
     run(
         "cardano-testnet",
         "create-env",
@@ -393,7 +396,7 @@ def rehearse(work, output, restart):
         "--testnet-magic",
         "42",
         "--epoch-length",
-        "100",
+        str(epoch_length),
         "--slot-length",
         "0.2",
         "--active-slots-coeff",
@@ -404,7 +407,13 @@ def rehearse(work, output, restart):
     )
     os.chdir(work)
     os.environ.update(CARDANO_NODE_SOCKET_PATH=str(work / "node.socket"), CARDANO_NODE_NETWORK_ID="42")
-    run(sys.executable, HERE / "dijkstra.py", "build", "-mod=readonly", "-o", work / "observe", HERE / "observe.go", cwd=CORE)
+    compiler = [sys.executable, HERE / "dijkstra.py"] if dijkstra else ["go"]
+    run(*compiler, "build", "-mod=readonly", "-o", work / "observe", HERE / "observe.go", cwd=CORE)
+
+
+def rehearse(work, output, restart):
+    os.environ.pop("PACKET_LANE_NODE_URL", None)
+    prepare_network(work, shutil.which("cardano-node"), epoch_length=100, dijkstra=True)
     intent = prepare_intent()
     configure()
     praos = producer_context()
