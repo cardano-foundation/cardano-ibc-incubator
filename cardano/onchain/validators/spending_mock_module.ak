@@ -51,9 +51,7 @@ validator spend_mock_module(host_state_nft_policy_id: PolicyId) {
       expect [continuing_output] =
         list.filter(
           outputs,
-          fn(output) {
-            output_preserves_witness(output, spent_input.output)
-          },
+          fn(output) { output_preserves_witness(output, spent_input.output) },
         )
       and {
         output_preserves_witness(continuing_output, spent_input.output),
