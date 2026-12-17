@@ -1,3 +1,4 @@
+import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import { deploymentHeartbeatSchedule } from "./heartbeat-schedule.ts";
 import {
   Data,
@@ -15,6 +16,7 @@ import { DeploymentIbcTree } from "./deployment.ts";
 import {
   buildReferenceBatchTx,
   completeReferenceBatchTx,
+  referencePublicationFee,
 } from "./deployment-transactions.ts";
 import {
   buildMigrationTransaction,
@@ -132,7 +134,8 @@ export async function publishMigration(
       holder,
       scripts,
     ).config();
-    const fundingAmount = totalOutputAssets.lovelace + 1_500_000n;
+    const fundingAmount = totalOutputAssets.lovelace +
+      referencePublicationFee(lucid.config().protocolParameters);
     const fundingHash = await submit({
       build: async (anchor) => {
         lucid.clearUTxOOverride();
@@ -170,7 +173,7 @@ export async function publishMigration(
           );
           const bytes = signedTx.toCBOR().length / 2;
           if (
-            bytes > (lucid.config().protocolParameters?.maxTxSize ?? 16_384)
+            bytes > requireMaxTxSize(lucid.config().protocolParameters)
           ) {
             throw new Error(
               `Successor ${validator.title} cannot be published within maxTxSize (${bytes} bytes)`,

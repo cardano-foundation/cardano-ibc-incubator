@@ -6,6 +6,8 @@ import {
 } from "../src/deployment-plan.ts";
 import { buildReferenceValidatorSizeReport } from "../src/deployment.ts";
 
+// Offline report for the pinned deployment fixture. Live publication uses Ogmios.
+const FIXTURE_MAX_TX_SIZE = 16_384;
 const outputIndex = Deno.args.indexOf("--output");
 if (outputIndex < 0 || !Deno.args[outputIndex + 1]) {
   throw new Error("Usage: export-deployment-plan.ts --output <path>");
@@ -25,7 +27,7 @@ const entry = ({ title, publication, hash, script }: PlannedValidator) => ({
   scriptHash: hash,
   appliedScriptBytes: script.script.length / 2,
   estimatedReferenceOutputBytes:
-    buildReferenceValidatorSizeReport([script], 16_384)[0]
+    buildReferenceValidatorSizeReport([script], FIXTURE_MAX_TX_SIZE)[0]
       .estimatedReferenceOutputBytes,
   script,
 });
@@ -46,7 +48,7 @@ for (const benchmarkVoucherEnabled of [false, true]) {
   });
   const report = buildReferenceValidatorSizeReport(
     plan.referenceValidators.map(({ script }) => script),
-    16_384,
+    FIXTURE_MAX_TX_SIZE,
   );
   for (
     const item of report.filter(({ intrinsicallyOversized }) =>
@@ -56,7 +58,7 @@ for (const benchmarkVoucherEnabled of [false, true]) {
     failures.push(
       `${name}: ${
         plan.referenceValidators[item.index].title
-      } applied=${item.scriptBytes}, referenceOutput=${item.estimatedReferenceOutputBytes}, safeLimit=15634`,
+      } applied=${item.scriptBytes}, referenceOutput=${item.estimatedReferenceOutputBytes}, fixtureMaxTxSize=${FIXTURE_MAX_TX_SIZE}`,
     );
   }
 }
