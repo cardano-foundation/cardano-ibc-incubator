@@ -69,6 +69,11 @@ probabilistic.RegisterInterfaces(interfaceRegistry)
 keeper := app.IBCKeeper.ClientKeeper
 lightClient := probabilistic.NewLightClientModule(appCodec, keeper.GetStoreProvider())
 keeper.AddRoute(probabilistic.ModuleName, &lightClient)
+
+// We need WithGenesisStores because the Cosmos SDK's cached iterator can
+// hide a failed read during genesis export. We compare every exported record
+// against the underlying Cardano store and reject genesis on restore if an
+// IBC client references a missing checkpoint or packet snapshot.
 cardano := probabilistic.NewAppModule(lightClient).WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
 	return app.CommitMultiStore().GetCommitKVStore(probabilistic.SharedStoreKey).Iterator(nil, nil)
 })
