@@ -41,6 +41,7 @@ import {
   buildMintLockTx,
   buildReclaimRecoveryStakeTx,
   partitionShutdownReferences,
+  shutdownStakeValidators,
 } from "../../scripts/shutdown-deployment.ts";
 import {
   buildReclaimStateTx,
@@ -779,11 +780,12 @@ export async function deploymentScenario(
         const body = await api.submit(
           buildReclaimRecoveryStakeTx(
             lucid,
-            deployment,
+            shutdownStakeValidators(deployment),
             await host(),
             datum.deployer,
             emulator.now(),
             registryReferences,
+            lucid.config().protocolParameters!.keyDeposit,
           ),
           "recovery deposit",
         );

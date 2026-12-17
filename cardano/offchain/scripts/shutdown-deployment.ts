@@ -1125,7 +1125,7 @@ async function status(lucid: LucidEvolution, deployment: DeploymentTemplate) {
         0n,
       ),
     })),
-    recoveryStakeRegistered: await recoveryStakeRegistered(deployment),
+    recoveryStakeRegistered: (await shutdownStakeDeposits(deployment)).size > 0,
     referenceScripts: {
       address: referenceValidatorAddress,
       liveUtxos: referenceScriptUtxos.length,
@@ -1292,11 +1292,46 @@ export async function enterShutdown(
   }
 }
 
-async function recoveryStakeRegistered(
+// A deployment registers the client scripts together and the governance
+// authority separately. Lucid uses one refund amount per transaction.
+export function groupStakeRefunds<
+  T extends { address: string; scriptHash: string },
+>(
+  result: unknown,
+  validators: T[],
+): Map<bigint, T[]> {
+  const invalid = () =>
+    new Error("Invalid Ogmios shutdown stake deposit response");
+  if (!result || typeof result !== "object") throw invalid();
+  const refunds = new Map<bigint, T[]>();
+  const seen = new Set<string>();
+  for (const [key, summary] of Object.entries(result)) {
+    // Earlier Ogmios releases keyed summaries by credential.
+    const list = Array.isArray(result);
+    if (list && summary?.from !== "script") throw invalid();
+    const hash = list ? summary.credential : key;
+    const validator = validators.find((v) =>
+      v.scriptHash === hash || (!list && v.address === key)
+    );
+    if (!validator || seen.has(validator.scriptHash)) throw invalid();
+    seen.add(validator.scriptHash);
+    const value = summary?.deposit?.ada?.lovelace;
+    if (
+      (typeof value !== "bigint" && !Number.isSafeInteger(value)) || value < 0
+    ) throw invalid();
+    const amount = BigInt(value);
+    const group = refunds.get(amount) ?? [];
+    group.push(validator);
+    refunds.set(amount, group);
+  }
+  return refunds;
+}
+
+async function shutdownStakeDeposits(
   deployment: DeploymentTemplate,
-): Promise<boolean> {
+): Promise<Map<bigint, DeployedScriptReference[]>> {
   const validators = shutdownStakeValidators(deployment);
-  if (validators.length === 0) return false;
+  if (validators.length === 0) return new Map();
   const ogmiosUrl = Deno.env.get("OGMIOS_URL");
   if (!ogmiosUrl) {
     throw new Error(
@@ -1307,7 +1342,7 @@ async function recoveryStakeRegistered(
     ogmiosUrl,
     "queryLedgerState/rewardAccountSummaries",
     {
-      keys: validators.map((validator) => validator.address),
+      scripts: validators.map((validator) => validator.scriptHash),
     },
     30000,
     5,
@@ -1317,32 +1352,36 @@ async function recoveryStakeRegistered(
       `Cannot check recovery staking registration: ${toJson(response.error)}`,
     );
   }
-  if (response.result === null) return false;
-  if (
-    !response.result || typeof response.result !== "object" ||
-    Array.isArray(response.result)
-  ) {
-    throw new Error("Ogmios did not return recovery staking registration data");
-  }
-  return Object.keys(response.result).length !== 0;
+  return groupStakeRefunds(response.result, validators);
 }
 
 export function buildReclaimRecoveryStakeTx(
   lucid: LucidEvolution,
-  deployment: DeploymentTemplate,
+  validators: DeployedScriptReference[],
   hostUtxo: UTxO,
   signerKeyHash: string,
   validFrom: number,
   registryReferences: UTxO[],
+  recordedDeposit: bigint,
 ) {
-  const recovery = deployment.validators.recoverClient;
-  if (!recovery) throw new Error("Missing client recovery validator");
-  const validators = shutdownStakeValidators(deployment);
   const tx = lucid.newTx().readFrom([
     hostUtxo,
     ...registryReferences,
     ...validators.map((validator) => validator.refUtxo),
   ]);
+  // Deregistration returns the original deposit. Replace the parameter
+  // object on this builder only so future registrations keep the live rate.
+  const config = tx.lucidConfig();
+  if (
+    !config.protocolParameters || recordedDeposit < 0n ||
+    validators.length === 0
+  ) {
+    throw new Error("Invalid stake refund batch");
+  }
+  config.protocolParameters = {
+    ...config.protocolParameters,
+    keyDeposit: recordedDeposit,
+  };
   for (const validator of validators) {
     tx.deregister.Stake(validator.address, Data.void());
   }
@@ -1355,7 +1394,7 @@ async function requireCleanupComplete(
   deployment: DeploymentTemplate,
 ) {
   assertNoDeploymentState(await scanDeploymentState(lucid, deployment));
-  if (await recoveryStakeRegistered(deployment)) {
+  if ((await shutdownStakeDeposits(deployment)).size > 0) {
     throw new Error(
       "Reclaim the client recovery staking deposit before removing scripts or finalizing shutdown",
     );
@@ -1472,7 +1511,7 @@ async function reclaimState(
       );
     }
   }
-  if (await recoveryStakeRegistered(deployment)) {
+  for (const [deposit, validators] of await shutdownStakeDeposits(deployment)) {
     const liveHostUtxo = await getHostStateUtxo(lucid, deployment);
     const registryReferences = await shutdownRegistryReference(
       lucid,
@@ -1482,11 +1521,12 @@ async function reclaimState(
       () =>
         buildReclaimRecoveryStakeTx(
           lucid,
-          deployment,
+          validators,
           liveHostUtxo,
           signer,
           requireGracePeriodElapsed(graceEnd),
           registryReferences,
+          deposit,
         ),
       lucid,
       "ReclaimRecoveryStakingDeposit",

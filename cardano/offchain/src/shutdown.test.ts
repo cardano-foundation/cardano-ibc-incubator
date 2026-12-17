@@ -13,7 +13,10 @@ import {
   datumFields,
   scanDeploymentState,
 } from "./shutdown.ts";
-import { buildReclaimRecoveryStakeTx } from "../scripts/shutdown-deployment.ts";
+import {
+  buildReclaimRecoveryStakeTx,
+  shutdownStakeValidators,
+} from "../scripts/shutdown-deployment.ts";
 const record = (...fields: Data[]) => new Constr(0, fields);
 const encode = (data: Data) => Data.to(data);
 const EMPTY_ROOT = "00".repeat(32);
@@ -105,7 +108,7 @@ for (const clientMode of ["staged", "cached"] as const) {
     const body = await f.submit(
       buildReclaimRecoveryStakeTx(
         f.lucid,
-        f.deployment,
+        shutdownStakeValidators(f.deployment),
         await f.lucid.utxoByUnit(
           f.deployment.hostStateNFT!.policyId +
             f.deployment.hostStateNFT!.name,
@@ -113,6 +116,7 @@ for (const clientMode of ["staged", "cached"] as const) {
         f.hostDatum.deployer,
         f.emulator.now(),
         await shutdownRegistryReference(f.lucid, f.deployment),
+        f.lucid.config().protocolParameters!.keyDeposit,
       ),
     );
     // The pinned emulator only updates its stake map for pre-Conway certificates.

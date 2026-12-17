@@ -25,6 +25,7 @@ import {
 import {
   buildFinalizeShutdownTx,
   buildReclaimRecoveryStakeTx,
+  groupStakeRefunds,
   MIN_SHUTDOWN_GRACE_PERIOD_MS,
   partitionShutdownReferences,
   shutdownStakeValidators,
@@ -490,15 +491,27 @@ Deno.test("cached shutdown refunds every forwarded credential deposit before Hos
       0n,
     );
   const before = await balance();
+  const recorded = f.lucid.config().protocolParameters!.keyDeposit;
+  const current = recorded + 123n;
+  f.lucid.config().protocolParameters = {
+    ...f.lucid.config().protocolParameters!,
+    keyDeposit: current,
+  };
   const completed = await buildReclaimRecoveryStakeTx(
     f.lucid,
-    f.deployment,
+    validators,
     f.hostUtxo,
     f.hostDatum.deployer,
     f.emulator.now(),
     await shutdownRegistryReference(f.lucid, f.deployment),
+    recorded,
   ).complete({ localUPLCEval: true });
   const signed = await completed.sign.withWallet().complete();
+  assertEquals(f.lucid.config().protocolParameters!.keyDeposit, current);
+  assertEquals(
+    signed.toTransaction().body().certs()!.get(0).as_unreg_cert()!.deposit(),
+    recorded,
+  );
   assert(
     evaluatedUpdateBudget(signed, f.emulator.protocolParameters, 0)
       .withinLedger,
@@ -556,4 +569,47 @@ Deno.test("cached shutdown keeps every additional script reference in its reclai
     Error,
     "inventory is incomplete",
   );
+});
+
+Deno.test("shutdown groups registered credentials by deposit across Ogmios formats", () => {
+  const validators = ["a", "b", "c"].map((scriptHash) => ({
+    scriptHash,
+    address: "stake_" + scriptHash,
+  }));
+  const entry = (credential: string, lovelace: number) => ({
+    from: "script",
+    credential,
+    deposit: { ada: { lovelace } },
+  });
+  const a = entry("a", 3_000_000), b = entry("b", 0);
+  assertEquals(
+    groupStakeRefunds([a, b], validators),
+    new Map([[3_000_000n, [validators[0]]], [0n, [validators[1]]]]),
+  );
+  assertEquals(
+    groupStakeRefunds({ a, stake_b: b }, validators),
+    groupStakeRefunds([a, b], validators),
+  );
+  assertEquals(
+    groupStakeRefunds([a, entry("c", 3_000_000)], validators).get(3_000_000n),
+    [validators[0], validators[2]],
+  );
+  assertEquals(groupStakeRefunds([], validators).size, 0);
+  for (
+    const bad of [
+      null,
+      undefined,
+      [a, a],
+      [entry("unknown", 1)],
+      [{ ...a, from: "verificationKey" }],
+      [{ ...a, deposit: {} }],
+      [entry("a", -1)],
+    ]
+  ) {
+    assertThrows(
+      () => groupStakeRefunds(bad, validators),
+      Error,
+      "Invalid Ogmios",
+    );
+  }
 });
