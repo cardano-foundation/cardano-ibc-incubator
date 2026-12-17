@@ -24,6 +24,7 @@ import (
 
 type observation struct {
 	Era          string   `json:"era"`
+	Advertised   string   `json:"advertised"`
 	Height       uint64   `json:"height"`
 	Slot         uint64   `json:"slot"`
 	Hash         string   `json:"hash"`
@@ -67,7 +68,7 @@ func (p *praosContext) verify(header *ledger.BabbageBlockHeader) error {
 	return nil
 }
 
-func checkBlock(raw []byte, expected ledger.Block, praos *praosContext) error {
+func (item *observation) checkBlock(raw []byte, expected ledger.Block, praos *praosContext) error {
 	header := expected.Header()
 	wire, err := core.EncodeBlockOpening(raw)
 	if err != nil {
@@ -85,6 +86,8 @@ func checkBlock(raw []byte, expected ledger.Block, praos *praosContext) error {
 			return err
 		}
 	}
+	version := env.Header().Body.ProtoVersion
+	item.Advertised = fmt.Sprintf("%d.%d", version.Major, version.Minor)
 	opened, err := env.DecodeBody()
 	if err != nil {
 		return fmt.Errorf("opening body: %w", err)
@@ -135,7 +138,7 @@ func inspect(typ uint, raw []byte, praos *praosContext) (observation, error) {
 	for _, tx := range block.Transactions() {
 		item.Transactions = append(item.Transactions, tx.Hash().String())
 	}
-	if err := checkBlock(raw, block, praos); err != nil {
+	if err := item.checkBlock(raw, block, praos); err != nil {
 		item.Failure = err.Error()
 	}
 	return item, nil
