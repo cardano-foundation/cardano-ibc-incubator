@@ -43,7 +43,7 @@ func (h *upgradeHarness) sendLocallyUntil(coin sdk.Coin, timeout uint64) (channe
 
 // Exercise the SDK vote and upgrade handler on a populated app. As in the
 // Injective rehearsal, this compatible plan has no store migrations.
-func (h *upgradeHarness) applyHostUpgrade() {
+func (h *upgradeHarness) applyHostUpgrade(activate func()) {
 	t := h.t
 	t.Helper()
 	nextBlock := func() {
@@ -91,6 +91,9 @@ func (h *upgradeHarness) applyHostUpgrade() {
 	calls := 0
 	h.app.UpgradeKeeper.SetUpgradeHandler(plan.Name, func(_ context.Context, p upgradetypes.Plan, versions module.VersionMap) (module.VersionMap, error) {
 		require.Equal(t, plan, p)
+		if activate != nil {
+			activate()
+		}
 		calls++
 		return versions, nil
 	})
@@ -168,7 +171,7 @@ func TestHostSoftwareUpgradeInFlight(t *testing.T) {
 	before := h.commit(h.ctx.BlockTime(), client)
 	checkBalances(8000, 2000, 60)
 	stores := h.hostStores()
-	h.applyHostUpgrade()
+	h.applyHostUpgrade(nil)
 	require.Equal(t, stores, h.hostStores())
 	checkBalances(8000, 2000, 60)
 
