@@ -1,4 +1,4 @@
-"""Run repository proof vectors or benchmarks against the checked-out Go modules."""
+"""Run repository proof vectors, benchmarks or upgrade rehearsals against the checked-out Go modules."""
 import argparse
 import json
 from pathlib import Path
@@ -7,19 +7,22 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--benchmarks", action="store_true")
+suite = parser.add_mutually_exclusive_group()
+suite.add_argument("--benchmarks", dest="suite", action="store_const", const="scripts/benchmarks/light-client")
+suite.add_argument("--rehearsal", dest="suite", action="store_const", const="tests/cardano-hard-fork/go")
+parser.set_defaults(suite="tests/ibc-state-commitment/go")
 parser.add_argument("module", choices=["core", "v8", "v10"])
 parser.add_argument("go_test_args", nargs=argparse.REMAINDER)
 args = parser.parse_args()
 
 module = root / "cosmos" / ("cardano-probabilistic-light-client-" + args.module)
-suite = "scripts/benchmarks/light-client" if args.benchmarks else "tests/ibc-state-commitment/go"
-source = root / suite / args.module
-# Match paths relative to the module so tests can use package-private helpers.
+source = root / args.suite / args.module
+# Go resolves overlay keys relative to its working directory. Keep them relative
+# so a symlink in the checkout path cannot silently hide the added tests.
 files = {}
 for path in source.rglob("*_test.go"):
-    target = module / path.relative_to(source)
-    if target.exists():
+    target = path.relative_to(source)
+    if (module / target).exists():
         parser.error(f"overlay would hide an existing test: {target}")
     files[str(target)] = str(path)
 if not files:

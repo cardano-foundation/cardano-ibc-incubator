@@ -1,0 +1,44 @@
+{
+  "node": "cardano-node 11.2.1 - darwin-aarch64 - ghc-9.6",
+  "cli": "cardano-cli 11.7.0.0 - darwin-aarch64 - ghc-9.6",
+  "before": {
+    "era": "Conway",
+    "protocol_version": {
+      "major": 11,
+      "minor": 0
+    },
+    "epoch": 0
+  },
+  "after": {
+    "era": "Dijkstra",
+    "protocol_version": {
+      "major": 12,
+      "minor": 0
+    },
+    "epoch": 2
+  },
+  "restart_before_cancel": true,
+  "transactions": {
+    "intent": "90d7c5d59760ad7de11f5fb85628b45e69ed3b2b8eed502bc3d38879d97ce91f",
+    "proposal": "2b8aba6949c9c86995444070edff57628409681b074ca9280021ceac993c06eb",
+    "votes": "052c10754799efa7400a3728aaeab3693da365d15cdba4503b35c6acf4ff7999",
+    "cancel": "3c6bcc5caf336a8884443fa308be8cf41e94fbb0e15f1e0609343e2458267c50"
+  },
+  "lovelace": {
+    "funded": 5000000,
+    "returned": 4786776,
+    "fee": 213224
+  },
+  "ibc": {
+    "conway_blocks": 105,
+    "dijkstra_blocks": 12,
+    "first_dijkstra_height": 105,
+    "ibc_failures": 12,
+    "first_failure": {
+      "era": "Dijkstra",
+      "height": 105,
+      "hash": "b6974b4911731517967d95fb6fa6a6e18280aa151c48080220c3ce46318fb99d",
+      "ibc_error": "decode envelope: cbor: cannot unmarshal array into Go value of type probabilisticcore.rawBlockEnvelope (cannot decode CBOR array to struct with different number of elements)"
+    }
+  }
+}
