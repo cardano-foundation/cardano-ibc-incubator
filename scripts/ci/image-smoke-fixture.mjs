@@ -94,7 +94,7 @@ export function protocolParameters(costModels) {
     scriptExecutionPrices: { memory: '577/10000', cpu: '721/10000000' },
     maxExecutionUnitsPerTransaction: { memory: 16500000, cpu: 10000000000 },
     utxoCostPerByte: 4310, collateralPercentage: 150, maxCollateralInputs: 3,
-    minFeeReferenceScripts: { base: 15 },
+    minFeeReferenceScripts: { base: 15, range: 25_600, multiplier: 1.2 },
     plutusCostModels: Object.fromEntries(['PlutusV1', 'PlutusV2', 'PlutusV3']
       .map((name, i) => ['plutus:v' + (i + 1), costModels[name]])),
   };
