@@ -799,8 +799,11 @@ export async function buildRetirePacketLanesTx(
     burns[packet.state.scriptHash + name] = 1n;
   }
   const inputs = certificate ? lanes : [...lanes, sequence!];
+  // Match packet_shutdown.ak's first-refund allowance. Lucid funds a higher
+  // minimum from the wallet. Carry that top-up through every later step.
+  const certificateReserve = certificate?.assets.lovelace ?? 2_000_000n;
   const refund = inputs.reduce((sum, u) => sum + u.assets.lovelace, 0n) -
-    (certificate ? 0n : 2_000_000n);
+    (certificate ? 0n : certificateReserve);
   const configuration = await lucid.utxoByUnit(
     packet.configToken.policyId + packet.configToken.name,
   );
@@ -824,11 +827,11 @@ export async function buildRetirePacketLanesTx(
     .pay.ToContract(packet.state.address, {
       kind: "inline",
       value: encode(record(BigInt(end))),
-    }, { lovelace: 2_000_000n, [packet.state.scriptHash + name]: 1n })
-    .pay.ToAddress(walletAddress, { lovelace: refund })
+    }, { lovelace: certificateReserve, [packet.state.scriptHash + name]: 1n })
     .addSignerKey(control.deployer).validFrom(validFrom).validTo(
       validFrom + 60_000,
     );
+  if (refund > 0n) tx.pay.ToAddress(walletAddress, { lovelace: refund });
   if (certificate) tx.collectFrom([certificate], Data.void());
   return tx;
 }

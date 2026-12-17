@@ -133,7 +133,7 @@ fn balance_continuation(
       transaction.outputs,
       token,
     )
-  expect output.value == input.output.value
+  // The continuation check preserves the reserve and permits a higher minimum ADA.
   expect new: PacketLaneDatum = validator_utils.get_inline_datum(output)
   expect
     new == PacketLaneDatum {

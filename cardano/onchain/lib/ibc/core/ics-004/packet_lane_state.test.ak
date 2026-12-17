@@ -227,6 +227,32 @@ test balance_compaction_cancels_cross_lane_round_trip() {
   )
 }
 
+test balance_compaction_accepts_an_ada_top_up() {
+  let (tx, left, right) = compaction()
+  expect [a, b] = tx.outputs
+  let funded = Output { ..a, value: assets.add(a.value, "", "", 1_000_000) }
+  packet_lane_state.compact_balances(
+    operation_policy,
+    Transaction { ..tx, outputs: [funded, b] },
+    left,
+    right,
+    policy,
+  )
+}
+
+test balance_compaction_rejects_a_reserve_withdrawal() fail {
+  let (tx, left, right) = compaction()
+  expect [a, b] = tx.outputs
+  let drained = Output { ..a, value: assets.add(a.value, "", "", -1) }
+  packet_lane_state.compact_balances(
+    operation_policy,
+    Transaction { ..tx, outputs: [drained, b] },
+    left,
+    right,
+    policy,
+  )
+}
+
 test balance_compaction_rejects_unbacked_obligation_removal() {
   let (tx, left, right) = compaction()
   expect [a, b] = tx.inputs

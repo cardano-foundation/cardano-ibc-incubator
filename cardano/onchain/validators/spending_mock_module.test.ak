@@ -173,3 +173,18 @@ test mock_module_rejects_moving_the_capability_output() fail {
 
   run_mock_module(mock_no_op_redeemer(), transaction)
 }
+
+test mock_module_accepts_a_higher_ada_reserve() {
+  let original = module_output()
+  let funded = Output {
+    ..original,
+    value: assets.add(original.value, "", "", 1_000_000),
+  }
+  run_mock_module(
+    mock_no_op_redeemer(),
+    Transaction {
+      ..valid_transaction(),
+      outputs: [host_state_output(), funded],
+    },
+  )
+}
