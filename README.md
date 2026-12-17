@@ -72,6 +72,8 @@ The light client itself never makes a network call. The Gateway gathers everythi
 
 The older Mithril light client, `08-cardano-mithril`, has been removed. Mithril now certifies the stake distributions of the probabilistic client.
 
+See [Cardano protocol assumptions](docs/cardano-protocol-assumptions.md) for the values the bridge reads from the ledger and the changes that require an upgrade or redeployment.
+
 ## Overview
 The repository is organized around these main areas:
 

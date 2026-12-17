@@ -15,6 +15,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./protocolParameters": { "types": "./dist/protocolParameters.d.ts", "default": "./dist/protocolParameters.js" },
     "./bridgeManifest": { "types": "./dist/bridgeManifest.d.ts", "default": "./dist/bridgeManifest.js" },
     "./heartbeatSchedule": { "types": "./dist/heartbeatSchedule.d.ts", "default": "./dist/heartbeatSchedule.js" },
     "./yaciRest": { "types": "./dist/yaciRest.d.ts", "default": "./dist/yaciRest.js" },
@@ -39,6 +40,7 @@
   },
   "typesVersions": {
     "*": {
+      "protocolParameters": ["dist/protocolParameters.d.ts"],
       "bridgeManifest": ["dist/bridgeManifest.d.ts"],
       "heartbeatSchedule": ["dist/heartbeatSchedule.d.ts"],
       "yaciRest": ["dist/yaciRest.d.ts"],

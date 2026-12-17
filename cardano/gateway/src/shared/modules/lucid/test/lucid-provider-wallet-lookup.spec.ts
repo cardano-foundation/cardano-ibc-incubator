@@ -1,3 +1,4 @@
+import { parameters } from './ogmios-parameters.fixture';
 import { ConfigService } from '@nestjs/config';
 import { credentialToAddress, getAddressDetails } from '@lucid-evolution/lucid';
 import { LucidClient } from '../lucid.provider';
@@ -23,11 +24,7 @@ describe('Kupo wallet lookup boundary', () => {
     Kupmios.mockImplementationOnce(() => provider);
     Lucid.mockResolvedValueOnce(provider);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ result: {
-      version: { major: 11, minor: 0 }, utxoCostPerByte: 4310,
-      plutusCostModels: { 'plutus:v1': [1], 'plutus:v2': [2] },
-      scriptExecutionPrices: { memory: '1/100', cpu: '1/1000' },
-    } }));
+    fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ result: parameters }));
     await LucidClient.useFactory(new ConfigService({
       cardanoNetwork: 'Preprod', kupoEndpoint: 'https://kupo.test',
       ogmiosEndpoint: 'https://ogmios.test', kupoApiKey: '', ogmiosApiKey: '',

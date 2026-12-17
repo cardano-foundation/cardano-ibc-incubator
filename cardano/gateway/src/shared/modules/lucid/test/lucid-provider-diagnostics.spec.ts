@@ -1,3 +1,4 @@
+import { parameters } from './ogmios-parameters.fixture';
 import { ConfigService } from '@nestjs/config';
 import fs from 'fs';
 import { tmpdir } from 'os';
@@ -37,18 +38,7 @@ describe('Lucid provider evaluation diagnostics', () => {
     const provider = { evaluateTx };
     Kupmios.mockImplementationOnce(() => provider);
     Lucid.mockResolvedValueOnce(provider);
-    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          result: {
-            version: { major: 11, minor: 0 },
-            utxoCostPerByte: 4310,
-            plutusCostModels: { 'plutus:v1': [1], 'plutus:v2': [2] },
-            scriptExecutionPrices: { memory: '1/100', cpu: '1/1000' },
-          },
-        }),
-      ),
-    );
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ result: parameters })));
 
     await LucidClient.useFactory(
       new ConfigService({
@@ -68,11 +58,7 @@ describe('Lucid provider evaluation diagnostics', () => {
     const construct = jest.fn(async () => ({}));
     Kupmios.mockImplementationOnce(() => ({}));
     Lucid.mockImplementationOnce(construct);
-    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ result: {
-      version: { major: 11, minor: 0 },
-      utxoCostPerByte: 4310, plutusCostModels: { 'plutus:v3': [1] },
-      scriptExecutionPrices: { memory: '1/100', cpu: '1/1000' },
-    } })));
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ result: parameters })));
     await LucidClient.useFactory(new ConfigService({
       cardanoNetwork: 'Custom', kupoEndpoint: 'http://localhost:1442',
       ogmiosEndpoint: 'http://localhost:1337', kupoApiKey: '', ogmiosApiKey: '',

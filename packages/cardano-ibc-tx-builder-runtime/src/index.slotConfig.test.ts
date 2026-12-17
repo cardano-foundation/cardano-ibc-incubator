@@ -8,6 +8,7 @@ import { computeTxValidityWindow, createLucidRuntime } from './index';
 const currentSlot = 200_000_000;
 const logger = { log() {}, warn() {}, error() {} };
 const fetchParameters = (async () => Response.json({ result: {
+  version: { major: 11, minor: 0 },
   minFeeCoefficient: 44,
   minFeeConstant: { ada: { lovelace: 155381 } },
   maxTransactionSize: { bytes: 16384 },
@@ -20,9 +21,9 @@ const fetchParameters = (async () => Response.json({ result: {
   maxExecutionUnitsPerTransaction: { memory: 14_000_000, cpu: 10_000_000_000 },
   collateralPercentage: 150,
   maxCollateralInputs: 3,
-  minFeeReferenceScripts: { base: 15 },
+  minFeeReferenceScripts: { base: 15, range: 25_600, multiplier: 1.2 },
   utxoCostPerByte: 4310,
-  plutusCostModels: { 'plutus:v1': [1, 2], 'plutus:v2': [3, 4] },
+  plutusCostModels: { 'plutus:v1': [1, 2], 'plutus:v2': [3, 4], 'plutus:v3': [5, 6] },
 } })) as typeof fetch;
 
 it('keeps runtime timestamps and completed transaction slots aligned across network initializations', async () => {

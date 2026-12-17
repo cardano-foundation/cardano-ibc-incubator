@@ -12,7 +12,6 @@ import protocolProfile from "../../../chains/cardano/config/protocol-parameters.
 import {
   customOperationalSlotConfig,
   queryProtocolParametersCompat,
-  sanitizeProtocolParameters,
 } from "./protocol_parameters.ts";
 
 Deno.test("Ogmios cost models remain arrays through real Lucid initialization", async () => {
@@ -55,6 +54,8 @@ Deno.test("Ogmios cost models remain arrays through real Lucid initialization", 
             collateralPercentage: protocolProfile.collateralPercentage,
             maxCollateralInputs: protocolProfile.maxCollateralInputs,
             minFeeReferenceScripts: {
+              range: 25_600,
+              multiplier: 1.2,
               base: protocolProfile.minFeeRefScriptCostPerByte,
             },
             plutusCostModels: {
@@ -72,8 +73,8 @@ Deno.test("Ogmios cost models remain arrays through real Lucid initialization", 
     );
 
   try {
-    const normalized = sanitizeProtocolParameters(
-      await queryProtocolParametersCompat("http://ogmios.invalid"),
+    const normalized = await queryProtocolParametersCompat(
+      "http://ogmios.invalid",
     );
     assert(Array.isArray(normalized.costModels.PlutusV1));
     assert(Array.isArray(normalized.costModels.PlutusV2));

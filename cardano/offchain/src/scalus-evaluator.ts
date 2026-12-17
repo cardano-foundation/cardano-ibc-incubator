@@ -1,5 +1,7 @@
 import { createScalusEvaluator } from "@lucid-evolution/scalus-uplc";
 
+// Default for the pinned emulator fixtures. Live builders pass the enacted
+// version from queryLedgerState/protocolParameters.
 export const CARDANO_PROTOCOL_MAJOR_VERSION = 11;
 
 export class ScriptEvaluationFailure extends Error {
@@ -34,12 +36,10 @@ export function isScriptEvaluationFailure(error: unknown): boolean {
 export function customEmulatorSlotConfig(emulator: { now(): number }) {
   return { zeroTime: emulator.now(), zeroSlot: 0, slotLength: 1000 };
 }
-export function createCardanoScalusEvaluator(): ReturnType<
-  typeof createScalusEvaluator
-> {
-  const evaluator = createScalusEvaluator({
-    protocolMajorVersion: CARDANO_PROTOCOL_MAJOR_VERSION,
-  });
+export function createCardanoScalusEvaluator(
+  protocolMajorVersion = CARDANO_PROTOCOL_MAJOR_VERSION,
+): ReturnType<typeof createScalusEvaluator> {
+  const evaluator = createScalusEvaluator({ protocolMajorVersion });
   return {
     ...evaluator,
     evaluate: async (input) => {
