@@ -122,6 +122,7 @@ export class TxOperationRunnerService {
     const completedUnsignedTx = await this.withCompletionLock(() => this.completeWithExplicitWalletSelection(plan));
 
     const unsignedTxCbor = completedUnsignedTx.toCBOR();
+    await this.lucidService.validateCompletedTransactions([unsignedTxCbor]);
     const unsignedTxHash = completedUnsignedTx.toHash();
     const unsignedTxBytes = new Uint8Array(Buffer.from(unsignedTxCbor, 'utf-8'));
 
@@ -196,6 +197,7 @@ export class TxOperationRunnerService {
           },
         });
 
+        await this.lucidService.validateCompletedTransactions(links.map(({ result }) => result.unsignedTxCbor));
         if (plan.finalPendingTreeUpdate && links.length === 0) {
           throw new Error(`${plan.operationName} cannot register a final pending update without a transaction`);
         }

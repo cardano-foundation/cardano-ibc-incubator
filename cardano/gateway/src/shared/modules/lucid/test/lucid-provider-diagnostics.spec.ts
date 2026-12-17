@@ -17,6 +17,7 @@ jest.mock('@lucid-evolution/lucid', () => ({
 const { Kupmios, Lucid } = jest.requireMock<{ Kupmios: jest.Mock; Lucid: jest.Mock }>('@lucid-evolution/lucid');
 
 type EvaluationProvider = {
+  submitTx: (tx: string) => Promise<string>;
   evaluateTx: (tx: string, additionalUTxOs?: unknown[]) => Promise<unknown>;
 };
 
@@ -35,7 +36,7 @@ describe('Lucid provider evaluation diagnostics', () => {
   }
 
   async function createProvider(evaluateTx: EvaluationProvider['evaluateTx']): Promise<EvaluationProvider> {
-    const provider = { evaluateTx };
+    const provider = { evaluateTx, submitTx: jest.fn() };
     Kupmios.mockImplementationOnce(() => provider);
     Lucid.mockResolvedValueOnce(provider);
     jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ result: parameters })));
@@ -51,6 +52,15 @@ describe('Lucid provider evaluation diagnostics', () => {
     );
     return provider;
   }
+
+  it('checks for changed parameters and excess signed bytes before submitting', async () => {
+    const provider = await createProvider(jest.fn());
+    jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: { ...parameters, minFeeCoefficient: 60 } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: parameters })));
+    await expect(provider.submitTx('00')).rejects.toThrow('rebuild');
+    await expect(provider.submitTx('00'.repeat(20_001))).rejects.toThrow('maxTxSize');
+  });
 
   it('passes actual Custom slot timing into Lucid before construction', async () => {
     const timing = { zeroTime: 1_000_000, zeroSlot: 0, slotLength: 200 };

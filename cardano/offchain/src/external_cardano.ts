@@ -1,7 +1,13 @@
 import WebSocket, { type RawData } from "ws";
-import type { ProtocolParameters } from "@lucid-evolution/lucid";
+import {
+  CML,
+  type ProtocolParameters,
+  type Provider,
+} from "@lucid-evolution/lucid";
 
 import {
+  assertCurrentParameters,
+  assertTransactionLimits,
   mapOgmiosProtocolParameters,
   requireBridgeParameters,
 } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
@@ -130,6 +136,22 @@ export async function queryProtocolParametersCompat(
     15,
   );
   return requireBridgeParameters(mapOgmiosProtocolParameters(result));
+}
+
+// A deployment or migration can run across a parameter update. Recheck the
+// signed bytes just before sending, including transactions built in a batch.
+export function guardLiveSubmissions(
+  provider: Pick<Provider, "submitTx">,
+  snapshot: ProtocolParameters,
+  readParameters: () => Promise<ProtocolParameters>,
+) {
+  const submit = provider.submitTx.bind(provider);
+  provider.submitTx = async (cbor: string) => {
+    const current = await readParameters();
+    assertCurrentParameters(snapshot, current);
+    assertTransactionLimits(CML, cbor, current);
+    return await submit(cbor);
+  };
 }
 
 export async function queryOgmiosJsonRpc(
