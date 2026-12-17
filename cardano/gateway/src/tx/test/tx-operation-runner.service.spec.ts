@@ -13,6 +13,7 @@ describe('TxOperationRunnerService', () => {
     const lucidService = {
       getCurrentLedgerTime: jest.fn(async () => 100),
       lucid: { wallet: jest.fn(() => ({ address: 'selected-wallet' })) },
+      validateCompletedTransactions: jest.fn().mockResolvedValue(undefined),
       beginWalletSelectionScope: jest.fn(() => {
         const scopeId = ++walletSelectionState.nextScopeId;
         walletSelectionState.activeScopeId = scopeId;

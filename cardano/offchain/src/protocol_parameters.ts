@@ -3,10 +3,14 @@ import {
   type LucidEvolution,
   type Network,
   type ProtocolParameters,
+  type Provider,
   SLOT_CONFIG_NETWORK,
 } from "@lucid-evolution/lucid";
 import { querySystemStart } from "./utils.ts";
-import { queryOgmiosJsonRpc } from "./external_cardano.ts";
+import {
+  guardLiveSubmissions,
+  queryOgmiosJsonRpc,
+} from "./external_cardano.ts";
 import { createCardanoScalusEvaluator } from "./scalus-evaluator.ts";
 
 import {
@@ -105,7 +109,7 @@ export async function queryProtocolParametersCompat(
 }
 
 export async function buildLucidWithCompatibleProtocolParameters(
-  provider: unknown,
+  provider: Provider,
   ogmiosUrl: string,
   networkMagic: string,
 ): Promise<LucidEvolution> {
@@ -123,6 +127,11 @@ export async function buildLucidWithCompatibleProtocolParameters(
     );
   }
   const protocolParameters = await queryProtocolParametersCompat(ogmiosUrl);
+  guardLiveSubmissions(
+    provider,
+    protocolParameters,
+    () => queryProtocolParametersCompat(ogmiosUrl),
+  );
 
   return await Lucid(
     provider as Parameters<typeof Lucid>[0],

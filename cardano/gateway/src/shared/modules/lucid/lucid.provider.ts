@@ -1,10 +1,10 @@
-import { mapOgmiosProtocolParameters, requireBridgeParameters } from '@cardano-ibc/tx-builder-runtime/protocolParameters';
+import { assertCurrentParameters, assertTransactionLimits, mapOgmiosProtocolParameters, requireBridgeParameters } from '@cardano-ibc/tx-builder-runtime/protocolParameters';
 export { mapOgmiosProtocolParameters };
 import { normalizeWalletLookup } from '@cardano-ibc/tx-builder-runtime';
 import { ConfigService } from '@nestjs/config';
 import { queryLocalSlotConfig, queryTransactionInclusionBlockHeight } from '../../helpers/time';
 import * as Lucid from '@lucid-evolution/lucid';
-import type { Network } from '@lucid-evolution/lucid';
+import type { Network, ProtocolParameters } from '@lucid-evolution/lucid';
 import { createScalusEvaluator } from '@lucid-evolution/scalus-uplc';
 import { applyDoubleCborEncoding } from '@lucid-evolution/utils';
 import { gatewayDiagnostics } from '../../helpers/gateway-diagnostics';
@@ -802,12 +802,6 @@ export const LucidClient = {
       };
     }
 
-    const originalSubmitTx = provider.submitTx?.bind(provider);
-    if (typeof originalSubmitTx === 'function') {
-      provider.submitTx = async (cbor: string) =>
-        retryRuntimeProviderOperation(() => originalSubmitTx(cbor), 'Kupmios.submitTx');
-    }
-
     const originalAwaitTx = provider.awaitTx?.bind(provider);
     if (typeof originalAwaitTx === 'function') {
       provider.awaitTx = async (txHash: string, checkInterval: number = 20_000) => {
@@ -827,12 +821,22 @@ export const LucidClient = {
 
     const network = requireCardanoNetwork(configService);
     console.log('[startup] Fetching Ogmios protocol parameters');
-    const protocolParameters = requireBridgeParameters(
-      await retryWithBackoff(
-        () => queryProtocolParametersCompat(ogmiosEndpoint, kupmiosHeaders?.ogmiosHeader),
-        'Ogmios protocol parameters fetch',
-      ),
+    provider.getProtocolParameters = async () => requireBridgeParameters(
+      await queryProtocolParametersCompat(ogmiosEndpoint, kupmiosHeaders?.ogmiosHeader),
     );
+    const protocolParameters = await retryWithBackoff<ProtocolParameters>(
+      () => provider.getProtocolParameters(), 'Ogmios protocol parameters fetch',
+    );
+    const originalSubmitTx = provider.submitTx?.bind(provider);
+    if (typeof originalSubmitTx === 'function') {
+      provider.submitTx = async (cbor: string) => {
+        // Wallet witnesses can push a previously checked transaction over the size limit.
+        const current = await provider.getProtocolParameters();
+        assertCurrentParameters(protocolParameters, current);
+        assertTransactionLimits(Lucid.CML, cbor, current);
+        return retryRuntimeProviderOperation(() => originalSubmitTx(cbor), 'Kupmios.submitTx');
+      };
+    }
     console.log('[startup] Ogmios protocol parameters loaded');
     console.log(`[startup] Constructing Lucid for network=${network}`);
     const isDevnetWithRuntimeSlotConfig = network === 'Custom';

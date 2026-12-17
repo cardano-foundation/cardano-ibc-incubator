@@ -1,4 +1,4 @@
-import { mapOgmiosProtocolParameters, requireBridgeParameters } from './protocolParameters';
+import { assertCurrentParameters, assertTransactionLimits, mapOgmiosProtocolParameters, requireBridgeParameters } from './protocolParameters';
 export { mapOgmiosProtocolParameters };
 import { createTraceRegistryClient } from "@cardano-ibc/trace-registry";
 import { type SendPacketOperator } from "@cardano-ibc/tx-builder";
@@ -13,7 +13,6 @@ import { buildWalletMintLock, readMintLockState, type MintLockAction } from "./m
 export type { MintLockAction } from "./mintLock";
 import { AsyncMutex } from "./asyncMutex";
 import { createKupoConsensusHistoryReader } from "./consensusHistoryKupo";
-import { assertExecutionBudget } from "./executionBudget";
 import type { HistoryBootstrap } from "./historyBootstrap";
 import { LucidIbcAdapter } from "./lucidIbcAdapter";
 import {
@@ -1337,6 +1336,19 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     return cachedContextPromise;
   }
 
+  async function checkLedgerParameters(context: BuilderContext) {
+    const current = await queryProtocolParametersCompat(
+      context.ogmiosEndpoint, context.kupmiosHeaders?.ogmiosHeader, config.fetchImpl ?? fetch,
+    );
+    try {
+      assertCurrentParameters(context.lucid.config().protocolParameters, current);
+    } catch (error) {
+      cachedContextPromise = null;
+      throw error;
+    }
+    return current;
+  }
+
   async function buildUnsignedTransfer(
     body: TransferApiRequestBody,
   ): Promise<LocalUnsignedTransferResponse> {
@@ -1432,14 +1444,11 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
         }),
       );
 
-      // Ogmios evaluation does not perform every phase-one ledger check. Check
-      // final (including Lucid's budget margin) aggregate units against fresh
-      // ledger limits, not just each evaluator result or cached startup limits.
-      const executionLimits = await timed(logger, scope, 'fetch ledger execution limits', () =>
-        queryProtocolParametersCompat(context.ogmiosEndpoint, context.kupmiosHeaders?.ogmiosHeader, config.fetchImpl ?? fetch));
+      // Evaluation alone does not check the final aggregate budget or serialized outputs.
+      const parameters = await timed(logger, scope, 'check ledger parameters', () => checkLedgerParameters(context));
       const transaction = completedUnsignedTx.toTransaction();
-      assertExecutionBudget(transaction.witness_set().redeemers(), executionLimits);
       const unsignedTxCbor = completedUnsignedTx.toCBOR();
+      assertTransactionLimits(context.lucidService.LucidImporter.CML, unsignedTxCbor, parameters);
       const feeLovelace = transaction.body().fee().toString();
       logger.log(`${scope} prepared unsigned Cardano transfer in ${elapsedMs(buildStartedAt)}`);
 
@@ -1473,6 +1482,8 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
 
     logger.log(`${scope} submitting ${description}; signedTxLength=${signedTxCbor.length}`);
     const context = await timed(logger, scope, 'get runtime context', getContext);
+    const current = await checkLedgerParameters(context);
+    assertTransactionLimits(context.lucidService.LucidImporter.CML, signedTxCbor, current);
     const txHash = await timed(logger, scope, 'submit signed transaction via Ogmios', () =>
       submitSignedTxCbor(
         context.ogmiosEndpoint,
@@ -1511,8 +1522,12 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
 
   async function buildGovernanceTransaction(action: MintLockAction, feeAddress: string, signers: string[]) {
     return transferBuildQueue.runExclusive(async () => {
-      const { lucid, deployment } = await getContext();
-      return buildWalletMintLock(lucid, deployment, deployment.migration.governanceAuthority, action, feeAddress, signers);
+      const context = await getContext();
+      const { lucid, deployment } = context;
+      const built = await buildWalletMintLock(lucid, deployment, deployment.migration.governanceAuthority, action, feeAddress, signers);
+      const current = await checkLedgerParameters(context);
+      assertTransactionLimits(context.lucidService.LucidImporter.CML, built.cbor, current);
+      return built;
     });
   }
 

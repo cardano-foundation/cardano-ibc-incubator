@@ -1,6 +1,10 @@
+import { guardLiveSubmissions } from "./external_cardano.ts";
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import {
+  CML,
+  generateEmulatorAccount,
   Lucid,
+  PROTOCOL_PARAMETERS_DEFAULT,
   SLOT_CONFIG_NETWORK,
   slotToUnixTime,
   unixTimeToSlot,
@@ -163,4 +167,49 @@ Deno.test("Ogmios rejects unsupported ledger protocol versions", async () => {
   } finally {
     globalThis.fetch = fetch;
   }
+});
+
+Deno.test("a signed deployment batch stops before submission on parameter drift", async () => {
+  const snapshot = await new Emulator([]).getProtocolParameters();
+  let submitted = false;
+  const provider = {
+    submitTx: (_cbor: string) => {
+      submitted = true;
+      return Promise.resolve("tx");
+    },
+  };
+  guardLiveSubmissions(
+    provider,
+    snapshot,
+    () => Promise.resolve({ ...snapshot, minFeeA: snapshot.minFeeA + 1 }),
+  );
+  await assertRejects(() => provider.submitTx("00"), Error, "rebuild");
+  assertEquals(submitted, false);
+});
+
+Deno.test("a wallet adds ADA to recreate an input below the new minimum", async () => {
+  const account = generateEmulatorAccount({ lovelace: 1_200_000n });
+  const wallet = { ...account, assets: { lovelace: 50_000_000n } };
+  const current = { ...PROTOCOL_PARAMETERS_DEFAULT, coinsPerUtxoByte: 12_000n };
+  const emulator = new Emulator([account, wallet], current);
+  guardLiveSubmissions(
+    emulator,
+    current,
+    () => emulator.getProtocolParameters(),
+  );
+  const lucid = await Lucid(emulator, "Custom");
+  lucid.selectWallet.fromSeed(account.seedPhrase);
+  const old = (await lucid.wallet().getUtxos()).find((input) =>
+    input.assets.lovelace === account.assets.lovelace
+  )!;
+  const tx = await lucid.newTx().collectFrom([old])
+    .pay.ToAddress(account.address, old.assets).complete();
+  const signed = await tx.sign.withWallet().complete();
+  const body = signed.toTransaction().body();
+  const replacement = body.outputs().get(0);
+  const minimum = CML.min_ada_required(replacement, current.coinsPerUtxoByte);
+  assert(old.assets.lovelace < minimum);
+  assert(replacement.amount().coin() >= minimum);
+  assertEquals(body.inputs().len(), 2);
+  await signed.submit();
 });

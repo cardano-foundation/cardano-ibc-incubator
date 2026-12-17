@@ -8,6 +8,7 @@ import {
 import { createCardanoScalusEvaluator } from "../src/scalus-evaluator.ts";
 const {
   parseNetwork,
+  guardLiveSubmissions,
   queryProtocolParametersCompat,
   resolveOgmiosHttpUrl,
   queryLocalSlotConfig,
@@ -73,6 +74,11 @@ const network = parseNetwork(cardanoNetworkMagic);
 const slotConfig = network === "Custom"
   ? await queryLocalSlotConfig(ogmiosUrl)
   : SLOT_CONFIG_NETWORK[network];
+guardLiveSubmissions(
+  provider,
+  protocolParameters,
+  () => queryProtocolParametersCompat(ogmiosUrl),
+);
 const lucid = await Lucid(
   provider,
   network,
