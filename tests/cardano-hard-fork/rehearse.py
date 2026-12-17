@@ -362,6 +362,26 @@ def summarize(blocks, tip, transactions):
     }
 
 
+def producer_context():
+    genesis = json.loads(Path("shelley-genesis.json").read_text())
+    if genesis["activeSlotsCoeff"] != 0.5:
+        raise RuntimeError("Expected a single producer with active slot coefficient 1/2")
+    return {
+        "pool": cli("latest", "stake-pool", "id", "--cold-verification-key-file", f"{POOL}/cold.vkey", "--output-hex"),
+        "vrf": cli("node", "key-hash-VRF", "--verification-key-file", f"{POOL}/vrf.vkey"),
+        "slots_per_kes_period": genesis["slotsPerKESPeriod"],
+        "max_kes_evolutions": genesis["maxKESEvolutions"],
+        "epoch_length": genesis["epochLength"],
+        "nonces": {},
+    }
+
+
+def record_epoch(context):
+    state = query("protocol-state", "--output-json")
+    epoch = (state["lastSlot"] or 0) // context["epoch_length"]
+    context["nonces"][epoch] = state["epochNonce"]
+
+
 def rehearse(work, output, restart):
     os.environ.pop("PACKET_LANE_NODE_URL", None)
     os.environ.update(CARDANO_NODE=shutil.which("cardano-node"), CARDANO_CLI=shutil.which("cardano-cli"))
@@ -384,13 +404,15 @@ def rehearse(work, output, restart):
     )
     os.chdir(work)
     os.environ.update(CARDANO_NODE_SOCKET_PATH=str(work / "node.socket"), CARDANO_NODE_NETWORK_ID="42")
-    run("go", "build", "-mod=readonly", "-o", work / "observe", HERE / "observe.go", cwd=CORE)
+    run(sys.executable, HERE / "dijkstra.py", "build", "-mod=readonly", "-o", work / "observe", HERE / "observe.go", cwd=CORE)
     intent = prepare_intent()
     configure()
+    praos = producer_context()
     with ExitStack() as stack:
         stack.enter_context(node())
         pre = phase("Conway", 11)
         txid = fund(intent)
+        record_epoch(praos)
         refs = ("--tx-in", txid + "#0", "--tx-in", txid + "#1")
         before = utxos(*refs)
         funded = before[txid + "#0"]
@@ -402,7 +424,14 @@ def rehearse(work, output, restart):
         ):
             raise RuntimeError("Missing funded intent or packet guard")
         proposal, voting = vote()
-        wait_for("Dijkstra", lambda: query("tip").get("era") == "Dijkstra", 100)
+
+        def forked():
+            tip = query("tip")
+            if tip["epoch"] not in praos["nonces"]:
+                record_epoch(praos)
+            return tip["era"] == "Dijkstra"
+
+        wait_for("Dijkstra", forked, 100)
         post = phase("Dijkstra", 12)
         if utxos(*refs) != before:
             raise RuntimeError("Intent or reference script changed during the fork")
@@ -417,8 +446,10 @@ def rehearse(work, output, restart):
                 raise RuntimeError("Intent or reference script changed during restart")
         cancellation = cancel(txid)
         balance = check_balance(txid, cancellation, intent["lovelace"])
+        record_epoch(praos)
+        Path("praos.json").write_text(json.dumps(praos))
         tip = query("tip")["hash"]
-        records = run("./observe", "node.socket", tip)
+        records = run("./observe", "node.socket", tip, "praos.json")
     (output / "blocks.jsonl").write_text(records + "\n")
     blocks = [json.loads(line) for line in records.splitlines()]
     transactions = {"intent": txid, "proposal": proposal, "votes": voting, "cancel": cancellation}
@@ -432,6 +463,7 @@ def rehearse(work, output, restart):
         "transactions": transactions,
         "lovelace": balance,
         "ibc": client,
+        "praos": praos,
     }
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
