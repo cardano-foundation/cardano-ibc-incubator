@@ -840,9 +840,10 @@ export const LucidClient = {
     console.log('[startup] Ogmios protocol parameters loaded');
     console.log(`[startup] Constructing Lucid for network=${network}`);
     const isDevnetWithRuntimeSlotConfig = network === 'Custom';
-    const slotConfig = isDevnetWithRuntimeSlotConfig
-      ? await retryWithBackoff(() => queryLocalSlotConfig(rawOgmiosEndpoint), 'Ogmios slot timing query')
-      : undefined;
+    const slotConfig = await retryWithBackoff(
+      () => queryLocalSlotConfig(rawOgmiosEndpoint, isDevnetWithRuntimeSlotConfig ? undefined : Lucid.SLOT_CONFIG_NETWORK[network]),
+      'Ogmios slot timing query',
+    );
     const lucid = await Lucid.Lucid(provider, network, {
       presetProtocolParameters: protocolParameters,
       // Lucid Evolution's maintainer advised us to move to Scalus while reviewing our evaluator update.

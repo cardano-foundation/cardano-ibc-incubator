@@ -6,17 +6,20 @@ jest.mock('./ogmios', () => ({ ogmiosRequest: jest.fn() }));
 describe('local slot timing', () => {
   const zeroTime = Date.parse('2025-12-31T00:00:00Z');
   const originalFetch = global.fetch;
+  const era = (milliseconds: number, safeZone: number | null) => ({
+    start: { slot: 0, time: { seconds: 0 } }, parameters: { safeZone, slotLength: { milliseconds } },
+  });
 
   afterEach(() => {
     global.fetch = originalFetch;
     jest.resetAllMocks();
   });
 
-  it('reads sub-second slots from genesis', async () => {
+  it('reads sub-second slots from era summaries', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true, json: async () => ({ result: '2025-12-31T00:00:00Z' }),
     });
-    (ogmiosRequest as jest.Mock).mockResolvedValue({ slotLength: { milliseconds: 100 } });
+    (ogmiosRequest as jest.Mock).mockResolvedValue([era(100, 576)]);
     await expect(queryLocalSlotConfig('http://ogmios')).resolves.toEqual({
       zeroTime, zeroSlot: 0, slotLength: 100,
     });
@@ -25,7 +28,7 @@ describe('local slot timing', () => {
   it('keeps sub-second transaction bounds inside the node forecast', async () => {
     (ogmiosRequest as jest.Mock)
       .mockResolvedValueOnce({ slot: 105, id: 'tip' })
-      .mockResolvedValueOnce([{ parameters: { safeZone: 576 } }]);
+      .mockResolvedValueOnce([era(100, 576)]);
     const result = await computeLedgerAnchoredValidityWindow(
       'http://ogmios', { zeroTime, zeroSlot: 0, slotLength: 100 }, 120_000,
     );
@@ -35,18 +38,18 @@ describe('local slot timing', () => {
   });
 
   it('preserves one-second public-network validity windows', async () => {
-    (ogmiosRequest as jest.Mock).mockResolvedValue({ slot: 105, id: 'tip' });
+    (ogmiosRequest as jest.Mock).mockResolvedValueOnce({ slot: 105, id: 'tip' }).mockResolvedValueOnce([era(1000, 576)]);
     const result = await computeLedgerAnchoredValidityWindow(
       'http://ogmios', { zeroTime, zeroSlot: 0, slotLength: 1000 }, 120_000,
     );
     expect(result.validToSlot).toBe(225);
-    expect(ogmiosRequest).toHaveBeenCalledTimes(1);
+    expect(ogmiosRequest).toHaveBeenCalledTimes(2);
   });
 
   it('rejects a missing forecast instead of constructing unbounded local transactions', async () => {
     (ogmiosRequest as jest.Mock)
       .mockResolvedValueOnce({ slot: 105, id: 'tip' })
-      .mockResolvedValueOnce([{ parameters: { safeZone: null } }]);
+      .mockResolvedValueOnce([era(100, null)]);
     await expect(computeLedgerAnchoredValidityWindow(
       'http://ogmios', { zeroTime, zeroSlot: 0, slotLength: 100 }, 120_000,
     )).rejects.toThrow('forecast safe zone');

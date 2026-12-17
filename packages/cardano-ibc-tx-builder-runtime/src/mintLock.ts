@@ -53,6 +53,7 @@ export async function prepareMintLock(
   authority: GovernanceAuthority | undefined,
   action: MintLockAction,
   signers: string[],
+  window: { validFrom: number; validTo: number },
 ) {
   const { reference, host, datum, registry } = await readMintLockState(
     lucid,
@@ -83,9 +84,7 @@ export async function prepareMintLock(
   }
   const mode = datum.control.shutdown;
   if (isShuttingDown(mode)) throw new Error("Shutdown is permanent");
-  const now = Date.now();
-  const validFrom = lucid.slotToUnixTime(lucid.unixTimeToSlot(now));
-  const validTo = lucid.slotToUnixTime(lucid.unixTimeToSlot(now + 10 * 60_000));
+  const { validFrom, validTo } = window;
   let shutdown: ShutdownState;
   let redeemer: HostStateRedeemer;
   switch (action) {
@@ -175,6 +174,7 @@ export async function buildWalletMintLock(
   action: MintLockAction,
   feeAddress: string,
   signers: string[],
+  window: { validFrom: number; validTo: number },
 ) {
   const cardanoNetwork = lucid.config().network;
   if (!cardanoNetwork) throw new Error("Missing bridge network");
@@ -198,6 +198,7 @@ export async function buildWalletMintLock(
     authority,
     action,
     signers,
+    window,
   );
   if (
     new Set(signers).size !== signers.length ||

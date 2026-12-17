@@ -363,6 +363,7 @@ export async function buildReclaimStateTx(
   validFrom: number,
   transferRoot?: UTxO,
   packetReferences: UTxO[] = [],
+  validTo = validFrom + 10 * 60 * 1000,
 ) {
   if (group.kind === "packet-lanes" || group.kind === "packet-liquidity") {
     throw new Error(
@@ -611,7 +612,7 @@ export async function buildReclaimStateTx(
     );
   }
   return tx.pay.ToAddress(walletAddress, assets).addSignerKey(host.deployer)
-    .validFrom(validFrom).validTo(validFrom + 10 * 60 * 1000);
+    .validFrom(validFrom).validTo(validTo);
 }
 
 export async function buildReclaimEscrowTx(
@@ -622,6 +623,7 @@ export async function buildReclaimEscrowTx(
   shard: UTxO,
   walletAddress: string,
   validFrom: number,
+  validTo = validFrom + 10 * 60 * 1000,
 ) {
   const host = decodeHost(hostUtxo, walletAddress, validFrom);
   assertStateDrained([group], deployment);
@@ -685,7 +687,7 @@ export async function buildReclaimEscrowTx(
     transferWithdrawal(host, deployment),
   );
   return tx.pay.ToAddress(walletAddress, refund).addSignerKey(host.deployer)
-    .validFrom(validFrom).validTo(validFrom + 10 * 60 * 1000);
+    .validFrom(validFrom).validTo(validTo);
 }
 
 export async function packetShutdownReferences(
@@ -729,6 +731,7 @@ export async function buildRetirePacketLanesTx(
   channel: UTxO,
   walletAddress: string,
   validFrom: number,
+  validTo = validFrom + 60_000,
 ) {
   const control = decodeHost(host, walletAddress, validFrom);
   const packet = deployment.packetState;
@@ -827,7 +830,7 @@ export async function buildRetirePacketLanesTx(
     }, { lovelace: 2_000_000n, [packet.state.scriptHash + name]: 1n })
     .pay.ToAddress(walletAddress, { lovelace: refund })
     .addSignerKey(control.deployer).validFrom(validFrom).validTo(
-      validFrom + 60_000,
+      Math.min(validFrom + 60_000, validTo),
     );
   if (certificate) tx.collectFrom([certificate], Data.void());
   return tx;

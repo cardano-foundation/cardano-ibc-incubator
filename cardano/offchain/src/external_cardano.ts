@@ -1,6 +1,12 @@
+import {
+  operationalSlotConfig,
+  type SlotConfig,
+  validityWindow,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/slotTiming.ts";
 import WebSocket, { type RawData } from "ws";
 import {
   CML,
+  type LucidEvolution,
   type ProtocolParameters,
   type Provider,
 } from "@lucid-evolution/lucid";
@@ -274,19 +280,46 @@ export const querySystemStart = async (ogmiosUrl: string) => {
   return Date.parse(systemStart);
 };
 
-export async function queryLocalSlotConfig(ogmiosUrl: string) {
-  const [zeroTime, { result: genesis }] = await Promise.all([
+export async function queryLocalSlotConfig(
+  ogmiosUrl: string,
+  networkClock?: SlotConfig,
+) {
+  const [systemStart, { result }] = await Promise.all([
     querySystemStart(ogmiosUrl),
-    queryOgmiosJsonRpc(ogmiosUrl, "queryNetwork/genesisConfiguration", {
-      era: "shelley",
-    }),
+    queryOgmiosJsonRpc(ogmiosUrl, "queryLedgerState/eraSummaries", {}),
   ]);
-  const slotLength = Number(genesis?.slotLength?.milliseconds);
+  return operationalSlotConfig(systemStart, result, networkClock);
+}
+
+export async function queryLedgerValidityWindow(
+  lucid: LucidEvolution,
+  ogmiosUrl: string,
+  ttlMs: number,
+) {
+  const { result } = await queryOgmiosJsonRpc(
+    ogmiosUrl,
+    "queryNetwork/tip",
+    {},
+  );
   if (
-    !Number.isSafeInteger(zeroTime) || !Number.isSafeInteger(slotLength) ||
-    slotLength <= 0
+    !result || !Number.isSafeInteger(result.slot) || result.slot < 0 ||
+    !/^[0-9a-f]{64}$/.test(result.id)
   ) {
-    throw new Error("Ogmios returned invalid local slot timing");
+    throw new Error(
+      "Ogmios has no valid canonical chain tip for validity bounds",
+    );
   }
-  return { zeroTime, zeroSlot: 0, slotLength };
+  const clock = lucid.config().slotConfig;
+  if (!clock) throw new Error("Missing Cardano slot clock");
+  const { result: eras } = await queryOgmiosJsonRpc(
+    ogmiosUrl,
+    "queryLedgerState/eraSummaries",
+    {},
+  );
+  const window = validityWindow(clock, result.slot, ttlMs, eras);
+  return {
+    validFrom: window.validFromTime,
+    validTo: window.validToTime,
+    slot: window.currentSlot,
+  };
 }

@@ -1,3 +1,4 @@
+import { operationalSlotConfig, validityWindow } from '@cardano-ibc/tx-builder-runtime/slotTiming';
 import WebSocket from 'ws';
 import { ogmiosRequest } from './ogmios';
 import {
@@ -62,19 +63,12 @@ const querySystemStart = async (ogmiosUrl: string) => {
   return parsedSystemTime;
 };
 
-// Custom networks can use sub-second slots. Read their timing from the node.
-const queryLocalSlotConfig = async (ogmiosUrl: string): Promise<SlotConfig> => {
-  const [zeroTime, genesis] = await Promise.all([
+const queryLocalSlotConfig = async (ogmiosUrl: string, networkClock?: SlotConfig): Promise<SlotConfig> => {
+  const [systemStart, summaries] = await Promise.all([
     querySystemStart(ogmiosUrl),
-    ogmiosRequest<{ slotLength: { milliseconds: number | bigint } }>(
-      ogmiosUrl, 'queryNetwork/genesisConfiguration', { era: 'shelley' },
-    ),
+    ogmiosRequest(ogmiosUrl, 'queryLedgerState/eraSummaries', {}),
   ]);
-  const slotLength = Number(genesis?.slotLength?.milliseconds);
-  if (!Number.isSafeInteger(zeroTime) || !Number.isSafeInteger(slotLength) || slotLength <= 0) {
-    throw new Error('Ogmios returned invalid local slot timing');
-  }
-  return { zeroTime, zeroSlot: 0, slotLength };
+  return operationalSlotConfig(systemStart, summaries, networkClock);
 };
 
 const queryNetworkTipPoint = async (ogmiosUrl: string): Promise<OgmiosPoint | 'origin'> => {
@@ -125,37 +119,9 @@ const computeLedgerAnchoredValidityWindow = async (
   validToTime: number;
   slotConfig: SlotConfig;
 }> => {
-  // Anchor validity and reservation expiry to the same node clock. The host
-  // wall clock can run ahead of a halted or lagging ledger.
-  const { currentSlot, currentLedgerTime } = await queryLedgerTime(ogmiosUrl, slotConfig);
-  let ttlSlots = Math.max(1, Math.ceil(ttlMs / slotConfig.slotLength));
-  if (slotConfig.slotLength < 1000) {
-    const eras = await ogmiosRequest<Array<{ parameters: { safeZone: number | null } }>>(
-      ogmiosUrl, 'queryLedgerState/eraSummaries', {},
-    );
-    const safeZone = eras.at(-1)?.parameters?.safeZone;
-    if (typeof safeZone !== 'number' || !Number.isSafeInteger(safeZone) || safeZone < 2) {
-      throw new Error('Ogmios returned no forecast safe zone for sub-second slots');
-    }
-    // Leave time for transaction construction and submission inside the forecast.
-    ttlSlots = Math.min(ttlSlots, Math.floor(safeZone / 2));
-  }
-  const validToSlot = currentSlot + ttlSlots;
-  // Lucid floors POSIX bounds to their enclosing slot, and Plutus observes
-  // the beginning of that slot. Return that exact ledger-visible time rather
-  // than the end of the same slot.
-  const validToTime = slotConfig.zeroTime + (validToSlot - slotConfig.zeroSlot) * slotConfig.slotLength;
-  const backdateMs = Math.max(0, options?.backdateMs ?? 0);
-  const validFromTime = Math.max(slotConfig.zeroTime, currentLedgerTime - backdateMs);
-
-  return {
-    currentSlot,
-    currentLedgerTime,
-    validFromTime,
-    validToSlot,
-    validToTime,
-    slotConfig,
-  };
+  const tip = await queryNetworkTipPoint(ogmiosUrl);
+  const summaries = await ogmiosRequest(ogmiosUrl, 'queryLedgerState/eraSummaries', {});
+  return validityWindow(slotConfig, tip === 'origin' ? 0 : tip.slot, ttlMs, summaries, options?.backdateMs);
 };
 
 const queryTransactionInclusionBlockHeight = async (

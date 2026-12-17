@@ -507,7 +507,11 @@ describe('packet transaction validity', () => {
   it('leaves inclusion time after an old tip and a slow build without using the host clock', async () => {
     const tip = 1_000_000;
     const wallClock = jest.spyOn(Date, 'now').mockReturnValue(tip + 60_000);
-    (ogmiosRequest as jest.Mock).mockResolvedValue({ slot: tip / 1000, id: "tip" });
+    (ogmiosRequest as jest.Mock)
+      .mockResolvedValueOnce({ slot: tip / 1000, id: 'tip' })
+      .mockResolvedValueOnce([{
+        start: { slot: 0 }, parameters: { slotLength: { milliseconds: 1000 }, safeZone: 4320 },
+      }]);
     const tx = { validFrom: jest.fn().mockReturnThis(), validTo: jest.fn().mockReturnThis() };
     const complete = jest.fn(async (options) => {
       wallClock.mockReturnValue(tip + 60_000 + 71_000);

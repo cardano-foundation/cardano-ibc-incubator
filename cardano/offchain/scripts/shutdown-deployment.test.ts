@@ -163,6 +163,19 @@ Deno.test("shutdown grace starts at the slot-aligned transaction expiry", async 
   const timing = shutdownTiming(lucid, {
     gracePeriodMs: MIN_SHUTDOWN_GRACE_PERIOD_MS,
   }, now);
+  const nearFork = shutdownTiming(
+    lucid,
+    {
+      gracePeriodMs: MIN_SHUTDOWN_GRACE_PERIOD_MS,
+    },
+    now,
+    timing.validFrom + 5_000,
+  );
+  assertEquals(nearFork.validTo, timing.validFrom + 5_000);
+  assertEquals(
+    nearFork.gracePeriodEnd,
+    nearFork.validTo + MIN_SHUTDOWN_GRACE_PERIOD_MS,
+  );
   const completed = await lucid.newTx()
     .pay.ToAddress(account.address, { lovelace: 5_000_000n })
     .validFrom(timing.validFrom)

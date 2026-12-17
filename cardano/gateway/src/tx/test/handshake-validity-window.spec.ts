@@ -14,7 +14,11 @@ describe.each([ChannelService, ConnectionService])('%s handshake validity', (Ser
     service.lucidService = {
       LucidImporter: { SLOT_CONFIG_NETWORK: { Preview: { zeroTime: 0, zeroSlot: 0, slotLength: 1000 } } },
     };
-    (ogmiosRequest as jest.Mock).mockResolvedValue({ slot: 500, id: 'tip' });
+    (ogmiosRequest as jest.Mock)
+      .mockResolvedValueOnce({ slot: 500, id: 'tip' })
+      .mockResolvedValueOnce([{
+        start: { slot: 0 }, parameters: { slotLength: { milliseconds: 1000 }, safeZone: 1000 },
+      }]);
     const clock = jest.spyOn(Date, 'now').mockReturnValue(9_000_000);
     try {
       await expect(service.computeTxValidityWindow()).resolves.toMatchObject({
