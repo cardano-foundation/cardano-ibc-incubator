@@ -16,7 +16,25 @@ python3 tests/cardano-hard-fork/dijkstra.py test -mod=readonly ../../tests/carda
 python3 -B -m unittest discover -s tests/cardano-hard-fork
 ```
 
-To run a fresh chain, put `cardano-node`, `cardano-testnet` and `cardano-cli` from the [11.2.1 release](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.1) on `PATH`. The run also uses Python 3, Go, Deno 2 and Aiken 1.1.24. Give each invocation a new output directory.
+A node upgrade can change the advertised version while the ledger stays on Conway. [`cardano-node` `11.2.1`](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.1) changed it from `11.1` to `11.3`. The [node upgrade capture](evidence/node-upgrade.json) contains the last signed block from `11.2.0` and its successor from `11.2.1`. The Go replay above checks both against the original producer keys and epoch nonce.
+
+To repeat the swap, put `cardano-cli` and `cardano-testnet` from the `11.2.1` release on `PATH`. Pass both node binaries and a new output directory. For another pair of releases, set `--old-version` and `--new-version` to the expected values in their headers.
+
+```sh
+python3 -B tests/cardano-hard-fork/node_upgrade.py /tmp/ibc-node-upgrade \
+  --before /path/to/11.2.0/bin/cardano-node \
+  --after /path/to/11.2.1/bin/cardano-node
+```
+
+The runner disables experimental hard forks because both binaries would otherwise advertise `12.0`. It restarts the producer with the same database, configuration and keys. It checks the full chain in one epoch and writes `blocks.jsonl` and `node-upgrade.json`.
+
+One producer cannot satisfy the light client's settlement rules. A [separate test](go/core/state/node_upgrade_test.go) uses the default verifier and signed blocks from multiple test pools to advance an existing checkpoint through the same version change. It compares the stored client after one update and two updates. It also checks that changing the version after signing leaves the checkpoint unchanged.
+
+```sh
+python3 scripts/test-light-client.py --rehearsal core -mod=readonly -run '^TestNodeUpgrade' -count=1 ./state
+```
+
+To run the Conway to Dijkstra hard fork, put `cardano-node`, `cardano-testnet` and `cardano-cli` from the [11.2.1 release](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.1) on `PATH`. The run also uses Python 3, Go, Deno 2 and Aiken 1.1.24. Give each invocation a new output directory.
 
 ```sh
 (cd cardano/onchain && aiken build --deny --trace-level silent)
