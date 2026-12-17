@@ -62,7 +62,9 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 		if err := validateProbabilisticBlockWitness(b, "body", true); err != nil {
 			return nil, err
 		}
-		if b.BlockCbor[0] != 0x86 {
+		// Only native history uses the two- or five-field ledger envelope.
+		// The body decoder below verifies every opening, including supplied ones.
+		if n, _, indefinite := cbor.ArrayInfo(b.BlockCbor); indefinite || n == 5 || n == 2 {
 			wire, err := core.EncodeBlockOpening(b.BlockCbor)
 			if err != nil {
 				return nil, err
@@ -78,12 +80,12 @@ func BuildObservationPlan(cs *ClientState, header *ProbabilisticHeader, original
 		}
 		normalized := *block
 		if len(block.BlockCbor) > 0 {
-			var fields []cbor.RawMessage
-			if _, err := cbor.Decode(block.BlockCbor, &fields); err != nil || len(fields) != 5 {
-				return nil, fmt.Errorf("invalid descendant block")
+			envelope, err := core.DecodeBlockEnvelope(block.BlockCbor)
+			if err != nil {
+				return nil, fmt.Errorf("invalid descendant block: %w", err)
 			}
 			normalized.BlockCbor = nil
-			normalized.HeaderCbor = bytes.Clone(fields[0])
+			normalized.HeaderCbor = bytes.Clone(envelope.Header().Cbor())
 		}
 		blocks = append(blocks, &normalized)
 	}

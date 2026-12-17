@@ -196,6 +196,11 @@ func DecodeTransactionBody(data []byte) (ledger.TransactionBody, error) {
 	if body, err := ledger.NewBabbageTransactionBodyFromCbor(data); err == nil {
 		return body, nil
 	}
+	if dijkstraRehearsal {
+		if body, err := ledger.NewDijkstraTransactionBodyFromCbor(data); err == nil && len(body.TxSubTransactions.Items()) == 0 {
+			return body, nil
+		}
+	}
 	if body, err := ledger.NewAlonzoTransactionBodyFromCbor(data); err == nil {
 		return body, nil
 	}

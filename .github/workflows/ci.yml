@@ -1594,6 +1594,8 @@ jobs:
           GOWORK: off
         run: |
           go test -mod=readonly ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/observe_test.go
+          go test -mod=readonly -tags=cardano_dijkstra_rehearsal -run Dijkstra . ./state
+          go test -mod=readonly -tags=cardano_dijkstra_rehearsal ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/dijkstra_test.go
           python3 -B -m unittest discover -s ../../tests/cardano-hard-fork
           python3 -B -m unittest discover -s ../../tests/injective-probabilistic-lifecycle -p test_rehearse_host_upgrade.py
 

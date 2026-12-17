@@ -12,6 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func makeBlockOpening(e *BlockEnvelope) blockOpening {
+	return e.body.(rawBlockBodyFields).opening(e.header)
+}
+
 func TestBlockOpeningGatewayVectors(t *testing.T) {
 	for _, tc := range []struct{ name, digest string }{
 		{"babbage", "93f43578ef5db90ff362ab8ea01b4226c18e99752ea8f230bb4d75e781a0d660"},
@@ -122,7 +126,7 @@ func TestBlockOpeningRequiresPoolWitnesses(t *testing.T) {
 			require.NoError(t, err)
 			compareOpening(t, raw, selected)
 			disclosed := makeBlockOpening(env)
-			disclosed.Witnesses = env.body.transactionWitnessSets
+			disclosed.Witnesses = env.body.(rawBlockBodyFields).transactionWitnessSets
 			withWitnesses, err := cbor.Encode(disclosed)
 			require.NoError(t, err)
 			if invalid {

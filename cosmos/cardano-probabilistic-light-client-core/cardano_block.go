@@ -210,9 +210,8 @@ func decodePrimaryBlock(blockCbor []byte) (ledger.Block, error) {
 	return nil, fmt.Errorf("Conway decoding: %v, Babbage decoding: %w", conwayErr, babbageErr)
 }
 
-// DecodeLedgerHeader decodes the exact signed Praos header used by both
-// Babbage and Conway blocks. Cardano does not include the surrounding era in
-// the header itself, and both eras share this header layout.
+// DecodeLedgerHeader decodes the signed Praos layout shared by Babbage,
+// Conway and Dijkstra. Extended Leios headers are outside this layout.
 func DecodeLedgerHeader(headerCbor []byte) (decoded *ledger.BabbageBlockHeader, err error) {
 	defer recoverDecodePanic(&decoded, &err)
 	if len(headerCbor) > MaxHeaderCBORBytes {
@@ -274,6 +273,9 @@ func BlockPrevHash(decodedBlock ledger.Block) (string, error) {
 	return HeaderPrevHash(header), nil
 }
 
+// BuildBlockVerificationArtifacts prepares the legacy Babbage and Conway
+// transaction list for ledger.VerifyBlockBody. Use VerifyNativeBlock for
+// verification across formats or block.Header().Cbor() for the signed header.
 func BuildBlockVerificationArtifacts(decodedBlock ledger.Block) (string, string, []byte, error) {
 	switch block := decodedBlock.(type) {
 	case *ledger.BabbageBlock:
@@ -543,6 +545,11 @@ func nativeBabbageHeader(decodedBlock ledger.Block) (*ledger.BabbageBlockHeader,
 		return block.BlockHeader, nil
 	case *ledger.ConwayBlock:
 		return &block.BlockHeader.BabbageBlockHeader, nil
+	case *ledger.DijkstraBlock:
+		if !dijkstraRehearsal || block.BlockHeader == nil || len(block.BlockHeader.LeiosHeaderExtension) != 0 {
+			return nil, fmt.Errorf("expected a Dijkstra Praos header")
+		}
+		return &block.BlockHeader.BabbageBlockHeader, nil
 	case *rawBabbageBlock:
 		return block.BlockHeader, nil
 	case *rawConwayBlock:
@@ -553,6 +560,12 @@ func nativeBabbageHeader(decodedBlock ledger.Block) (*ledger.BabbageBlockHeader,
 }
 
 func verifyNativeBlockBody(decodedBlock ledger.Block, blockBodyHashHex string) (bool, error) {
+	if block, ok := decodedBlock.(*ledger.DijkstraBlock); dijkstraRehearsal && ok {
+		if err := validateDijkstraBody(block); err != nil {
+			return false, err
+		}
+		return dijkstraBody(block.BlockBody.Cbor()).verifyCommitment(blockBodyHashHex)
+	}
 	if rawBlock, ok := decodedBlock.(rawBodyBlock); ok {
 		return rawBlock.rawBlockBodyFields().verifyCommitment(blockBodyHashHex)
 	}
@@ -1185,6 +1198,11 @@ func ExtractTransactionBodyCbor(tx ledger.Transaction) ([]byte, error) {
 	case *ledger.BabbageTransaction:
 		return typedTx.Body.Cbor(), nil
 	case *ledger.ConwayTransaction:
+		return typedTx.Body.Cbor(), nil
+	case *ledger.DijkstraTransaction:
+		if !dijkstraRehearsal {
+			return nil, fmt.Errorf("unsupported Dijkstra transaction")
+		}
 		return typedTx.Body.Cbor(), nil
 	case legacyDatumTransaction:
 		return ExtractTransactionBodyCbor(typedTx.Transaction)

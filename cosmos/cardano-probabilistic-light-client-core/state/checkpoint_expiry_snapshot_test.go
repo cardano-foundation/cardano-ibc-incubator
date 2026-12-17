@@ -22,7 +22,11 @@ type compactExpiryFixture struct {
 
 func newSnapshotExpiryFixture(t *testing.T) *compactExpiryFixture {
 	t.Helper()
-	evidence := savedNativeBoundary(t, "control")
+	return newCheckpointFixture(t, savedNativeBoundary(t, "control"))
+}
+
+func newCheckpointFixture(t *testing.T, evidence nativeBoundaryFixture) *compactExpiryFixture {
+	t.Helper()
 	evidence.Client.TrustingPeriod = 48 * time.Hour
 	shared := dbadapter.Store{DB: dbm.NewMemDB()}
 	private := dbadapter.Store{DB: dbm.NewMemDB()}
