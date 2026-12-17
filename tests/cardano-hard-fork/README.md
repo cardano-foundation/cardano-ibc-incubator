@@ -6,7 +6,7 @@ The default Go client stops at the first Dijkstra block. The [rehearsal runner](
 python3 tests/cardano-hard-fork/dijkstra.py run -mod=readonly ../../tests/cardano-hard-fork/observe.go -replay
 ```
 
-The producer advertised protocol 12 in both headers even though the ledger changed from 11 to 12. The [upgrade invariants](../../docs/INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) therefore require independent evidence for which commitment applies.
+The producer advertised protocol 12 in both headers even though the ledger changed from 11 to 12. The [upgrade invariants](../../docs/INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) therefore require independent evidence for which commitment applies. The [ArbitraryEra rehearsal](arbitrary-era/README.md) tests a further change using a fictional era.
 
 The headers commit to their bodies differently. Conway hashes four component digests. Dijkstra hashes the encoded body directly. The rehearsal keeps the existing Conway opening and sends Dijkstra as `[2, header, body]` with the exact original body bytes. There is no saving on witnesses or metadata for Dijkstra. These tests check rejection by the default client and acceptance by the rehearsal binary.
 

@@ -1,0 +1,7 @@
+{
+  "Replace": {
+    "host_software_upgrade_test.go": "../../tests/cardano-hard-fork/go/v8/host_software_upgrade_test.go",
+    "arbitrary_era_test.go": "../../tests/cardano-hard-fork/arbitrary-era/simapp_test.go",
+    "../cardano-probabilistic-light-client-core/state/arbitrary_era.go": "../../tests/cardano-hard-fork/arbitrary-era/checkpoint.go"
+  }
+}
