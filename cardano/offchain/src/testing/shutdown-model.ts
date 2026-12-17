@@ -668,7 +668,10 @@ export async function deploymentScenario(
           ? []
           : [(await hostDatum()).deployer];
         await api.submit(
-          await buildMintLockTx(lucid, deployment, command, signers),
+          await buildMintLockTx(lucid, deployment, command, signers, {
+            validFrom: emulator.now(),
+            validTo: emulator.now() + 600_000,
+          }),
           command,
         );
       },

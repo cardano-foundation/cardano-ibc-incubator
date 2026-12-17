@@ -111,6 +111,10 @@ export function fixtureHandler(manifest, datum, parameters, registryDatum) {
     } else if (rpc?.method === 'queryNetwork/startTime') {
       requests.timing++;
       result = manifest.deployed_at;
+    } else if (rpc?.method === 'queryLedgerState/eraSummaries') {
+      requests.timing++;
+      result = [{ start: { slot: 0, time: { seconds: 0 } },
+        parameters: { slotLength: { milliseconds: 1000 }, safeZone: 4320 } }];
     } else if (rpc?.method === 'queryNetwork/genesisConfiguration' && rpc.params?.era === 'shelley') {
       requests.timing++;
       result = { slotLength: { milliseconds: 1000 } };

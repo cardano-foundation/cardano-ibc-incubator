@@ -1,6 +1,7 @@
 import { parameters } from './ogmios-parameters.fixture';
 import { ConfigService } from '@nestjs/config';
 import { credentialToAddress, getAddressDetails } from '@lucid-evolution/lucid';
+import * as time from '../../../helpers/time';
 import { LucidClient } from '../lucid.provider';
 
 jest.mock('@lucid-evolution/lucid', () => ({
@@ -21,6 +22,7 @@ describe('Kupo wallet lookup boundary', () => {
 
   beforeEach(async () => {
     provider = { getUtxos: jest.fn(), getUtxosWithUnit: jest.fn() };
+    jest.spyOn(time, 'queryLocalSlotConfig').mockResolvedValue({ zeroTime: 0, zeroSlot: 0, slotLength: 1000 });
     Kupmios.mockImplementationOnce(() => provider);
     Lucid.mockResolvedValueOnce(provider);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
