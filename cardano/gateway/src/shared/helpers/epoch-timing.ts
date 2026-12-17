@@ -6,19 +6,21 @@ type EpochTiming = {
 
 type EraSummary = {
   start: { slot: number; epoch: number };
-  end?: { slot: number };
+  end?: { slot: number } | null;
   parameters: { epochLength: number; slotLength: { milliseconds: number } };
 };
 
 /** Derive the exact current epoch boundary from Ogmios era summaries. */
 export function epochTimingAtSlot(summaries: EraSummary[], slot: bigint, expectedEpoch: number): EpochTiming {
-  const era = summaries.find((summary) =>
+  const matches = summaries.filter((summary) =>
+    Number.isSafeInteger(summary?.start?.slot) && summary.start.slot >= 0 &&
     slot >= BigInt(summary.start.slot) &&
-    (summary.end === undefined || slot < BigInt(summary.end.slot))
+    (summary.end == null || (Number.isSafeInteger(summary.end.slot) && slot < BigInt(summary.end.slot)))
   );
-  if (!era || !Number.isSafeInteger(era.start.slot) || !Number.isSafeInteger(era.start.epoch) ||
-    !Number.isSafeInteger(era.parameters.epochLength) || era.parameters.epochLength <= 0 ||
-    !Number.isSafeInteger(era.parameters.slotLength.milliseconds) ||
+  const era = matches[0];
+  if (matches.length !== 1 || !Number.isSafeInteger(era.start.epoch) || era.start.epoch < 0 ||
+    !Number.isSafeInteger(era.parameters?.epochLength) || era.parameters.epochLength <= 0 ||
+    !Number.isSafeInteger(era.parameters.slotLength?.milliseconds) ||
     era.parameters.slotLength.milliseconds <= 0) {
     throw new Error('Cardano era timing is unavailable');
   }
@@ -26,7 +28,7 @@ export function epochTimingAtSlot(summaries: EraSummary[], slot: bigint, expecte
   const eraStartSlot = BigInt(era.start.slot);
   const epochLengthSlots = BigInt(era.parameters.epochLength);
   const completedEpochs = (slot - eraStartSlot) / epochLengthSlots;
-  if (era.start.epoch + Number(completedEpochs) !== expectedEpoch) {
+  if (!Number.isSafeInteger(expectedEpoch) || BigInt(era.start.epoch) + completedEpochs !== BigInt(expectedEpoch)) {
     throw new Error(`Cardano history epoch ${expectedEpoch} does not match Ogmios era timing`);
   }
 

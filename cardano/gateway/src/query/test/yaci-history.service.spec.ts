@@ -94,9 +94,6 @@ describe('YaciHistoryService', () => {
         if (key === 'cardanoEpochParamsEndpoint') {
           return 'https://cardano-preprod.blockfrost.io/api/v0';
         }
-        if (key === 'cardanoEpochLength') {
-          return 432000;
-        }
         if (key === 'cardanoPoolRegistrationHistoryEndpoint') {
           return undefined;
         }
@@ -116,7 +113,7 @@ describe('YaciHistoryService', () => {
       entityManagerMock as unknown as EntityManager,
     );
 
-    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1200n });
+    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ slotLengthNs: 1_000_000_000n, currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1200n });
     jest.spyOn(service as any, 'findLatestBlockInEpoch').mockResolvedValue(null);
     jest.spyOn(service as any, 'findLocalPoolRegistrationSlots').mockResolvedValue(new Map());
     jest.spyOn(YaciRestHistory.prototype, 'epochBlocks').mockResolvedValue([]);
@@ -161,6 +158,7 @@ describe('YaciHistoryService', () => {
         slotsPerKesPeriod: 129600,
         ...activeSlotCoefficient,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: 1000n,
         currentEpochEndSlotExclusive: 1200n,
       },
@@ -318,7 +316,6 @@ describe('YaciHistoryService', () => {
       if (key === 'yaciStoreEndpoint') return 'https://yaci.example';
       if (key === 'ogmiosEndpoint') return 'ws://ogmios.local';
       if (key === 'cardanoEpochParamsEndpoint') return 'https://cardano-preprod.blockfrost.io/api/v0';
-      if (key === 'cardanoEpochLength') return 432000;
       if (key === 'cardanoPoolRegistrationHistoryEndpoint') return 'https://cardano-preprod.blockfrost.io/api/v0';
       return undefined;
     });
@@ -403,7 +400,6 @@ describe('YaciHistoryService', () => {
       if (key === 'yaciStoreEndpoint') return 'https://yaci.example';
       if (key === 'ogmiosEndpoint') return 'ws://ogmios.local';
       if (key === 'cardanoEpochParamsEndpoint') return 'https://cardano-preprod.blockfrost.io/api/v0';
-      if (key === 'cardanoEpochLength') return 432000;
       if (key === 'cardanoPoolRegistrationHistoryEndpoint') return 'https://cardano-preprod.blockfrost.io/api/v0';
       if (key === 'cardanoBlockfrostProjectId') return 'blockfrost-project';
       return undefined;
@@ -636,6 +632,7 @@ describe('YaciHistoryService', () => {
         slotsPerKesPeriod: 129600,
         ...activeSlotCoefficient,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: 0n,
         currentEpochEndSlotExclusive: 432000n,
       },
@@ -646,12 +643,12 @@ describe('YaciHistoryService', () => {
     (service as any).findEpochSlotBounds.mockRestore();
     (ogmiosRequest as jest.Mock).mockResolvedValue([{
       start: { slot: 0, epoch: 0 },
-      parameters: { epochLength: 5000, slotLength: { milliseconds: 1000 } },
+      parameters: { epochLength: 5000, slotLength: { milliseconds: 250 } },
     }]);
     await expect((service as any).findEpochSlotBounds({ epochNo: 3239, slotNo: 16195006n }))
-      .resolves.toEqual({ currentEpochStartSlot: 16195000n, currentEpochEndSlotExclusive: 16200000n });
+      .resolves.toEqual({ slotLengthNs: 250_000_000n, currentEpochStartSlot: 16195000n, currentEpochEndSlotExclusive: 16200000n });
     await expect((service as any).findEpochSlotBounds({ epochNo: 3240, slotNo: 16200002n }))
-      .resolves.toEqual({ currentEpochStartSlot: 16200000n, currentEpochEndSlotExclusive: 16205000n });
+      .resolves.toEqual({ slotLengthNs: 250_000_000n, currentEpochStartSlot: 16200000n, currentEpochEndSlotExclusive: 16205000n });
   });
 
 
@@ -699,6 +696,7 @@ describe('YaciHistoryService', () => {
         slotsPerKesPeriod: 129600,
         ...activeSlotCoefficient,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: 1000n,
         currentEpochEndSlotExclusive: 1200n,
       },
@@ -737,7 +735,6 @@ describe('YaciHistoryService', () => {
       if (key === 'cardanoChainNetworkMagic') return 1;
       if (key === 'cardanoEpochParamsEndpoint') return 'https://cardano-preprod.blockfrost.io/api/v0';
       if (key === 'cardanoPoolRegistrationHistoryEndpoint') return 'https://cardano-preprod.blockfrost.io/api/v0';
-      if (key === 'cardanoEpochLength') return 432000;
       return undefined;
     });
     entityManagerMock.query
@@ -820,6 +817,7 @@ describe('YaciHistoryService', () => {
         slotsPerKesPeriod: 129600,
         ...activeSlotCoefficient,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: 1000n,
         currentEpochEndSlotExclusive: 1200n,
       },
@@ -864,7 +862,6 @@ describe('YaciHistoryService stake snapshot source selection', () => {
       if (key === 'cardanoPoolRegistrationHistoryEndpoint') {
         return network ? 'https://cardano-preprod.blockfrost.io/api/v0' : undefined;
       }
-      if (key === 'cardanoEpochLength') return 432000;
       return undefined;
     });
   };
@@ -884,7 +881,7 @@ describe('YaciHistoryService stake snapshot source selection', () => {
       {} as any,
       entityManagerMock as unknown as EntityManager,
     );
-    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1200n });
+    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ slotLengthNs: 1_000_000_000n, currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1200n });
     jest.spyOn(service as any, 'findLatestBlockInEpoch').mockResolvedValue(null);
     jest.spyOn(service as any, 'findLocalPoolRegistrationSlots').mockResolvedValue(new Map());
     jest.spyOn(YaciRestHistory.prototype, 'epochBlocks').mockResolvedValue([]);
@@ -1159,7 +1156,6 @@ describe.each(['Preprod', 'Preview', 'Mainnet'])('Current epoch stake snapshots 
         if (key === 'cardanoPoolRegistrationHistoryEndpoint') {
           return 'https://cardano-preprod.blockfrost.io/api/v0';
         }
-        if (key === 'cardanoEpochLength') return 432000;
         return undefined;
       }),
     };
@@ -1182,7 +1178,7 @@ describe.each(['Preprod', 'Preview', 'Mainnet'])('Current epoch stake snapshots 
       {} as any,
       entityManagerMock as unknown as EntityManager,
     );
-    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1200n });
+    jest.spyOn(service as any, 'findEpochSlotBounds').mockResolvedValue({ slotLengthNs: 1_000_000_000n, currentEpochStartSlot: 1000n, currentEpochEndSlotExclusive: 1200n });
     jest.spyOn(service as any, 'findLatestBlockInEpoch').mockResolvedValue(null);
     jest.spyOn(service as any, 'findLocalPoolRegistrationSlots').mockResolvedValue(new Map());
     jest.spyOn(YaciRestHistory.prototype, 'epochBlocks').mockResolvedValue([]);
@@ -1256,6 +1252,7 @@ describe.each(['Preprod', 'Preview', 'Mainnet'])('Current epoch stake snapshots 
         slotsPerKesPeriod: 129600,
         ...activeSlotCoefficient,
         maxKesEvolutions: 62,
+        slotLengthNs: 1_000_000_000n,
         currentEpochStartSlot: 1000n,
         currentEpochEndSlotExclusive: 1200n,
       },

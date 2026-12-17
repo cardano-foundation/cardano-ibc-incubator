@@ -362,11 +362,11 @@ export async function loadStakeWeightedStabilityEvidenceByHeight({
       : await historyService.findObservedPoolProductionAtBlock?.(anchorBlock);
 
   let acceptedDescendantBlocks = eligibleDescendantBlocks;
-  // Historical checkpoint hints may omit immutable network parameters.
-  const poolRegistrationCutoffSlot = computePoolRegistrationCutoffSlot(
-    anchorBlock,
-    settlementCreditClient?.slot_length_ns || undefined,
-  );
+  const { slotLengthNs } = epochVerificationContext;
+  if (settlementCreditClient?.slot_length_ns && settlementCreditClient.slot_length_ns !== slotLengthNs) {
+    throw new GrpcInternalException('Cardano epoch slot length differs from the trusted client clock');
+  }
+  const poolRegistrationCutoffSlot = computePoolRegistrationCutoffSlot(anchorBlock, slotLengthNs);
   const settlementCreditReference = settlementCreditClient
     ? settlementReferenceForEpoch(settlementCreditClient, BigInt(anchorBlock.epochNo))
     : undefined;
@@ -698,11 +698,11 @@ export async function loadStakeWeightedStabilityHeaderEvidence({
 
   let acceptedDescendantBlocks = eligibleDescendantBlocks;
   let nextEpochContext: HistoryEpochContextAtBlock | undefined;
-  // Historical checkpoint hints may omit immutable network parameters.
-  const poolRegistrationCutoffSlot = computePoolRegistrationCutoffSlot(
-    anchorBlock,
-    settlementCreditClient?.slot_length_ns || undefined,
-  );
+  const { slotLengthNs } = epochVerificationContext;
+  if (settlementCreditClient?.slot_length_ns && settlementCreditClient.slot_length_ns !== slotLengthNs) {
+    throw new GrpcInternalException('Cardano epoch slot length differs from the trusted client clock');
+  }
+  const poolRegistrationCutoffSlot = computePoolRegistrationCutoffSlot(anchorBlock, slotLengthNs);
   const settlementCreditReference = settlementCreditClient
     ? settlementReferenceForEpoch(settlementCreditClient, BigInt(anchorBlock.epochNo))
     : undefined;

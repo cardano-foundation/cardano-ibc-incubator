@@ -1356,7 +1356,6 @@ fn write_gateway_env_for_network(
                 "GATEWAY_DB_PASSWORD",
                 "CARDANO_CHAIN_HOST",
                 "CARDANO_CHAIN_PORT",
-                "CARDANO_EPOCH_LENGTH",
                 "CARDANO_RANDOMNESS_STABILISATION_WINDOW_SLOTS",
                 "CARDANO_EPOCH_PARAMS_ENDPOINT",
                 "CARDANO_LOCAL_EPOCH_CONTEXT_ENDPOINT",
@@ -1411,7 +1410,7 @@ fn write_gateway_env_for_network(
             )?;
             remove_env_var(&gateway_env, "CARDANO_STABILITY_ASSUME_STATIC_STAKE")?;
             remove_env_var(&gateway_env, "CARDANO_PROBABILISTIC_EPOCH_NONCE_OVERRIDE")?;
-            let epoch_length = network.epoch_length().to_string();
+            remove_env_var(&gateway_env, "CARDANO_EPOCH_LENGTH")?;
             // Public testnets currently use Conway's 4*k/f window. These
             // values follow their Shelley genesis security parameter and f.
             let randomness_window = if network == config::CoreCardanoNetwork::Preview {
@@ -1437,7 +1436,6 @@ fn write_gateway_env_for_network(
                 ("CARDANO_DOCKER_NETWORK_EXTERNAL", "true"),
                 ("GATEWAY_DB_HOST", "postgres"),
                 ("GATEWAY_DB_PORT", "5432"),
-                ("CARDANO_EPOCH_LENGTH", epoch_length.as_str()),
                 (
                     "CARDANO_RANDOMNESS_STABILISATION_WINDOW_SLOTS",
                     randomness_window,
@@ -1935,12 +1933,6 @@ mod tests {
         assert_ne!(preprod.yaci_logs, preview.yaci_logs);
         assert!(preprod.gateway_postgres.starts_with("preprod"));
         assert!(preview.gateway_postgres.starts_with("preview"));
-    }
-
-    #[test]
-    fn public_testnet_epoch_lengths_match_their_genesis_files() {
-        assert_eq!(CoreCardanoNetwork::Preprod.epoch_length(), 432_000);
-        assert_eq!(CoreCardanoNetwork::Preview.epoch_length(), 86_400);
     }
 
     #[test]

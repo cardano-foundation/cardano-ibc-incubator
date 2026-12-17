@@ -50,9 +50,9 @@ describe('rolling pool registration age', () => {
   it('rejects invalid timing instead of granting qualification', () => {
     const valid = { slotNo: 1n, timestampUnixNs: 2_000_000_000n };
     expect(() => computePoolRegistrationCutoffSlot(valid, 0n)).toThrow('slot length');
-    expect(() => computePoolRegistrationCutoffSlot({ ...valid, slotNo: -1n })).toThrow('supported range');
-    expect(() => computePoolRegistrationCutoffSlot({ ...valid, timestampUnixNs: -1n })).toThrow('supported range');
-    expect(() => computePoolRegistrationCutoffSlot({ ...valid, timestampUnixNs: 18_446_744_073_709_551_616n })).toThrow('supported range');
-    expect(() => computePoolRegistrationCutoffSlot({ ...valid, slotNo: 2n })).toThrow('system start');
+    expect(() => computePoolRegistrationCutoffSlot({ ...valid, slotNo: -1n }, 1_000_000_000n)).toThrow('supported range');
+    expect(() => computePoolRegistrationCutoffSlot({ ...valid, timestampUnixNs: -1n }, 1_000_000_000n)).toThrow('supported range');
+    expect(() => computePoolRegistrationCutoffSlot({ ...valid, timestampUnixNs: 18_446_744_073_709_551_616n }, 1_000_000_000n)).toThrow('supported range');
+    expect(() => computePoolRegistrationCutoffSlot({ ...valid, slotNo: 2n }, 1_000_000_000n)).toThrow('system start');
   });
 });

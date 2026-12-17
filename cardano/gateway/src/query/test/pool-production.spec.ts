@@ -164,6 +164,7 @@ describe('pool production history', () => {
           maxKesEvolutions: 62,
           activeSlotCoefficientNumerator: 1n,
           activeSlotCoefficientDenominator: 20n,
+          slotLengthNs: 1_000_000_000n,
           currentEpochStartSlot: MATURE_POOL_SLOT + 900n,
           currentEpochEndSlotExclusive: MATURE_POOL_SLOT + 5000n,
         },

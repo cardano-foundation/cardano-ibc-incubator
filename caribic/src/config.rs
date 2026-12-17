@@ -55,14 +55,6 @@ impl CoreCardanoNetwork {
             Self::Preview => Some("https://cardano-preview.blockfrost.io/api/v0"),
         }
     }
-
-    pub fn epoch_length(self) -> u64 {
-        match self {
-            Self::Local => 5000,
-            Self::Preprod => 432_000,
-            Self::Preview => 86_400,
-        }
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

@@ -152,6 +152,7 @@ async function setup(network = 'Preview', stakeRows = 13, { mithril = true, full
         epochNonce: Buffer.from(context.epoch_nonce).toString('hex'),
         slotsPerKesPeriod: Number(context.slots_per_kes_period),
         maxKesEvolutions: Number(client.max_kes_evolutions),
+        slotLengthNs: client.slot_length_ns,
         currentEpochStartSlot: context.epoch_start_slot,
         currentEpochEndSlotExclusive: context.epoch_end_slot_exclusive,
         activeSlotCoefficientNumerator: client.active_slot_coefficient_numerator,
