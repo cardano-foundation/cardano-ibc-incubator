@@ -1,3 +1,4 @@
+import { requireMaxTxSize } from "@cardano-ibc/tx-builder-runtime/protocolParameters";
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { TxBuilder, UTxO } from "@lucid-evolution/lucid";
@@ -389,9 +390,12 @@ export class DenomTraceService {
   async shouldRolloverForUnsignedTx(unsignedTx: TxBuilder): Promise<boolean> {
     const protocolParameters =
       this.lucidService.lucid.config().protocolParameters;
-    const maxTxSize = protocolParameters?.maxTxSize ?? 16_384;
-    const maxTxExMem = Number(protocolParameters?.maxTxExMem ?? 0n);
-    const maxTxExSteps = Number(protocolParameters?.maxTxExSteps ?? 0n);
+    const maxTxSize = requireMaxTxSize(protocolParameters);
+    if (!protocolParameters || protocolParameters.maxTxExMem <= 0n || protocolParameters.maxTxExSteps <= 0n ||
+        typeof protocolParameters.maxTxExMem !== "bigint" || typeof protocolParameters.maxTxExSteps !== "bigint") {
+      throw new Error("Missing or invalid ledger transaction execution limits");
+    }
+    const { maxTxExMem, maxTxExSteps } = protocolParameters;
 
     try {
       const budget = await this.lucidService.estimateUnsignedTxBudget(
@@ -401,8 +405,8 @@ export class DenomTraceService {
         budget.unsignedSizeBytes >=
           maxTxSize - TRACE_REGISTRY_TX_SIZE_HEADROOM_BYTES;
       const exceedsExecutionUnits =
-        (maxTxExMem > 0 && budget.executionUnits.memory >= maxTxExMem) ||
-        (maxTxExSteps > 0 && budget.executionUnits.cpu >= maxTxExSteps);
+        budget.executionUnits.memory >= maxTxExMem ||
+        budget.executionUnits.cpu >= maxTxExSteps;
 
       if (exceedsExecutionUnits) {
         this.logger.warn(
@@ -765,8 +769,7 @@ export class DenomTraceService {
   }
 
   private getMaxTxSize(): number {
-    return this.lucidService.lucid.config().protocolParameters?.maxTxSize ??
-      16_384;
+    return requireMaxTxSize(this.lucidService.lucid.config().protocolParameters);
   }
 
   private isLikelyTxExecutionBudgetError(error: unknown): boolean {

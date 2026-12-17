@@ -53,9 +53,19 @@ Deno.test("deployment collateral preserves the large funding UTxO", () => {
     utxo("large", 29_000_000_000n),
     utxo("collateral", 6_000_000n),
     utxo("small", 2_000_000n),
-  ]);
+  ], 3);
 
   assertEquals(selected.map(({ txHash }) => txHash), ["collateral"]);
+  const split = [
+    utxo("a", 1_000_000n),
+    utxo("b", 2_000_000n),
+    utxo("c", 3_000_000n),
+  ];
+  assertEquals(selectDeploymentCollateralHoldback(split, 1), []);
+  assertEquals(selectDeploymentCollateralHoldback(split, 2), [
+    split[2],
+    split[1],
+  ]);
 });
 
 Deno.test("generatePortTokenName matches the cross-language transfer vector", () => {
@@ -472,7 +482,7 @@ Deno.test("collateral holdback keeps the main deployment funding output spendabl
     address: "test",
     assets: { lovelace },
   } as UTxO));
-  assertEquals(selectDeploymentCollateralHoldback(utxos), [utxos[1]]);
+  assertEquals(selectDeploymentCollateralHoldback(utxos, 3), [utxos[1]]);
 });
 
 Deno.test("deployment collision witnesses and incremental removal preserve the other key", async () => {
