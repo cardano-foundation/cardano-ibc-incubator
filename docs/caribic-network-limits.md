@@ -42,7 +42,7 @@ profiles enforce that ceiling for relayed transactions. Caribic does not
 configure Hermes for `v10-v2` because that profile is not classic-route
 compatible.
 
-Local Cardano uses the current mainnet numeric ceilings: 16,384 transaction
+The local Cardano profile uses the 2026-08-27 snapshot. It allows 16,384 transaction
 bytes, 90,112 block-body bytes, 16,500,000 transaction memory units,
 10,000,000,000 transaction steps, 72,000,000 block memory units, and
 20,000,000,000 block steps. The transaction-budget CI uses the same values and

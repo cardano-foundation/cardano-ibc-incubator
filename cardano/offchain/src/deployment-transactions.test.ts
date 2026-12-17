@@ -24,15 +24,13 @@ import {
   HostStateRedeemer,
 } from "../types/index.ts";
 import { loadDeploymentPlan } from "./deployment-plan.ts";
-import {
-  REFERENCE_UTXO_DEDICATED_FUNDING_FEE_BUFFER_LOVELACE,
-  shouldUseDedicatedReferenceFunding,
-} from "./deployment.ts";
+import { shouldUseDedicatedReferenceFunding } from "./deployment.ts";
 import {
   buildHostStateBootstrapTx,
   buildMockTokenMintTx,
   buildReferenceBatchTx,
   completeReferenceBatchTx,
+  referencePublicationFee,
   verifyReferencePublications,
 } from "./deployment-transactions.ts";
 
@@ -120,6 +118,18 @@ function assertSignedTransactionFits(signed: TxSigned, label: string) {
   );
 }
 
+Deno.test("publication funding follows the ledger fee and size parameters", () => {
+  assertEquals(
+    referencePublicationFee({
+      maxTxSize: 20_000,
+      minFeeA: 88,
+      minFeeB: 600_000,
+    }),
+    2_360_000n,
+  );
+  assertThrows(() => referencePublicationFee(undefined));
+});
+
 Deno.test("every applied reference validator fits its signed production transaction", async (t) => {
   for (const benchmarkVoucherEnabled of [false, true]) {
     const mode = benchmarkVoucherEnabled ? "local-benchmark" : "production";
@@ -145,7 +155,7 @@ Deno.test("every applied reference validator fits its signed production transact
               validators,
             ).config();
             const fundingLovelace = totalOutputAssets.lovelace +
-              REFERENCE_UTXO_DEDICATED_FUNDING_FEE_BUFFER_LOVELACE;
+              referencePublicationFee(lucid.config().protocolParameters);
             const funding = await lucid.newTx()
               .pay.ToAddress(address, { lovelace: fundingLovelace })
               .complete();
@@ -188,7 +198,7 @@ Deno.test("every applied reference validator fits its signed production transact
             assertEquals(body.outputs().len(), 1);
             assertEquals(
               body.fee(),
-              REFERENCE_UTXO_DEDICATED_FUNDING_FEE_BUFFER_LOVELACE,
+              referencePublicationFee(lucid.config().protocolParameters),
             );
             assertEquals(result.consumedWalletInputs, [dedicatedFunding]);
           } else {

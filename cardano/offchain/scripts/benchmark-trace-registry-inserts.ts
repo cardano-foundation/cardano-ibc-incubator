@@ -1,3 +1,4 @@
+import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import { deploymentFromManifest } from "../src/deployment-artifacts.ts";
 import {
   applyParamsToScript,
@@ -1317,7 +1318,7 @@ async function submitBenchmarkInsert(
     append,
   );
 
-  const maxTxSize = lucid.config().protocolParameters?.maxTxSize ?? 16_384;
+  const maxTxSize = requireMaxTxSize(lucid.config().protocolParameters);
 
   try {
     // Complete the append path exactly once. Re-completing the same builder can

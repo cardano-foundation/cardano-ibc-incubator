@@ -1,3 +1,4 @@
+import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import { DeploymentJournal, deploymentJournal } from "./deployment-journal.ts";
 import { awaitWalletTx, confirmSignedTx } from "./utils.ts";
 import { writeDeploymentArtifacts } from "./deployment-artifacts.ts";
@@ -42,12 +43,14 @@ import {
   completeReferenceBatchTx,
   IDENTIFIER_THREAD_COMPLETE_OPTIONS,
   type IdentifierThreadMint,
+  referencePublicationFee,
   verifyReferencePublications,
 } from "./deployment-transactions.ts";
 import {
   CML,
   Constr,
   coreToUtxo,
+  credentialToAddress,
   Data,
   fromText,
   getAddressDetails,
@@ -528,10 +531,21 @@ const createDeploymentInner = async (
   );
   if (signerUtxos.length < 1) throw new Error("No UTXO found.");
 
+  const maxCollateralInputs = lucid.config().protocolParameters
+    ?.maxCollateralInputs;
+  if (
+    !maxCollateralInputs || !Number.isSafeInteger(maxCollateralInputs) ||
+    maxCollateralInputs < 1
+  ) {
+    throw new Error("Missing or invalid maxCollateralInputs");
+  }
   let deploymentPlan: DeploymentPlan | undefined;
   let plannedNonceUtxos: UTxO[] | undefined;
   const prepareDeploymentPlan = async (walletUtxos: UTxO[]) => {
-    const collateral = selectDeploymentCollateralHoldback(walletUtxos);
+    const collateral = selectDeploymentCollateralHoldback(
+      walletUtxos,
+      maxCollateralInputs,
+    );
     if (collateral.length === 0) {
       throw new Error(
         "Wallet does not have enough live ADA-only collateral to deploy.",
@@ -593,7 +607,9 @@ const createDeploymentInner = async (
   // momentarily lag behind the just-submitted transaction set.
   const deploymentSplitOutputCount = nonceCount + 16;
   const initialCollateralRefs = new Set(
-    selectDeploymentCollateralHoldback(signerUtxos).map(utxoRefKey),
+    selectDeploymentCollateralHoldback(signerUtxos, maxCollateralInputs).map(
+      utxoRefKey,
+    ),
   );
   const fundedNonceUtxos = selectDeploymentNonceUtxos(
     signerUtxos,
@@ -669,6 +685,7 @@ const createDeploymentInner = async (
   // coin selection, so prefer the smallest sufficiently funded ADA-only UTxOs.
   const initialCollateralHoldbackUtxos = selectDeploymentCollateralHoldback(
     signerUtxos,
+    maxCollateralInputs,
   );
   if (initialCollateralHoldbackUtxos.length === 0) {
     throw new Error(
@@ -691,6 +708,7 @@ const createDeploymentInner = async (
     );
     const currentCollateralHoldbackUtxos = selectDeploymentCollateralHoldback(
       spendableUtxos,
+      maxCollateralInputs,
     );
     if (currentCollateralHoldbackUtxos.length === 0) {
       throw new Error(
@@ -1349,12 +1367,9 @@ const REFERENCE_UTXO_OUTPUT_OVERHEAD_BYTES = 200;
 const REFERENCE_UTXO_SAFE_TX_HEADROOM_BYTES = 1_000;
 const REFERENCE_UTXO_SINGLE_TX_HEADROOM_BYTES = 750;
 const REFERENCE_UTXO_DEDICATED_FUNDING_MARGIN_BYTES = 1_500;
-export const REFERENCE_UTXO_DEDICATED_FUNDING_FEE_BUFFER_LOVELACE = 1_500_000n;
-// Covers the fee of a maximum-size reference transaction plus a change output.
-export const REFERENCE_UTXO_FUNDING_CHANGE_BUFFER_LOVELACE = 3_000_000n;
 const REFERENCE_UTXO_ADOPTION_TIMEOUT_MS = 60_000;
+// Wallet reservation policy. Lucid also enforces the live fee percentage.
 const DEPLOYMENT_COLLATERAL_LOVELACE = 5_000_000n;
-const DEPLOYMENT_MAX_COLLATERAL_INPUTS = 3;
 
 type ReferenceValidatorBatch = {
   validators: Script[];
@@ -1380,7 +1395,10 @@ const filterReservedWalletUtxos = (
     ? utxos
     : utxos.filter((utxo) => !reservedRefs.has(utxoRefKey(utxo)));
 
-export const selectDeploymentCollateralHoldback = (utxos: UTxO[]): UTxO[] => {
+export const selectDeploymentCollateralHoldback = (
+  utxos: UTxO[],
+  maxInputs: number,
+): UTxO[] => {
   const candidateGroups = [
     sortUtxosByLovelaceAsc(utxos.filter(isAdaOnlyUtxo)),
     sortUtxosByLovelaceAsc(utxos),
@@ -1399,13 +1417,13 @@ export const selectDeploymentCollateralHoldback = (utxos: UTxO[]): UTxO[] => {
 
     const selected: UTxO[] = [];
     let selectedLovelace = 0n;
-    for (const utxo of candidates) {
+    for (const utxo of [...candidates].reverse()) {
       selected.push(utxo);
       selectedLovelace += utxoLovelace(utxo);
       if (selectedLovelace >= DEPLOYMENT_COLLATERAL_LOVELACE) {
         return selected;
       }
-      if (selected.length >= DEPLOYMENT_MAX_COLLATERAL_INPUTS) {
+      if (selected.length >= maxInputs) {
         break;
       }
     }
@@ -1639,7 +1657,7 @@ const assertDeploymentReferenceValidatorsFit = (
   validators: Script[],
   label: string,
 ) => {
-  const maxTxSize = lucid.config().protocolParameters?.maxTxSize ?? 16_384;
+  const maxTxSize = requireMaxTxSize(lucid.config().protocolParameters);
   try {
     assertReferenceValidatorsFit(validators, maxTxSize);
   } catch (error) {
@@ -1731,7 +1749,24 @@ export async function createReferenceUtxos(
 
     const walletAddress = await lucid.wallet().address();
 
-    const maxTxSize = lucid.config().protocolParameters?.maxTxSize ?? 16_384;
+    const maxTxSize = requireMaxTxSize(lucid.config().protocolParameters);
+    const publicationFee = referencePublicationFee(
+      lucid.config().protocolParameters,
+    );
+    // Lucid sizes change using a base address even for enterprise wallets.
+    // Use the same address shape for this estimate only.
+    const { paymentCredential, type } = getAddressDetails(walletAddress);
+    const changeAddress = type === "Enterprise" && paymentCredential
+      ? credentialToAddress(
+        lucid.config().network!,
+        paymentCredential,
+        paymentCredential,
+      )
+      : walletAddress;
+    const change = await lucid.newTx().pay.ToAddress(changeAddress, {
+      lovelace: 1n,
+    }).config();
+    const changeReserve = change.totalOutputAssets.lovelace;
     logReferenceValidatorSizeReport(referredValidators, maxTxSize);
     assertReferenceValidatorsFit(referredValidators, maxTxSize);
 
@@ -1800,10 +1835,8 @@ export async function createReferenceUtxos(
         fundingPlan.push({
           batch,
           leftoverAsFee,
-          lovelace: outputLovelace +
-            (leftoverAsFee
-              ? REFERENCE_UTXO_DEDICATED_FUNDING_FEE_BUFFER_LOVELACE
-              : REFERENCE_UTXO_FUNDING_CHANGE_BUFFER_LOVELACE),
+          lovelace: outputLovelace + publicationFee +
+            (leftoverAsFee ? 0n : changeReserve),
         });
       }
 

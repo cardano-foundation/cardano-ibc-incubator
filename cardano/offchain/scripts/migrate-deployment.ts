@@ -1,3 +1,4 @@
+import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import {
   type BridgeManifest,
   createBridgeManifest,
@@ -234,7 +235,7 @@ export async function main(args = Deno.args) {
     }
     const signed = await completed.sign.withWallet().complete();
     const bytes = signed.toCBOR().length / 2;
-    if (bytes > (lucid.config().protocolParameters?.maxTxSize ?? 16_384)) {
+    if (bytes > requireMaxTxSize(lucid.config().protocolParameters)) {
       throw new Error(`Transaction exceeds maxTxSize: ${bytes} bytes`);
     }
     const hash = await submit(signed, `${label}-${signed.toHash()}`);

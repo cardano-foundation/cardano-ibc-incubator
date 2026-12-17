@@ -99,6 +99,8 @@ export function measurementDriverMetadata(driver?: MeasurementUpdateDriver) {
   };
 }
 
+// Fixed benchmark ceiling for comparable runs. Live builders still enforce
+// the actual parameters when they are more restrictive.
 export function assertMeasurementLimits(parameters: {
   maxTxSize?: unknown;
   maxTxExMem?: unknown;

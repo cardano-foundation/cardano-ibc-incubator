@@ -5,6 +5,7 @@ import {
   fromText,
   type LucidEvolution,
   type MintingPolicy,
+  type ProtocolParameters,
   type Script,
   type UTxO,
   validatorToScriptHash,
@@ -64,6 +65,25 @@ export function buildRegistryBootstrapTx(lucid: LucidEvolution, input: {
     }, { [unit]: 1n });
   for (const signer of new Set(input.signers)) tx = tx.addSignerKey(signer);
   return tx;
+}
+
+/** Reference publication creates outputs without running scripts or reading
+ * reference scripts. Reserve the linear fee for a full transaction. Near the
+ * size limit we pay this amount to avoid adding a change output.
+ */
+export function referencePublicationFee(
+  parameters:
+    | Pick<ProtocolParameters, "maxTxSize" | "minFeeA" | "minFeeB">
+    | undefined,
+): bigint {
+  if (
+    !parameters || !Number.isSafeInteger(parameters.maxTxSize) ||
+    parameters.maxTxSize <= 0 ||
+    !Number.isSafeInteger(parameters.minFeeA) || parameters.minFeeA < 0 ||
+    !Number.isSafeInteger(parameters.minFeeB) || parameters.minFeeB < 0
+  ) throw new Error("Missing or invalid reference publication fee parameters");
+  return BigInt(parameters.maxTxSize) * BigInt(parameters.minFeeA) +
+    BigInt(parameters.minFeeB);
 }
 
 /** Reference outputs need only the script and its deposit. */

@@ -1,3 +1,4 @@
+import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import { deploymentJournal } from "./deployment-journal.ts";
 import { applyPlutusParameters } from "./plutus-parameters.ts";
 import blueprint from "../../onchain/plutus.json" with { type: "json" };
@@ -50,7 +51,6 @@ const RETRYABLE_OGMIOS_TRANSPORT_MARKERS = [
   "Unexpected server response: 401",
 ];
 
-const DEFAULT_MAX_TX_SIZE = 16_384;
 const TX_SIZE_WARNING_HEADROOM_BYTES = 750;
 const WALLET_UTXO_OGMIOS_BATCH_SIZE = 50;
 const DEFAULT_DEPLOYMENT_COST_REPORT_PATH =
@@ -280,9 +280,8 @@ const TX_ADOPTION_ATTEMPTS = 6;
 const TX_ADOPTION_TIMEOUT_MS = 30000;
 const TX_ADOPTION_RETRY_DELAY_MS = 5000;
 const TX_COMPLETE_ATTEMPTS = 5;
-// Keep an independent batch within one block body (90,112 bytes on public
-// networks). The node mempool holds about two blocks, and a full mempool blocks
-// submission instead of rejecting it.
+// Local submission throttle. Tune maxInFlightBytes for node backpressure.
+// Neither mempool capacity nor inclusion in one block is guaranteed.
 export const DEFAULT_MAX_IN_FLIGHT_TX_BYTES = 80_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -335,8 +334,7 @@ export const completeAndSignTx = async (
   if (!completedTx) {
     throw lastCompletionError ?? new Error(`Failed to complete tx '${txName}'`);
   }
-  const maxTxSize = lucid.config().protocolParameters?.maxTxSize ??
-    DEFAULT_MAX_TX_SIZE;
+  const maxTxSize = requireMaxTxSize(lucid.config().protocolParameters);
   const completedTxBytes = completedTx.toCBOR().length / 2;
   if (completedTxBytes > maxTxSize) {
     throw new Error(
