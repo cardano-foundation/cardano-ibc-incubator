@@ -7,6 +7,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger"
+	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -76,14 +77,18 @@ func TestBoundaryOpenings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		item, err := inspect(typ, raw)
+		item, err := inspect(typ, raw, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Until the Dijkstra reader lands, pinpoint where the wire path stops.
+		// The default binary must stop at the first unsupported commitment.
 		if typ == ledger.BlockTypeDijkstra {
 			if !strings.HasPrefix(item.Failure, "encode opening: ") {
 				t.Fatalf("expected opening construction to fail on Dijkstra, got %q", item.Failure)
+			}
+			wire := append([]byte{0x83, 2}, raw[1:]...)
+			if _, err := core.DecodeOpeningEnvelope(wire); err == nil {
+				t.Fatal("default client accepted the proposed Dijkstra opening")
 			}
 		} else if item.Failure != "" {
 			t.Fatalf("unexpected result for %s block %d: %q", item.Era, item.Height, item.Failure)

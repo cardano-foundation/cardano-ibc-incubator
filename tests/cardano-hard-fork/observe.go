@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/protocol/chainsync"
 	"github.com/blinklabs-io/gouroboros/protocol/common"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
+	"golang.org/x/crypto/blake2b"
 )
 
 type observation struct {
@@ -31,44 +33,64 @@ type observation struct {
 	Failure      string   `json:"ibc_error,omitempty"`
 }
 
-func checkOpening(raw []byte, expected ledger.Block) error {
-	wire, err := core.EncodeBlockOpening(raw)
+// The local testnet has one producer. Use its public keys and the node's
+// epoch nonces as controls for the production Praos verifier. This does not
+// derive stake or randomness from a trusted Cosmos checkpoint.
+type praosContext struct {
+	Pool              string            `json:"pool"`
+	VRF               string            `json:"vrf"`
+	SlotsPerKESPeriod uint64            `json:"slots_per_kes_period"`
+	MaxKESEvolutions  uint64            `json:"max_kes_evolutions"`
+	EpochLength       uint64            `json:"epoch_length"`
+	Nonces            map[uint64]string `json:"nonces"`
+}
+
+func (p *praosContext) verify(header *ledger.BabbageBlockHeader) error {
+	vrf := blake2b.Sum256(header.Body.VrfKey)
+	if header.IssuerVkey().Hash().String() != p.Pool || hex.EncodeToString(vrf[:]) != p.VRF {
+		return fmt.Errorf("header does not belong to the testnet producer")
+	}
+	epoch := header.SlotNumber() / p.EpochLength
+	nonce, err := hex.DecodeString(p.Nonces[epoch])
+	if err != nil || len(nonce) != 32 {
+		return fmt.Errorf("missing nonce for epoch %d", epoch)
+	}
+	valid, _, err := core.VerifyNativeHeader(header, nonce, p.SlotsPerKESPeriod, p.MaxKESEvolutions, core.PraosLeaderEligibilityParameters{
+		StakeNumerator: 1, StakeDenominator: 1, ActiveSlotNumerator: 1, ActiveSlotDenominator: 2,
+	})
 	if err != nil {
-		return fmt.Errorf("encode opening: %w", err)
+		return fmt.Errorf("verify Praos header: %w", err)
 	}
-	opened, err := core.DecodeBlockOpening(wire)
-	if err != nil {
-		return fmt.Errorf("decode opening: %w", err)
-	}
-	if opened.Hash() != expected.Hash() || opened.BlockNumber() != expected.BlockNumber() {
-		return fmt.Errorf("opening header does not match ChainSync")
-	}
-	actual, want := opened.Transactions(), expected.Transactions()
-	if len(actual) != len(want) {
-		return fmt.Errorf("opening transaction count does not match ChainSync")
-	}
-	for i, tx := range actual {
-		if tx.Hash() != want[i].Hash() || tx.IsValid() != want[i].IsValid() {
-			return fmt.Errorf("opening transaction %d does not match ChainSync", i)
-		}
+	if !valid {
+		return fmt.Errorf("invalid Praos header")
 	}
 	return nil
 }
 
-func checkBlock(raw []byte, expected ledger.Block) error {
-	if err := checkOpening(raw, expected); err != nil {
-		return err
-	}
+func checkBlock(raw []byte, expected ledger.Block, praos *praosContext) error {
 	header := expected.Header()
-	env, err := core.DecodeBlockEnvelope(raw)
+	wire, err := core.EncodeBlockOpening(raw)
 	if err != nil {
-		return fmt.Errorf("decode envelope: %w", err)
+		return fmt.Errorf("encode opening: %w", err)
+	}
+	env, err := core.DecodeOpeningEnvelope(wire)
+	if err != nil {
+		return fmt.Errorf("decode opening: %w", err)
 	}
 	if env.Header().Hash() != header.Hash() {
 		return fmt.Errorf("header hash mismatch")
 	}
-	if err := env.VerifyBodyCommitment(); err != nil {
-		return fmt.Errorf("body commitment: %w", err)
+	if praos != nil {
+		if err := praos.verify(env.Header()); err != nil {
+			return err
+		}
+	}
+	opened, err := env.DecodeBody()
+	if err != nil {
+		return fmt.Errorf("opening body: %w", err)
+	}
+	if opened.Hash() != expected.Hash() || opened.BlockNumber() != expected.BlockNumber() {
+		return fmt.Errorf("opening header does not match ChainSync")
 	}
 	block, err := core.DecodeLedgerBlock(raw)
 	if err != nil {
@@ -77,12 +99,31 @@ func checkBlock(raw []byte, expected ledger.Block) error {
 	if block.Hash() != header.Hash() || block.Era().Id != header.Era().Id {
 		return fmt.Errorf("ledger block does not match ChainSync")
 	}
+	actual, want := opened.Transactions(), expected.Transactions()
+	if len(actual) != len(want) {
+		return fmt.Errorf("transaction count does not match ChainSync")
+	}
+	for i, tx := range actual {
+		if tx.Hash() != want[i].Hash() || tx.IsValid() != want[i].IsValid() {
+			return fmt.Errorf("transaction %d does not match ChainSync", i)
+		}
+		if _, err := core.ExtractTransactionBodyCbor(tx); err != nil {
+			return fmt.Errorf("extract transaction %d: %w", i, err)
+		}
+	}
+	certs, err := core.AuthenticatedPoolCertificates(block)
+	if err != nil {
+		return fmt.Errorf("pool certificates: %w", err)
+	}
+	if !reflect.DeepEqual(certs, opened.PoolCertificates()) {
+		return fmt.Errorf("opening pool certificates do not match the ledger block")
+	}
 	return nil
 }
 
 // Decode using the era supplied by ChainSync as a control. This checks
 // the ledger body hash independently of the IBC code under test.
-func inspect(typ uint, raw []byte) (observation, error) {
+func inspect(typ uint, raw []byte, praos *praosContext) (observation, error) {
 	block, err := ledger.NewBlockFromCbor(typ, raw)
 	if err != nil {
 		return observation{}, fmt.Errorf("ledger block type %d: %w", typ, err)
@@ -94,16 +135,31 @@ func inspect(typ uint, raw []byte) (observation, error) {
 	for _, tx := range block.Transactions() {
 		item.Transactions = append(item.Transactions, tx.Hash().String())
 	}
-	if err := checkBlock(raw, block); err != nil {
+	if err := checkBlock(raw, block, praos); err != nil {
 		item.Failure = err.Error()
 	}
 	return item, nil
 }
 
-func observe(socket, target string) error {
+func observe(socket, target, contextPath string) error {
+	params, err := os.ReadFile(contextPath)
+	if err != nil {
+		return err
+	}
+	var praos praosContext
+	if err := json.Unmarshal(params, &praos); err != nil {
+		return err
+	}
+	if praos.EpochLength == 0 {
+		return fmt.Errorf("testnet epoch length must be positive")
+	}
 	done := make(chan error, 1)
+	finished := false
 	finish := func(err error) error {
-		done <- err
+		if !finished {
+			finished = true
+			done <- err
+		}
 		return chainsync.ErrStopSyncProcess
 	}
 	out := json.NewEncoder(os.Stdout)
@@ -116,8 +172,13 @@ func observe(socket, target string) error {
 			return nil
 		}),
 		chainsync.WithRollForwardRawFunc(func(_ chainsync.CallbackContext, typ uint, raw []byte, _ chainsync.Tip) error {
+			// ChainSync can deliver a queued block while the connection
+			// closes. The capture ends at the exact tip requested by the runner.
+			if finished {
+				return chainsync.ErrStopSyncProcess
+			}
 			started = true
-			item, err := inspect(typ, raw)
+			item, err := inspect(typ, raw, &praos)
 			if err != nil {
 				return finish(err)
 			}
@@ -165,7 +226,7 @@ func replay() error {
 		if err != nil {
 			return err
 		}
-		item, err := inspect(typ, raw)
+		item, err := inspect(typ, raw, nil)
 		if err != nil {
 			return err
 		}
@@ -187,10 +248,10 @@ func main() {
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "-replay":
 		err = replay()
-	case len(os.Args) == 3:
-		err = observe(os.Args[1], os.Args[2])
+	case len(os.Args) == 4:
+		err = observe(os.Args[1], os.Args[2], os.Args[3])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: observe -replay | SOCKET TIP_HASH")
+		fmt.Fprintln(os.Stderr, "usage: observe -replay | SOCKET TIP_HASH PRAOS_JSON")
 		os.Exit(2)
 	}
 	if err != nil {

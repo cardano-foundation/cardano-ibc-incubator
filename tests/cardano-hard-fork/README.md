@@ -1,17 +1,18 @@
 A user can fund a transfer on Conway and still need to cancel it after a hard fork. This rehearsal for [#1293](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1293) checks whether the original script can spend that output on Dijkstra and whether the Go light client can read the blocks on both sides.
 
-To reproduce the decoder failure from the repository root with just Go, run the following command. `boundary.hex` contains the last Conway block and the first Dijkstra block from the [continuous run](evidence/continuous.json). The replay checks their parent link. It builds and decodes the block opening sent in a client update before checking the raw block. Opening construction currently stops at Dijkstra block 97.
+The default Go client stops at the first Dijkstra block. The [rehearsal runner](dijkstra.py) uses a Go overlay to add the [candidate reader](dijkstra/dijkstra_block.go) and route blocks through it in a temporary build. The module files stay unchanged. Replay the last Conway block and its Dijkstra successor from [the original run](evidence/continuous.json) with that reader.
 
 ```sh
-(cd cosmos/cardano-probabilistic-light-client-core && go run -mod=readonly ../../tests/cardano-hard-fork/observe.go -replay)
+python3 tests/cardano-hard-fork/dijkstra.py run -mod=readonly ../../tests/cardano-hard-fork/observe.go -replay
 ```
 
 The producer advertised protocol 12 in both headers even though the ledger changed from 11 to 12. The [upgrade invariants](../../docs/INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) therefore require independent evidence for which commitment applies.
 
-The headers commit to their bodies differently. Conway hashes four component digests. Dijkstra hashes the encoded body directly. Replacing the witness sets or metadata with a digest would change that input. This check reconstructs both commitments from the captured bytes independently of the IBC decoder.
+The headers commit to their bodies differently. Conway hashes four component digests. Dijkstra hashes the encoded body directly. The rehearsal keeps the existing Conway opening and sends Dijkstra as `[2, header, body]` with the exact original body bytes. There is no saving on witnesses or metadata for Dijkstra. These tests check rejection by the default client and acceptance by the rehearsal binary.
 
 ```sh
 (cd cosmos/cardano-probabilistic-light-client-core && go test -mod=readonly ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/observe_test.go)
+python3 tests/cardano-hard-fork/dijkstra.py test -mod=readonly ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/dijkstra_test.go
 python3 -B -m unittest discover -s tests/cardano-hard-fork
 ```
 
@@ -25,6 +26,14 @@ python3 tests/cardano-hard-fork/rehearse.py /tmp/ibc-restart --restart
 
 The runner creates one local block producer and fresh keys. It uses the offchain packet fixture and `buildTransferIntent` to construct a 2 ADA request with a 3 ADA reserve. It uses `cardano-cli` to fund the request and publish the compiled guard as a reference script. Three DReps and the pool vote for protocol 12. The runner checks the ledger version and the two unspent outputs before cancelling. With `--restart` it first restarts the Cardano node on the same database.
 
-Each run writes the raw ChainSync blocks to `blocks.jsonl` and the outcome to `report.json`. The observer decodes each block using the era supplied by the node. It compares the opening’s block hash, height, transaction IDs and validity flags with ChainSync. It also checks the raw envelope, body commitment and ledger decoder. A rejected block makes the command exit with status `1` after saving the report. The [restart run](evidence/restart.json) and the continuous run both returned the original amount minus the fee. Both failed in `DecodeBlockEnvelope` on the first Dijkstra block. Conway has five outer fields. Dijkstra has a header and a single body.
+Each run writes the raw ChainSync blocks to `blocks.jsonl` and the outcome to `report.json`. The original [continuous](evidence/continuous.json) and [restart](evidence/restart.json) runs first failed at the Dijkstra boundary. The new [continuous](evidence/dijkstra-continuous.json) and [restart](evidence/dijkstra-restart.json) reports include the producer's public key hashes and epoch nonces. Both runs returned the original amount minus the fee.
 
-The channel is a fixture. No packet crossed chains. This exercises cancellation before send and block decoding. Trusted client updates, the Gateway, Hermes, acknowledgements and timeout refunds still need a live channel. [Peras activation](https://cardano.org/roadmap/) is a separate transition.
+The live observer checks every Praos header against the sole producer's keys and the epoch nonce reported by the node. It verifies each opening against the signed header and compares transaction IDs, validity flags and pool events with the complete block. Any rejection makes the runner exit with status `1` after saving the report. The original two-block replay has no nonce data and checks only the block format, commitment and linkage.
+
+The rehearsal covers only the Praos blocks produced in these runs. A block with sub-transactions, a Leios header extension or a certificate in either body field stops verification. Sub-transactions have their own output references and certificate witnesses. They need separate handling before the client can follow their effects. A separate test signs blocks with several test pools. It checks that processing the fork in a single update reaches the same checkpoint as two updates using openings.
+
+```sh
+python3 tests/cardano-hard-fork/dijkstra.py test -mod=readonly -run Dijkstra . ./state
+```
+
+The channel is a fixture. No packet crossed chains. Trusted client updates, the Gateway, Hermes, acknowledgements and timeout refunds still need a live channel. [Peras activation](https://cardano.org/roadmap/) is a separate transition.
