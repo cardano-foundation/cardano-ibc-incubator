@@ -10,8 +10,8 @@ import {
   retryWithBackoff,
   withKupoStringQuantityHeader,
 } from './index';
-import { requireBridgeParameters, requireMaxTxSize } from './protocolParameters';
-import { Lucid } from '@lucid-evolution/lucid';
+import { assertCurrentParameters, assertTransactionLimits, requireBridgeParameters, requireMaxTxSize } from './protocolParameters';
+import { CML, Lucid } from '@lucid-evolution/lucid';
 import { assertExecutionBudget } from './executionBudget';
 
 function protocolParameters(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -71,6 +71,9 @@ describe('Ogmios protocol parameter compatibility', () => {
     assert.equal(changed.collateralPercentage, 190);
     assert.equal(changed.priceMem, 0.02);
     assert.equal(changed.priceStep, 0.0005);
+    assertCurrentParameters(changed, structuredClone(changed));
+    assert.throws(() => assertCurrentParameters(changed, { ...changed, minFeeA: 63 }), /rebuild/);
+    assert.throws(() => assertCurrentParameters(changed, live()), /rebuild/);
   });
 
   it('fails closed on missing fields, incompatible schedules, versions and inexact V3 models', () => {
@@ -91,6 +94,30 @@ describe('Ogmios protocol parameter compatibility', () => {
       assert.throws(() => live({ plutusCostModels: { 'plutus:v3': model } }), /cost model/);
     }
     assert.throws(() => requireMaxTxSize(), /maxTxSize/);
+  });
+
+  it('rechecks actual serialized outputs, including collateral return, at the new ADA price', () => {
+    const outputs = CML.TransactionOutputList.new();
+    const address = CML.Address.from_hex('60' + '11'.repeat(28));
+    const output = CML.TransactionOutput.new(address, CML.Value.from_coin(1_000_000n));
+    outputs.add(output);
+    const body = CML.TransactionBody.new(CML.TransactionInputList.new(), outputs, 200000n);
+    const serialize = () => CML.Transaction.new(body, CML.TransactionWitnessSet.new(), true).to_cbor_hex();
+    assertTransactionLimits(CML, serialize(), live());
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live({ minFeeConstant: 200000 })), /fees/);
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live({ minUtxoDepositCoefficient: 9000 })), /minimum ADA/);
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live({ maxTransactionSize: { bytes: 10 } })), /maxTxSize/);
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live({ maxValueSize: { bytes: 1 } })), /maxValueSize/);
+    const collateral = CML.TransactionInputList.new();
+    for (const index of [0n, 1n]) {
+      collateral.add(CML.TransactionInput.new(CML.TransactionHash.from_hex('aa'.repeat(32)), index));
+    }
+    body.set_collateral_inputs(collateral);
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live({ maxCollateralInputs: 1 })), /maxCollateralInputs/);
+    body.set_total_collateral(300000n);
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live({ collateralPercentage: 200 })), /collateral percentage/);
+    body.set_collateral_return(CML.TransactionOutput.new(address, CML.Value.from_coin(1000n)));
+    assert.throws(() => assertTransactionLimits(CML, serialize(), live()), /minimum ADA/);
   });
 
   it('validates raw execution limits before coercion and final budget checks', () => {

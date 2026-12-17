@@ -13,6 +13,7 @@ import {
 const {
   parseNetwork,
   queryOgmiosJsonRpc,
+  guardLiveSubmissions,
   queryProtocolParametersCompat,
   resolveOgmiosHttpUrl,
   queryLocalSlotConfig,
@@ -529,6 +530,11 @@ try {
   const slotConfig = cardanoNetwork === "Custom"
     ? await queryLocalSlotConfig(ogmiosUrl)
     : SLOT_CONFIG_NETWORK[cardanoNetwork];
+  guardLiveSubmissions(
+    provider,
+    protocolParameters,
+    () => queryProtocolParametersCompat(ogmiosUrl),
+  );
   const lucid = await Lucid(
     provider,
     cardanoNetwork,

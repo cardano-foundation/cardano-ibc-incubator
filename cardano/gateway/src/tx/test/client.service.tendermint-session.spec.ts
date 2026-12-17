@@ -248,6 +248,7 @@ function makeHarness() {
   const lucidService: any = {
     LucidImporter: Lucid,
     lucid: { wallet: () => ({ getUtxos: async () => [utxo('signer-funding')] }) },
+    validateCompletedTransactions: jest.fn().mockResolvedValue(undefined),
     beginWalletSelectionScope: jest.fn().mockReturnValue(1),
     assertWalletSelectionScopeSatisfied: jest.fn(),
     endWalletSelectionScope: jest.fn(),

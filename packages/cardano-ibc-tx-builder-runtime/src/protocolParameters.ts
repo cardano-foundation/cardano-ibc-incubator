@@ -1,5 +1,6 @@
-import type { ProtocolParameters } from '@lucid-evolution/lucid';
-import { parseExecutionLimit } from './executionBudget.ts';
+import { isDeepStrictEqual } from 'node:util';
+import type { CML, ProtocolParameters } from '@lucid-evolution/lucid';
+import { assertExecutionBudget, parseExecutionLimit } from './executionBudget.ts';
 
 function integer(value: unknown, field: string, minimum = 0): number {
   const n = typeof value === 'bigint' || (typeof value === 'string' && /^(0|-?[1-9]\d*)$/.test(value))
@@ -127,4 +128,49 @@ export function requireBridgeParameters(parameters: ProtocolParameters): Protoco
     throw new Error('The bridge requires an active plutus:v3 cost model');
   }
   return parameters;
+}
+
+/** Lucid captures its fee calculator and cost models when it creates the builder.
+ * Mutating the parameters in place would leave those other values stale. */
+export function assertCurrentParameters(builtWith: ProtocolParameters | undefined, current: ProtocolParameters): void {
+  if (!builtWith || !isDeepStrictEqual(builtWith, current)) {
+    throw new Error('Cardano protocol parameters changed. Reinitialize the builder and rebuild the transaction.');
+  }
+}
+
+export function assertTransactionLimits(
+  cml: typeof CML, cbor: string, parameters: ProtocolParameters,
+): void {
+  if (cbor.length / 2 > requireMaxTxSize(parameters)) throw new Error('Transaction exceeds ledger maxTxSize');
+  const tx = cml.Transaction.from_cbor_hex(cbor);
+  const body = tx.body();
+  assertExecutionBudget(tx.witness_set().redeemers(), parameters);
+  // Reference script sizes require resolved UTxOs. The signed bytes alone
+  // establish a lower bound covering the linear and execution fees.
+  const linearFee = cml.LinearFee.new(
+    BigInt(parameters.minFeeA), BigInt(parameters.minFeeB), BigInt(parameters.minFeeRefScriptCostPerByte),
+  );
+  const price = (value: number) => cml.SubCoin.new(BigInt(value * PRICE_SCALE), BigInt(PRICE_SCALE));
+  const prices = cml.ExUnitPrices.new(price(parameters.priceMem), price(parameters.priceStep));
+  if (body.fee() < cml.min_fee(tx, linearFee, prices, 0n)) {
+    throw new Error('Transaction does not cover the ledger size and execution fees');
+  }
+  if ((body.collateral_inputs()?.len() ?? 0) > parameters.maxCollateralInputs) {
+    throw new Error('Transaction exceeds ledger maxCollateralInputs');
+  }
+  const totalCollateral = body.total_collateral();
+  if (totalCollateral !== undefined && totalCollateral * 100n < body.fee() * BigInt(parameters.collateralPercentage)) {
+    throw new Error('Transaction does not cover the ledger collateral percentage');
+  }
+  const checkOutput = (output: CML.TransactionOutput) => {
+    const value = output.amount();
+    if (value.to_cbor_bytes().length > parameters.maxValSize) throw new Error('Output exceeds ledger maxValueSize');
+    if (value.coin() < cml.min_ada_required(output, parameters.coinsPerUtxoByte)) {
+      throw new Error('Output is below the current ledger minimum ADA');
+    }
+  };
+  const outputs = body.outputs();
+  for (let index = 0; index < outputs.len(); index++) checkOutput(outputs.get(index));
+  const change = body.collateral_return();
+  if (change) checkOutput(change);
 }

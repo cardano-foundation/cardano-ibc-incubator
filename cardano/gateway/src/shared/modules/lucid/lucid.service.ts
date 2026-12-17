@@ -1,3 +1,4 @@
+import { assertCurrentParameters, assertTransactionLimits } from '@cardano-ibc/tx-builder-runtime/protocolParameters';
 import { initializeValidatorCache, readValidatorCache, validatorCacheToken, type CacheToken, type ValidatorCache } from '@cardano-ibc/tx-builder-runtime/tendermintCache';
 import type { CachedTendermintConfig } from '../../../config/bridge-manifest';
 import {
@@ -256,6 +257,15 @@ export class LucidService implements OnModuleInit {
       channelUpgradeHandshake: deploymentConfig.validators.spendChannel.refValidator.chan_upgrade_handshake?.refUtxo,
       channelUpgradeFinish: deploymentConfig.validators.spendChannel.refValidator.chan_upgrade_finish?.refUtxo,
     };
+  }
+
+  async validateCompletedTransactions(cbors: string[]): Promise<void> {
+    if (!cbors.length) return;
+    const { provider, protocolParameters } = this.lucid.config();
+    if (!provider) throw new Error('Missing Cardano ledger provider');
+    const current = await provider.getProtocolParameters();
+    assertCurrentParameters(protocolParameters, current);
+    for (const cbor of cbors) assertTransactionLimits(this.LucidImporter.CML, cbor, current);
   }
 
   async onModuleInit(): Promise<void> {

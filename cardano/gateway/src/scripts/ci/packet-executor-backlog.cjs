@@ -70,6 +70,7 @@ async function main() {
   const wrapper = {
     lucid,
     LucidImporter: lib,
+    validateCompletedTransactions: require('../../../dist/shared/modules/lucid/lucid.service.js').LucidService.prototype.validateCompletedTransactions,
     getCurrentLedgerTime: async () => {
       const tip = await rpc('queryNetwork/tip');
       return fixture.clock.zeroTime + (tip.slot - fixture.clock.zeroSlot) * fixture.clock.slotLength;
