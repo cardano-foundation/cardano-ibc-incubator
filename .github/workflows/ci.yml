@@ -1598,6 +1598,21 @@ jobs:
         if: contains(fromJSON('["core", "ibc-go-v8"]'), matrix.module.name)
         run: python3 ../../scripts/test-light-client.py --benchmarks "${PWD##*-}" ./... -run '^TestCardanoCBORBenchmarkFixtures$' -bench . -benchtime=1x
 
+      - name: Rehearse the host software upgrade
+        if: matrix.module.name == 'ibc-go-v8'
+        env:
+          GOWORK: off
+        run: python3 ../../scripts/test-light-client.py --rehearsal v8 -mod=readonly -run '^TestHostSoftwareUpgradeInFlight$' -count=1 .
+
+      - name: Replay the Cardano hard fork
+        if: matrix.module.name == 'core'
+        env:
+          GOWORK: off
+        run: |
+          go test -mod=readonly ../../tests/cardano-hard-fork/observe.go ../../tests/cardano-hard-fork/observe_test.go
+          python3 -B -m unittest discover -s ../../tests/cardano-hard-fork
+          python3 -B -m unittest discover -s ../../tests/injective-probabilistic-lifecycle -p test_rehearse_host_upgrade.py
+
       - name: Enforce deterministic light-client map traversal
         if: contains(fromJSON('["core", "ibc-go-v8", "ibc-go-v10"]'), matrix.module.name)
         env:

@@ -8,15 +8,23 @@ import subprocess
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 CARDANO_MODULE = "08-cardano-probabilistic"
 CARDANO_CLIENT_TYPE = "/ibc.lightclients.probabilistic.v1.ClientState"
 
 
-def query(url):
-    with urlopen(url, timeout=5) as response:
+def query(url, height=None):
+    request = Request(url)
+    if height is not None:
+        request.add_header("x-cosmos-block-height", str(height))
+    with urlopen(request, timeout=5) as response:
+        if height is not None:
+            actual = (response.headers.get("x-cosmos-block-height")
+                      or response.headers.get("grpc-metadata-x-cosmos-block-height"))
+            if actual != str(height):
+                raise ValueError(f"expected Cosmos height {height}, got {actual} at {url}")
         return json.load(response)
 
 
@@ -39,6 +47,63 @@ def wait(probe, timeout, process):
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def state_digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def observe_packet(api, args, height):
+    """Sample one quiet host height. A checkpoint may be newer than the last IBC proof root."""
+    def read(path):
+        return query(api + "/ibc/core/" + path, height)
+
+    port = f"channel/v1/channels/{args.channel}/ports/transfer"
+    channel = read(port)["channel"]
+    if len(channel["connection_hops"]) != 1:
+        raise ValueError("expected one connection on the transfer channel")
+    connection = read("connection/v1/connections/" + channel["connection_hops"][0])["connection"]
+    if channel["state"] != "STATE_OPEN" or connection["state"] != "STATE_OPEN":
+        raise ValueError("expected an open channel and connection")
+    if connection["client_id"] != args.client or not re.fullmatch(rf"{CARDANO_MODULE}-[0-9]+", args.client):
+        raise ValueError("channel does not use the expected Cardano client")
+
+    client = read(f"client/v1/client_states/{args.client}")["client_state"]
+    if client["@type"] != CARDANO_CLIENT_TYPE:
+        raise ValueError(f"packet route uses {client['@type']}, expected {CARDANO_CLIENT_TYPE}")
+    status = read(f"client/v1/client_status/{args.client}")["status"]
+    if status != "Active" or client.get("bootstrap_pending"):
+        raise ValueError(f"expected an active, initialized client, got {status}")
+    proof_height = client["latest_height"]
+    revision = int(proof_height["revision_number"])
+    block = int(proof_height["revision_height"])
+    path = f"client/v1/consensus_states/{args.client}/revision/{revision}/height/{block}"
+    consensus = read(path)["consensus_state"]
+    if consensus["@type"] != "/ibc.lightclients.probabilistic.v1.ConsensusState":
+        raise ValueError("unexpected Cardano consensus state type")
+    if len(base64.b64decode(consensus["ibc_state_root"], validate=True)) != 32:
+        raise ValueError("invalid IBC state root")
+
+    commitment = read(f"{port}/packet_commitments/{args.sequence}")["commitment"]
+    if len(base64.b64decode(commitment, validate=True)) != 32:
+        raise ValueError("invalid packet commitment")
+    next_send = int(read(f"{port}/next_sequence_send")["next_sequence_send"])
+    if next_send <= args.sequence:
+        raise ValueError("next send sequence would reuse a pending packet")
+    return {
+        "channel_id": args.channel, "channel": channel, "connection": connection,
+        "client_type": client["@type"], "client_status": status,
+        "proof_height": proof_height, "client_sha256": state_digest(client),
+        "consensus_sha256": state_digest(consensus), "next_sequence_send": next_send,
+        "sequence": args.sequence, "commitment": commitment,
+    }
+
+
+def check_continuity(before, after):
+    changed = sorted(key for key in before.keys() | after.keys()
+                     if key not in before or key not in after or before[key] != after[key])
+    if changed:
+        raise ValueError(f"IBC state changed during host upgrade ({', '.join(changed)})")
 
 
 def run(args):
@@ -80,27 +145,6 @@ def run(args):
             return False
         raise ValueError(f"unexpected Cardano store query response: {reply}")
 
-    def observe_packet():
-        channel = query(f"{api}/ibc/core/channel/v1/channels/{args.channel}/ports/transfer")["channel"]
-        if len(channel["connection_hops"]) != 1:
-            raise ValueError("expected one connection on the transfer channel")
-        connection = query(f"{api}/ibc/core/connection/v1/connections/{channel['connection_hops'][0]}")["connection"]
-        if channel["state"] != "STATE_OPEN" or connection["state"] != "STATE_OPEN":
-            raise ValueError("expected an open channel and connection")
-        if connection["client_id"] != args.client:
-            raise ValueError("channel does not use the expected client")
-        if not re.fullmatch(rf"{CARDANO_MODULE}-[0-9]+", connection["client_id"]):
-            raise ValueError(f"packet route uses a different client: {connection['client_id']}")
-        client = query(f"{api}/ibc/core/client/v1/client_states/{connection['client_id']}")["client_state"]
-        if client["@type"] != CARDANO_CLIENT_TYPE:
-            raise ValueError(f"packet route uses {client['@type']}, expected {CARDANO_CLIENT_TYPE}")
-        path = f"/ibc/core/channel/v1/channels/{args.channel}/ports/transfer/packet_commitments/{args.sequence}"
-        commitment = query(api + path)["commitment"]
-        if len(base64.b64decode(commitment, validate=True)) != 32:
-            raise ValueError("invalid packet commitment")
-        return {"channel_id": args.channel, "channel": channel, "connection": connection,
-                "client_type": client["@type"], "sequence": args.sequence, "commitment": commitment}
-
     for role in ("old", "candidate"):
         binary = getattr(args, role).resolve(strict=True)
         actual = digest(binary)
@@ -124,7 +168,8 @@ def run(args):
                     if result["old_store_mounted"] != (args.scenario == "populated"):
                         raise ValueError("wrong old Cardano store for this scenario")
                     if args.scenario == "populated":
-                        result["pending_packet"] = observe_packet()
+                        result["snapshot_height"] = old_height
+                        result["pending_packet"] = observe_packet(api, args, old_height)
                     wait(lambda: tip() >= args.height - 1, args.timeout, node)
                     result["old_height"] = tip()
                     if result["old_height"] != args.height - 1:
@@ -150,9 +195,10 @@ def run(args):
                     if str(version) != "2":
                         raise ValueError("expected Cardano module consensus version 2")
                     result["module_version"] = int(version)
-                    if args.scenario == "populated" and observe_packet() != result["pending_packet"]:
-                        raise ValueError("pending packet or route changed during upgrade")
                     result["candidate_height"] = tip()
+                    if args.scenario == "populated":
+                        for height in (args.height, result["candidate_height"]):
+                            check_continuity(result["pending_packet"], observe_packet(api, args, height))
             finally:
                 if node.poll() is None:
                     node.terminate()
