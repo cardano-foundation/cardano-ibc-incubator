@@ -1,0 +1,51 @@
+{
+  "node": "cardano-node 11.2.1 - darwin-aarch64 - ghc-9.6",
+  "cli": "cardano-cli 11.7.0.0 - darwin-aarch64 - ghc-9.6",
+  "before": {
+    "era": "Conway",
+    "protocol_version": {
+      "major": 11,
+      "minor": 0
+    },
+    "epoch": 0
+  },
+  "after": {
+    "era": "Dijkstra",
+    "protocol_version": {
+      "major": 12,
+      "minor": 0
+    },
+    "epoch": 2
+  },
+  "restart_before_cancel": false,
+  "transactions": {
+    "intent": "ce75560d4198d1666fe329f7ec159b8d6bb33b31dc6872242d803c5ac2144cd1",
+    "proposal": "d7984157a51ae4668cb4fb63e73176a786362ffa8d8906265a88352fbab15f02",
+    "votes": "a4d7b1c50d667c7f30614ece04f7c36da45ebebff4a201fa8cf8deb2cf183ebe",
+    "cancel": "e231cc417624a01f69284b257c5cd3760c9d6b4f857026b96b81def3e69cf0f7"
+  },
+  "lovelace": {
+    "funded": 5000000,
+    "returned": 4786776,
+    "fee": 213224
+  },
+  "ibc": {
+    "conway_blocks": 112,
+    "dijkstra_blocks": 7,
+    "first_dijkstra_height": 112,
+    "ibc_failures": 0,
+    "first_failure": null
+  },
+  "praos": {
+    "pool": "96bb30baa1fc2e25112aa659a2b22c75618a61f70cc03d4201cb6f97",
+    "vrf": "a776e2fb583aa73206634694242f399ac3006c9bd3db97f4b29a91b51fafd1f3",
+    "slots_per_kes_period": 129600,
+    "max_kes_evolutions": 60,
+    "epoch_length": 100,
+    "nonces": {
+      "0": "0575aca8942d0df0b0c04bc890b317e717ee2e3740b697e345ca267c88cd4d3a",
+      "1": "c0bd97b8bf4652f7c8d18d52caab095adcf860482341d61a6459d3849f386e97",
+      "2": "19757649d32c7b8078e5fefb9403db68a1a4573f89cab13b3166ac218f4034c3"
+    }
+  }
+}
