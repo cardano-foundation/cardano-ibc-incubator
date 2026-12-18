@@ -417,15 +417,25 @@ async function main() {
       : value,
   );
   let emulator: Lucid.Emulator;
+  const eraSummaries = [
+    {
+      start: { slot: input.slotConfig.zeroSlot, time: { seconds: 0 } },
+      parameters: { slotLength: { milliseconds: input.slotConfig.slotLength }, safeZone: 4_320 },
+    },
+  ];
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>((resolve) => server.once('listening', resolve));
   server.on('connection', (socket) =>
     socket.on('message', (message) => {
       const request = JSON.parse(message.toString());
-      assert.equal(request.method, 'queryNetwork/tip');
-      socket.send(
-        JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { slot: emulator.slot, id: '11'.repeat(32) } }),
-      );
+      let result;
+      if (request.method === 'queryLedgerState/eraSummaries') {
+        result = eraSummaries;
+      } else {
+        assert.equal(request.method, 'queryNetwork/tip');
+        result = { slot: emulator.slot, id: '11'.repeat(32) };
+      }
+      socket.send(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));
     }),
   );
   try {
