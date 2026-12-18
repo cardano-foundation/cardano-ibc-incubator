@@ -1,6 +1,8 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { setImmediate as yieldTurn } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256 } from "@noble/hashes/sha256";
@@ -315,6 +317,125 @@ test("SQLite lane checkpoints reopen current and historical versions without rep
       ).get(key("acks", 1n)),
       ack,
     );
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+async function finishCleanup(db: DatabaseSync) {
+  const pending = db.prepare("SELECT 1 FROM ibc_versioned_nodes WHERE refs = 0 LIMIT 1");
+  for (let i = 0; i < 200 && pending.get(); i++) await yieldTurn();
+  assert.equal(pending.get(), undefined);
+}
+
+test("retention protects live forks and reclaims only unreachable nodes", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "packet-retention-"));
+  const path = join(directory, "history.sqlite");
+  assert.throws(() => new PacketLaneHistoryStore(path, 0), /positive/);
+  let store = new PacketLaneHistoryStore(path, 2);
+  try {
+    const history = store.empty(unit, batchPolicy);
+    const tree = new PacketLaneTree();
+    const initial = transaction(0n, tree.getRoot());
+    history.apply(initial);
+    const publish = (blockNo: number) => store.publish([{
+      unit, batchPolicy, history: history.clone(), blockNo,
+      blockHash: "aa".repeat(32), txIndex: 0,
+    }]);
+    publish(1);
+    const first = receive(1n, initial.outputs[0], tree);
+    history.apply(first);
+    publish(2);
+    const reader = history.at(first.outputs[0]);
+    const fork = reader.clone();
+    fork.set(key("acks", 1n), "cd".repeat(32));
+    const second = receive(2n, first.outputs[0], tree);
+    history.apply(second);
+    publish(3);
+    const third = receive(3n, second.outputs[0], tree);
+    history.apply(third);
+    publish(4);
+    assert.equal(store.find(unit, batchPolicy, first.outputs[0]), undefined);
+    // Let maintenance run with a live historical reader and a speculative fork.
+    await yieldTurn();
+    assert.equal(reader.get(key("acks", 1n)), ack);
+    assert.equal(fork.get(key("acks", 1n)), "cd".repeat(32));
+    assert.equal(fork.tree.count("acks"), 1);
+    const proof = reader.tree.generateProof(key("acks", 1n));
+    const orphan = reader.getRoot();
+    const db = reader.tree.store.db;
+    const rows = () => db.prepare("SELECT count(*) AS n FROM ibc_versioned_nodes").get()!.n;
+    const before = rows();
+    for (let i = 4n; i < 36n; i++) {
+      const proposed = reader.clone();
+      proposed.set(key("receipts", i), "01");
+      proposed.set(key("acks", i), ack);
+      assert.equal(proposed.tree.verifyProof(proposed.tree.generateProof(key("acks", i))), true);
+    }
+    assert.equal(rows(), before);
+    store.close();
+    store = new PacketLaneHistoryStore(path, 1);
+    assert.equal(store.find(unit, batchPolicy, second.outputs[0]), undefined);
+    const last = store.find(unit, batchPolicy, third.outputs[0])!;
+    const recovered = last.history.at(third.outputs[0]);
+    // Closing with pending work must leave enough information to reclaim
+    // the abandoned roots incrementally after the next open.
+    await finishCleanup(recovered.tree.store.db);
+    assert.equal(recovered.tree.count("receipts"), 3);
+    assert.equal(recovered.getRoot(), tree.getRoot());
+    assert.equal(recovered.tree.verifyProof(recovered.tree.generateProof(key("acks", 1n))), true);
+    assert.equal(
+      recovered.tree.store.db.prepare("SELECT hash FROM ibc_versioned_nodes WHERE hash = ?").get(orphan),
+      undefined,
+    );
+    const replay = store.empty(unit, batchPolicy);
+    replay.apply(initial);
+    replay.apply(first);
+    assert.deepEqual(replay.at(first.outputs[0]).tree.generateProof(key("acks", 1n)), proof);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("adding retention to an older file preserves roots shared by two deployments", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "packet-upgrade-"));
+  const path = join(directory, "history.sqlite");
+  const other = "33".repeat(28);
+  let store = new PacketLaneHistoryStore(path);
+  try {
+    const tree = new PacketLaneTree();
+    const initial = transaction(0n, tree.getRoot());
+    const first = receive(1n, initial.outputs[0], tree);
+    for (const policy of [batchPolicy, other]) {
+      const history = store.empty(unit, policy);
+      history.apply(initial);
+      history.apply({ ...first, mintPolicies: [policy] });
+      const checkpoint = {
+        unit, batchPolicy: policy, history, blockNo: 1,
+        blockHash: "aa".repeat(32), txIndex: 0,
+      };
+      store.publish([checkpoint]);
+      store.publish([checkpoint]);
+    }
+    store.close();
+
+    // Recreate the schema used before reference counts were introduced.
+    const old = new DatabaseSync(path);
+    old.exec("DROP INDEX packet_unused_nodes; ALTER TABLE ibc_versioned_nodes DROP COLUMN refs");
+    old.close();
+
+    store = new PacketLaneHistoryStore(path, 1);
+    store.discard(store.find(unit, batchPolicy, first.outputs[0])!);
+    store.close();
+    store = new PacketLaneHistoryStore(path, 1);
+    const saved = store.find(unit, other, first.outputs[0])!;
+    const reader = saved.history.at(first.outputs[0]).tree;
+    await finishCleanup(reader.store.db);
+    assert.equal(reader.verifyProof(reader.generateProof(key("acks", 1n))), true);
+    assert.deepEqual(reader.entriesPage("receipts", 0, 1), [[1n, "01"]]);
+    assert.equal(store.find(unit, batchPolicy, first.outputs[0]), undefined);
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });

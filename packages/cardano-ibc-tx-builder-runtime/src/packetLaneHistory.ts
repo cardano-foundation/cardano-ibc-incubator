@@ -259,7 +259,7 @@ export class PacketLaneHistory {
         "Requested packet lane disagrees with its authenticated history",
       );
     }
-    return this.tree.clone();
+    return new PacketLaneTree(this.tree.tree.fork());
   }
 
   apply(tx: PacketLaneHistoryTransaction): void {
