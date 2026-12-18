@@ -44,7 +44,10 @@ export class PacketMerkleTree {
   constructor(
     readonly store = new IbcTreeNodeStore(new DatabaseSync(":memory:")),
     state?: PacketTreeState,
+    private readonly retain?: (state: PacketTreeState) => object,
+    private pin?: object,
   ) {
+    if (state && retain && !pin) this.pin = retain(state);
     this.primary = new VersionedIbcTree(store, state?.root);
     this.scope = state?.scope;
     const index = (kind: Kind) =>
@@ -73,7 +76,15 @@ export class PacketMerkleTree {
   }
 
   clone(): PacketMerkleTree {
-    return new PacketMerkleTree(this.store, this.state());
+    return new PacketMerkleTree(this.store.clone(), this.state(), this.retain, this.pin);
+  }
+
+  // The reader owns only its changed paths. Keep the original roots pinned
+  // while any of its clones can still read an unchanged subtree.
+  fork(): PacketMerkleTree {
+    return new PacketMerkleTree(
+      this.store.fork(), this.state(), undefined, this.pin,
+    );
   }
 
   getRoot(): string {
@@ -129,6 +140,7 @@ export class PacketMerkleTree {
     this.primary = primary;
     this.indices = { ...this.indices, [parsed.kind]: index };
     this.scope = parsed.scope;
+    if (this.retain) this.pin = this.retain(this.state());
   }
 
   getSiblings(key: string): Buffer[] {

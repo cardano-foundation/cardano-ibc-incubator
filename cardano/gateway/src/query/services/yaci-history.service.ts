@@ -218,7 +218,8 @@ export class YaciHistoryService implements HistoryService {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       path = join(directory, 'packet-lanes.db');
     }
-    return new PacketLaneHistoryStore(path);
+    const limit = process.env.PACKET_LANE_HISTORY_MAX_VERSIONS;
+    return new PacketLaneHistoryStore(path, limit === undefined ? undefined : Number(limit));
   }
 
   async rebuildPacketLaneTreeAtBlock(height: bigint, target: UTxO): Promise<PacketLaneTree> {
@@ -271,6 +272,15 @@ export class YaciHistoryService implements HistoryService {
     const version = packetLaneVersion(target);
     const currentOutput = current?.history.current();
     const exactCurrent = current?.batchPolicy === batchPolicy && currentOutput?.txHash === target.txHash && currentOutput.outputIndex === target.outputIndex;
+    // A rollback can leave a newer, orphaned version outside the lookup
+    // range. It must not evict the canonical head when we publish it again.
+    if (!exactCurrent) {
+      let newer = store.newerAnchor(unit, batchPolicy, version, Number(height));
+      while (newer && (await source.api.block(newer.blockNo))?.hash !== newer.blockHash) {
+        store.discard(newer);
+        newer = store.newerAnchor(unit, batchPolicy, version, Number(height));
+      }
+    }
     const stored = exactCurrent ? undefined : store.find(unit, batchPolicy, target) ?? store.before(unit, batchPolicy, version, Number(height));
     const usableCurrent = current && current.batchPolicy === batchPolicy && current.blockNo <= Number(height) && packetLaneVersion(current.history.current()!) <= version;
     let cached = exactCurrent ? current : usableCurrent && (!stored || packetLaneVersion(currentOutput!) > packetLaneVersion(stored.history.current()!)) ? current : stored;
@@ -296,6 +306,7 @@ export class YaciHistoryService implements HistoryService {
         history.apply(decodePacketLaneHistoryTransaction(tx.cborHex, tx.hash));
         const output = history.current();
         if (output && (previous?.txHash !== output.txHash || previous.outputIndex !== output.outputIndex)) {
+          if (staged.length === store.maxVersions) staged.shift();
           staged.push({ unit, batchPolicy, history: history.clone(), blockNo: tx.block.number, blockHash: tx.block.hash, txIndex: tx.index });
         }
         if (sameTarget()) return { checkpoint: staged[staged.length - 1], staged };

@@ -372,8 +372,19 @@ type VersionedNode = {
 export class IbcTreeNodeStore {
   private readonly select: StatementSync;
   private readonly insert: StatementSync;
+  private readonly changes?: Map<string, VersionedNode>;
+  readonly db: DatabaseSync;
 
-  constructor(readonly db: DatabaseSync) {
+  constructor(base: DatabaseSync | IbcTreeNodeStore) {
+    if (base instanceof IbcTreeNodeStore) {
+      this.db = base.db;
+      this.select = base.select;
+      this.insert = base.insert;
+      this.changes = new Map(base.changes);
+      return;
+    }
+    this.db = base;
+    const db = this.db;
     db.exec(`CREATE TABLE IF NOT EXISTS ibc_versioned_nodes (
       hash TEXT PRIMARY KEY, height INTEGER NOT NULL,
       left_hash TEXT NOT NULL, right_hash TEXT NOT NULL,
@@ -383,12 +394,26 @@ export class IbcTreeNodeStore {
       "SELECT * FROM ibc_versioned_nodes WHERE hash = ?",
     );
     this.insert = db.prepare(
-      "INSERT OR IGNORE INTO ibc_versioned_nodes VALUES (?, ?, ?, ?, ?, ?)",
+      `INSERT OR IGNORE INTO ibc_versioned_nodes
+       (hash, height, left_hash, right_hash, entries, count) VALUES (?, ?, ?, ?, ?, ?)`,
     );
+  }
+
+  fork(): IbcTreeNodeStore {
+    return new IbcTreeNodeStore(this);
+  }
+
+  clone(): IbcTreeNodeStore {
+    return this.changes ? this.fork() : this;
   }
 
   read(digest: string, height: number): VersionedNode | undefined {
     if (digest === EMPTY_HASH) return undefined;
+    const changed = this.changes?.get(digest);
+    if (changed) {
+      if (changed.height !== height) throw new Error("Invalid tree height");
+      return changed;
+    }
     const row = this.select.get(digest);
     if (!row || row.height !== height) {
       throw new Error("Missing or corrupt incremental tree node");
@@ -432,7 +457,9 @@ export class IbcTreeNodeStore {
     const digest = node.height === 0
       ? this.bucketDigest(node.entries)
       : innerHash(node.left, node.right);
-    if (digest !== EMPTY_HASH) {
+    if (this.changes) {
+      if (digest !== EMPTY_HASH) this.changes.set(digest, node);
+    } else if (digest !== EMPTY_HASH) {
       this.insert.run(
         digest,
         node.height,
