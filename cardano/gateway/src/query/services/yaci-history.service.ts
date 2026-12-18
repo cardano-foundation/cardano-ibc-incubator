@@ -221,8 +221,7 @@ export class YaciHistoryService implements HistoryService {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       path = join(directory, 'packet-lanes.db');
     }
-    const limit = process.env.PACKET_LANE_HISTORY_MAX_VERSIONS;
-    return new PacketLaneHistoryStore(path, limit === undefined ? undefined : Number(limit));
+    return new PacketLaneHistoryStore(path);
   }
 
   async rebuildPacketLaneTreeAtBlock(height: bigint, target: UTxO): Promise<PacketLaneTree> {
@@ -300,8 +299,6 @@ export class YaciHistoryService implements HistoryService {
         history.apply(decodePacketLaneHistoryTransaction(tx.cborHex, tx.hash));
         const output = history.current();
         if (output && (previous?.txHash !== output.txHash || previous.outputIndex !== output.outputIndex)) {
-          // A cold replay can span years. Only publish the retained suffix.
-          if (staged.length >= 2 * store.maxVersions) staged.splice(0, store.maxVersions);
           staged.push({ unit, batchPolicy, history: history.clone(), blockNo: tx.block.number, blockHash: tx.block.hash, txIndex: tx.index });
         }
         if (sameTarget()) return { checkpoint: staged[staged.length - 1], staged };

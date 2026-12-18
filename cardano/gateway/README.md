@@ -17,7 +17,7 @@ Transfer packet lists default to 100 records and support pages of up to 4096 rec
 
 The Gateway stores packet history in `packet-lanes.db` under `CONSENSUS_HISTORY_CACHE_DIR` (default `.consensus-history`). The Compose volume preserves it across restarts. Give each Gateway its own file. Set `PACKET_LANE_HISTORY_DB` to override the path or use `:memory:` for ephemeral tests.
 
-`PACKET_LANE_HISTORY_MAX_VERSIONS` limits the number of checkpoints retained per lane (default `256`). Older queries replay from retained Yaci history. The Gateway verifies the original lane output and canonical block before reusing a checkpoint. SQLite reuses pages freed by removing unreferenced nodes. Live receipts and acknowledgements still require space as traffic grows, so monitor the volume. This setting does not prune on-chain history.
+The Gateway verifies the original lane output and canonical block before reusing a checkpoint. The cache can be rebuilt from Yaci history. Retained versions consume disk space as history grows.
 
 The `/health/ready` proof check defaults to 25 seconds. For slower hosted providers, set `GATEWAY_READINESS_PROOF_TIMEOUT_MS` to a positive integer up to `300000`, for example `120000` for two minutes. This bounds the proof evaluation after the live HostState lookup, not the entire HTTP request. A timeout returns HTTP 503 with reason `proof_check_timeout`. It leaves stability unconfirmed and does not mean that the stability thresholds failed. Increasing this deadline does not change proof acceptance rules.
 
