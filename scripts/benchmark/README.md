@@ -35,3 +35,11 @@ Receipts, complete Hermes logs, configs and `report.json` remain in a new direct
 The timer includes Hermes startup and source batch building, signing and inclusion. Channel creation, fee funding and intent admission happen before it starts. Increasing lane occupancy can change builder costs across runs. Actual block timing and indexer delays can vary. Report the individual runs and compare nearby pairs. These runs do not measure delivery on the counterparty, acknowledgements or sustained traffic after a lane fills.
 
 Keep the host awake during the comparison. The driver records both wall and monotonic elapsed time and stops if they differ by more than five seconds or two percent, whichever is larger. This prevents host suspension from silently distorting a run.
+
+## Packet history
+
+After building the local TypeScript packages, run `node scripts/benchmark/packet-history.cjs 2000 live` from the repository root. It generates synthetic receives for one lane in a separate process and saves each checkpoint. Use `cold` in place of `live` to publish once at the end. Append `memory` to use in-memory SQLite.
+
+The `mixed` workload also builds and abandons a speculative receive after each update. It checks overlapping historical proofs every 64 receives and rolls back and replays the latest block every 128 receives.
+
+Replay time excludes fixture generation and Yaci network requests. The benchmark reports peak process RSS and the time to close SQLite. Disk runs also measure the first proof after restart and the remaining cleanup time. File size includes reusable pages. Garbage collection and disk speed affect these results.
