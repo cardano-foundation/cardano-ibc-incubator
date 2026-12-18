@@ -24,7 +24,5 @@ jobs:
         with:
           go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
           cache-dependency-path: cosmos/cardano-probabilistic-light-client-${{ matrix.adapter }}/go.sum
-      - name: Install the documented adapter and core into an external host
-        env:
-          CGO_ENABLED: '0'
+      - name: Test fresh installations and upgrade an existing client
         run: python3 tests/light-client-partner/run.py "${{ matrix.adapter }}"
