@@ -829,13 +829,14 @@ export const LucidClient = {
     );
     const originalSubmitTx = provider.submitTx?.bind(provider);
     if (typeof originalSubmitTx === 'function') {
-      provider.submitTx = async (cbor: string) => {
-        // Wallet witnesses can push a previously checked transaction over the size limit.
-        const current = await provider.getProtocolParameters();
-        assertCurrentParameters(protocolParameters, current);
-        assertTransactionLimits(Lucid.CML, cbor, current);
-        return retryRuntimeProviderOperation(() => originalSubmitTx(cbor), 'Kupmios.submitTx');
-      };
+      provider.submitTx = (cbor: string) =>
+        retryRuntimeProviderOperation(async () => {
+          // A retry can cross a ledger parameter update while waiting for the provider.
+          const current = await provider.getProtocolParameters();
+          assertCurrentParameters(protocolParameters, current);
+          assertTransactionLimits(Lucid.CML, cbor, current);
+          return originalSubmitTx(cbor);
+        }, 'Kupmios.submitTx');
     }
     console.log('[startup] Ogmios protocol parameters loaded');
     console.log(`[startup] Constructing Lucid for network=${network}`);
