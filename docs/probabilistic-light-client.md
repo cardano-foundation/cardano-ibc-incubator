@@ -445,6 +445,8 @@ The Gateway defaults to 50 million gas per certificate verification pass during 
 
 ## Host-Chain Software Upgrades
 
+A Cardano hard fork can break the light client's ability to decode new blocks and require partner chains to deploy a new binary containing an updated verifier.
+
 A Cosmos partner needs a new binary when its Go light client or a linked dependency requires one of these changes.
 
 - Support a new Cardano header, body, transaction or witness encoding, signature scheme or commitment rule.
