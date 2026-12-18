@@ -6,7 +6,7 @@ import { join } from 'path';
 import * as time from '../../../helpers/time';
 import { gatewayDiagnostics } from '../../../helpers/gateway-diagnostics';
 import { LucidClient } from '../lucid.provider';
-import { SLOT_CONFIG_NETWORK } from '@lucid-evolution/lucid';
+import { CML, SLOT_CONFIG_NETWORK } from '@lucid-evolution/lucid';
 
 jest.mock('@lucid-evolution/lucid', () => ({
   ...jest.requireActual('@lucid-evolution/lucid'),
@@ -35,8 +35,11 @@ describe('Lucid provider evaluation diagnostics', () => {
     }
   }
 
-  async function createProvider(evaluateTx: EvaluationProvider['evaluateTx']): Promise<EvaluationProvider> {
-    const provider = { evaluateTx, submitTx: jest.fn() };
+  async function createProvider(
+    evaluateTx: EvaluationProvider['evaluateTx'],
+    submitTx: EvaluationProvider['submitTx'] = jest.fn(),
+  ): Promise<EvaluationProvider> {
+    const provider = { evaluateTx, submitTx };
     jest.spyOn(time, 'queryLocalSlotConfig').mockResolvedValue({ zeroTime: 0, zeroSlot: 0, slotLength: 1000 });
     Kupmios.mockImplementationOnce(() => provider);
     Lucid.mockResolvedValueOnce(provider);
@@ -61,6 +64,33 @@ describe('Lucid provider evaluation diagnostics', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ result: parameters })));
     await expect(provider.submitTx('00')).rejects.toThrow('rebuild');
     await expect(provider.submitTx('00'.repeat(20_001))).rejects.toThrow('maxTxSize');
+  });
+
+  async function setupSubmissionRetry(retryParameters: typeof parameters) {
+    const submit = jest.fn().mockRejectedValueOnce(new Error('ECONNRESET')).mockResolvedValue('tx-hash');
+    const provider = await createProvider(jest.fn(), submit);
+    jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ result: parameters }))
+      .mockResolvedValueOnce(Response.json({ result: retryParameters }));
+
+    const outputs = CML.TransactionOutputList.new();
+    const address = CML.Address.from_hex('60' + '11'.repeat(28));
+    outputs.add(CML.TransactionOutput.new(address, CML.Value.from_coin(1_000_000n)));
+    const body = CML.TransactionBody.new(CML.TransactionInputList.new(), outputs, 200_000n);
+    const cbor = CML.Transaction.new(body, CML.TransactionWitnessSet.new(), true).to_cbor_hex();
+    return { provider, submit, cbor };
+  }
+
+  it('stops before resubmitting when the ledger fee changes during backoff', async () => {
+    const { provider, submit, cbor } = await setupSubmissionRetry({ ...parameters, minFeeConstant: 500_000 });
+    await expect(provider.submitTx(cbor)).rejects.toThrow('rebuild');
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries the same bytes when the ledger parameters are unchanged', async () => {
+    const { provider, submit, cbor } = await setupSubmissionRetry(parameters);
+    await expect(provider.submitTx(cbor)).resolves.toBe('tx-hash');
+    expect(submit.mock.calls).toEqual([[cbor], [cbor]]);
   });
 
   it('passes actual Custom slot timing into Lucid before construction', async () => {
