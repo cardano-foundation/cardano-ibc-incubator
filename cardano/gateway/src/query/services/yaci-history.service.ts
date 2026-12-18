@@ -214,6 +214,9 @@ export class YaciHistoryService implements HistoryService {
   private openPacketLaneStore(): PacketLaneHistoryStore {
     let path = process.env.PACKET_LANE_HISTORY_DB;
     if (!path) {
+      // Although replaying packet history from disk is significantly slower than in memory,
+      // we expect negligible impact on ICS-20 transfer and client update latency because the
+      // additional processing time is small relative to existing settlement and relay intervals.
       const directory = process.env.CONSENSUS_HISTORY_CACHE_DIR || '.consensus-history';
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       path = join(directory, 'packet-lanes.db');
