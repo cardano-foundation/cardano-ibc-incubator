@@ -50,6 +50,7 @@ async function setup() {
   };
   const lucid: any = {
     LucidImporter: Lucid,
+    validateCompletedTransactions: jest.fn().mockResolvedValue(undefined),
     findUtxoAtHostStateNFT: jest.fn().mockResolvedValue({ ...hostRef, datum: 'host', assets: {} }),
     findUtxoByUnit: jest.fn().mockResolvedValue({ datum: 'connection', assets: {} }),
     decodeDatum: jest.fn(async (_datum, type) => type === 'host_state' ? host : connection),
@@ -118,6 +119,7 @@ it('stages the exact channel tree update and OpenTry event until confirmation', 
   const response = await service.channelOpenTry(request);
   expect(response.version).toBe('ics20-1');
   expect(Buffer.from(response.unsigned_tx!.value).toString()).toBe('84a0');
+  expect(lucid.validateCompletedTransactions).toHaveBeenCalledWith(['84a0']);
   const update = pending.peek(txHash)!;
   expect(update).toBeDefined();
   const nextHost = lucid.encode.mock.calls.find(([, type]: unknown[]) => type === 'host_state')[0];
@@ -138,6 +140,15 @@ it('stages the exact channel tree update and OpenTry event until confirmation', 
   await pending.commit(txHash, update as any, confirmedRef);
   expect((await context.store.getAlignedSnapshot()).root).toBe(update.expectedNewRoot);
   expect(pending.peek(txHash)).toBeUndefined();
+});
+
+it('does not stage a tree update or event when ledger validation fails', async () => {
+  const { service, request, context, oldRoot, pending, events, lucid } = await setup();
+  lucid.validateCompletedTransactions.mockRejectedValueOnce(new Error('Cardano protocol parameters changed'));
+  await expect(service.channelOpenTry(request)).rejects.toThrow('Cardano protocol parameters changed');
+  expect(pending.peek(txHash)).toBeUndefined();
+  expect(events.take(txHash)).toBeUndefined();
+  expect((await context.store.getAlignedSnapshot()).root).toBe(oldRoot);
 });
 
 it('leaves the tree and tracking caches unchanged when completion fails', async () => {
