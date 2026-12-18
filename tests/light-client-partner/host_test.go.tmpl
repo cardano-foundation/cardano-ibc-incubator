@@ -19,6 +19,7 @@ import (
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/mithriltest"
 	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	abci "github.com/cometbft/cometbft/abci/types"
+	"github.com/cometbft/cometbft/crypto/ed25519"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	cmttypes "github.com/cometbft/cometbft/types"
 	dbm "github.com/cosmos/cosmos-db"
@@ -47,12 +48,11 @@ func fixture(t *testing.T, name string) []byte {
 	return b
 }
 
-func TestFirstInstallation(t *testing.T) {
-	const chainID = "partner-1"
-	const clientID = cardano.ModuleName + "-0"
-	home := t.TempDir()
-	key := secp256k1.GenPrivKeyFromSecret([]byte("partner"))
-	address := sdk.AccAddress(key.PubKey().Address())
+const chainID = "partner-1"
+const clientID = cardano.ModuleName + "-0"
+
+func bootstrap(t *testing.T) (*cardano.ClientState, *cardano.ConsensusState, []*cardano.ProbabilisticHeader) {
+	t.Helper()
 	var history struct {
 		Client    cardano.ClientState
 		Consensus cardano.ConsensusState
@@ -71,7 +71,6 @@ func TestFirstInstallation(t *testing.T) {
 	cons.PoolRegistry.Epoch = 661
 	cons.PoolProduction.Epoch = 661
 	cons.SettlementCredit.Epoch = 661
-	now := time.Unix(0, int64(cons.Timestamp)).Add(time.Second)
 	var previous struct {
 		ProtocolMessage struct {
 			Parts map[string]string `json:"message_parts"`
@@ -92,53 +91,89 @@ func TestFirstInstallation(t *testing.T) {
 	cs.MithrilEpoch, cs.MithrilAggregateVerificationKey, cs.MithrilProtocolParametersHash = 660, network.AggregateVerificationKey, network.ProtocolParametersHash
 	initial, consensus, steps, err := cardano.BuildBootstrap(dbadapter.Store{DB: dbm.NewMemDB()}, cs, cons, []byte(bootstrapCert))
 	require.NoError(t, err)
+	return initial, consensus, steps
+}
 
-	open := func(installed, upgrade bool) *simapp.SimApp {
-		db, err := dbm.NewGoLevelDB("app", home, nil)
-		require.NoError(t, err)
-		app := simapp.NewSimApp(log.NewNopLogger(), db, nil, false, simtestutil.AppOptionsMap{flags.FlagHome: home}, baseapp.SetChainID(chainID))
-		if installed {
-			app.MountStores(cardano.SharedStoreKey)
-			cardano.RegisterInterfaces(app.InterfaceRegistry())
-			REGISTER_MODULE()
-			mod = mod.WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
-				return app.CommitMultiStore().GetCommitKVStore(cardano.SharedStoreKey).Iterator(nil, nil)
-			})
-			app.ModuleManager.Modules[cardano.ModuleName] = mod
-			app.BasicModuleManager[cardano.ModuleName] = mod.AppModuleBasic
-			app.ModuleManager.SetOrderInitGenesis(append(app.ModuleManager.OrderInitGenesis, cardano.ModuleName)...)
-			app.ModuleManager.SetOrderExportGenesis(append(app.ModuleManager.OrderExportGenesis, cardano.ModuleName)...)
-			mod.RegisterServices(app.Configurator())
-		}
-		if upgrade {
-			app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(2, &storetypes.StoreUpgrades{Added: []string{cardano.ModuleName}}))
-		}
-		if !installed {
-			app.SetInitChainer(func(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
-				response, err := app.InitChainer(ctx, req)
-				if err == nil {
-					params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
-					params.AllowedClients = append(params.AllowedClients, cardano.ModuleName)
-					app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
-				}
-				return response, err
-			})
-		}
-		require.NoError(t, app.LoadLatestVersion())
-		return app
+func openHost(t *testing.T, home string, installed, upgrade bool) *simapp.SimApp {
+	t.Helper()
+	db, err := dbm.NewGoLevelDB("app", home, nil)
+	require.NoError(t, err)
+	app := simapp.NewSimApp(log.NewNopLogger(), db, nil, false, simtestutil.AppOptionsMap{flags.FlagHome: home}, baseapp.SetChainID(chainID))
+	if installed {
+		app.MountStores(cardano.SharedStoreKey)
+		cardano.RegisterInterfaces(app.InterfaceRegistry())
+		REGISTER_MODULE()
+		mod = mod.WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+			return app.CommitMultiStore().GetCommitKVStore(cardano.SharedStoreKey).Iterator(nil, nil)
+		})
+		app.ModuleManager.Modules[cardano.ModuleName] = mod
+		app.BasicModuleManager[cardano.ModuleName] = mod.AppModuleBasic
+		app.ModuleManager.SetOrderInitGenesis(append(app.ModuleManager.OrderInitGenesis, cardano.ModuleName)...)
+		app.ModuleManager.SetOrderExportGenesis(append(app.ModuleManager.OrderExportGenesis, cardano.ModuleName)...)
+		mod.RegisterServices(app.Configurator())
 	}
-	app := open(false, false)
-	validator := cmttypes.NewMockPV()
-	pk, err := validator.GetPubKey()
-	require.NoError(t, err)
-	validators := cmttypes.NewValidatorSet([]*cmttypes.Validator{cmttypes.NewValidator(pk, 1)})
-	genesis, err := simtestutil.GenesisStateWithValSet(app.AppCodec(), app.DefaultGenesis(), validators, []authtypes.GenesisAccount{authtypes.NewBaseAccount(address, key.PubKey(), 0, 0)}, banktypes.Balance{Address: address.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1000000000))})
-	require.NoError(t, err)
-	raw, err := json.Marshal(genesis)
-	require.NoError(t, err)
+	if upgrade {
+		app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(2, &storetypes.StoreUpgrades{Added: []string{cardano.ModuleName}}))
+	}
+	if !installed {
+		app.SetInitChainer(func(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
+			response, err := app.InitChainer(ctx, req)
+			if err == nil {
+				params := app.IBCKeeper.ClientKeeper.GetParams(ctx)
+				params.AllowedClients = append(params.AllowedClients, cardano.ModuleName)
+				app.IBCKeeper.ClientKeeper.SetParams(ctx, params)
+			}
+			return response, err
+		})
+	}
+	require.NoError(t, app.LoadLatestVersion())
+	return app
+}
 
-	_, err = app.InitChain(&abci.RequestInitChain{ChainId: chainID, Time: now, ConsensusParams: simtestutil.DefaultConsensusParams, AppStateBytes: raw})
-	require.NoError(t, err)
+// Compare the committed stores before the first transaction in the new
+// binary. This also covers client metadata outside the consensus state.
+type checkpoint struct {
+	Time                  time.Time
+	Height                int64
+	ClientID              string
+	IBCRoot, SnapshotRoot []byte
+}
+
+func inspect(t *testing.T, app *simapp.SimApp, ctx sdk.Context) checkpoint {
+	t.Helper()
+	keeper := app.IBCKeeper.ClientKeeper
+	stored, found := keeper.GetClientState(ctx, clientID)
+	require.True(t, found)
+	client := stored.(*cardano.ClientState)
+	require.NoError(t, client.Validate())
+	require.False(t, client.BootstrapPending)
+	require.Equal(t, uint64(661), client.MithrilEpoch)
+	consensus, found := keeper.GetClientConsensusState(ctx, clientID, client.GetLatestHeight())
+	require.True(t, found)
+	require.NoError(t, consensus.ValidateBasic())
+
+	stores := app.CommitMultiStore()
+	snapshots := stores.GetCommitKVStore(cardano.SharedStoreKey)
+	it := snapshots.Iterator(nil, nil)
+	require.True(t, it.Valid(), "expected stored Cardano snapshots")
+	require.NoError(t, it.Close())
+	return checkpoint{
+		Time: ctx.BlockTime(), Height: app.LastBlockHeight(), ClientID: clientID,
+		IBCRoot:      stores.GetCommitKVStore(app.GetKey("ibc")).LastCommitID().Hash,
+		SnapshotRoot: snapshots.LastCommitID().Hash,
+	}
+}
+
+func TestHost(t *testing.T) {
+	home := os.Getenv("PARTNER_HOME")
+	require.NotEmpty(t, home)
+	record := filepath.Join(home, "checkpoint.json")
+	key := secp256k1.GenPrivKeyFromSecret([]byte("partner"))
+	address := sdk.AccAddress(key.PubKey().Address())
+	pk := ed25519.GenPrivKeyFromSecret([]byte("validator")).PubKey()
+	validators := cmttypes.NewValidatorSet([]*cmttypes.Validator{cmttypes.NewValidator(pk, 1)})
+	var app *simapp.SimApp
+	var now time.Time
 	commit := func(txs ...[]byte) *abci.ResponseFinalizeBlock {
 		t.Helper()
 		now = now.Add(time.Second)
@@ -148,10 +183,6 @@ func TestFirstInstallation(t *testing.T) {
 		require.NoError(t, err)
 		return response
 	}
-	commit()
-	require.NoError(t, app.Close())
-	app = open(true, true)
-	commit()
 	ctx := func() sdk.Context {
 		return app.NewUncachedContext(false, cmtproto.Header{ChainID: chainID, Height: app.LastBlockHeight(), Time: now})
 	}
@@ -167,17 +198,49 @@ func TestFirstInstallation(t *testing.T) {
 		result := response.TxResults[0]
 		require.Zero(t, result.Code, result.Log)
 	}
-	create, err := clienttypes.NewMsgCreateClient(initial, consensus, address.String())
-	require.NoError(t, err)
-	send(create)
-	for _, step := range steps {
-		msg, err := clienttypes.NewMsgUpdateClient(clientID, step, address.String())
+
+	switch os.Getenv("PARTNER_PHASE") {
+	case "install":
+		initial, consensus, steps := bootstrap(t)
+		now = time.Unix(0, int64(consensus.Timestamp)).Add(time.Second)
+		app = openHost(t, home, false, false)
+		genesis, err := simtestutil.GenesisStateWithValSet(app.AppCodec(), app.DefaultGenesis(), validators, []authtypes.GenesisAccount{authtypes.NewBaseAccount(address, key.PubKey(), 0, 0)}, banktypes.Balance{Address: address.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1000000000))})
 		require.NoError(t, err)
-		send(msg)
+		raw, err := json.Marshal(genesis)
+		require.NoError(t, err)
+
+		_, err = app.InitChain(&abci.RequestInitChain{ChainId: chainID, Time: now, ConsensusParams: simtestutil.DefaultConsensusParams, AppStateBytes: raw})
+		require.NoError(t, err)
+		commit()
+		require.NoError(t, app.Close())
+		app = openHost(t, home, true, true)
+		commit()
+		create, err := clienttypes.NewMsgCreateClient(initial, consensus, address.String())
+		require.NoError(t, err)
+		send(create)
+		for _, step := range steps {
+			msg, err := clienttypes.NewMsgUpdateClient(clientID, step, address.String())
+			require.NoError(t, err)
+			send(msg)
+		}
+
+		raw, err = json.Marshal(inspect(t, app, ctx()))
+		require.NoError(t, err)
+		require.NoError(t, app.Close())
+		require.NoError(t, os.WriteFile(record, raw, 0600))
+		return
+	case "resume":
+		raw, err := os.ReadFile(record)
+		require.NoError(t, err)
+		var before checkpoint
+		require.NoError(t, json.Unmarshal(raw, &before))
+		now = before.Time
+		app = openHost(t, home, true, false)
+		defer func() { require.NoError(t, app.Close()) }()
+		require.Equal(t, before, inspect(t, app, ctx()))
+	default:
+		t.Fatal("expected install or resume")
 	}
-	require.NoError(t, app.Close())
-	app = open(true, false)
-	defer func() { require.NoError(t, app.Close()) }()
 	send(&cardano.MsgContinueClient{Signer: address.String(), ClientId: clientID, Operation: state.ObservationCleanup})
 	cert := fixture(t, "mithril/mainnet-epoch-661-certificate.json.gz")
 	msg, err := clienttypes.NewMsgUpdateClient(clientID, &cardano.MithrilStakeCertificates{Certificates: []string{string(cert)}}, address.String())

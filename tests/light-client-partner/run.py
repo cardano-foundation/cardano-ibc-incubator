@@ -1,4 +1,4 @@
-"""Run the partner installation from a clean external Go module."""
+"""Build external Cosmos hosts and restart them across Cardano client versions."""
 import argparse
 import json
 import os
@@ -12,46 +12,109 @@ ROOT = HERE.parents[1]
 PREFIX = "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("adapter", choices=("v8", "v10"))
-    parser.add_argument("--revision", help="test a candidate commit in place of the published pins")
-    args = parser.parse_args()
-    adapter = args.adapter
+def documented_pins(adapter):
     readme = (ROOT / f"cosmos/cardano-probabilistic-light-client-{adapter}/README.md").read_text()
     pins = []
     for module in (adapter, "core"):
         path = PREFIX + module
         pin, = re.findall(r"^\s*" + re.escape(path) + r"@([\w.-]+)", readme, re.M)
-        pins.append(path + "@" + (args.revision or pin))
+        pins.append(path + "@" + pin)
+    return pins
 
+
+def checkout_proxy(proxy, modules):
+    # A fork's commit may be unavailable from the upstream module paths. Serve
+    # its files as modules so Go ignores the adapter's local replace directive.
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    # Sort above the adapter's published core dependency and isolate Go cache entries by commit.
+    version = "v1.999.0-checkout.g" + commit
+    for module in modules:
+        tree = f"{commit}:cosmos/{module.split('/')[-1]}"
+        directory = proxy / module / "@v"
+        directory.mkdir(parents=True)
+        (directory / "list").write_text(version + "\n")
+        (directory / f"{version}.info").write_text(json.dumps({"Version": version}))
+        (directory / f"{version}.mod").write_bytes(subprocess.check_output(
+            ["git", "show", tree + "/go.mod"], cwd=ROOT))
+        subprocess.run(["git", "archive", "--format=zip", f"--prefix={module}@{version}/",
+                        "-o", directory / f"{version}.zip", tree], cwd=ROOT, check=True)
+    return version
+
+
+def host_source(adapter):
     register = "mod := cardano.NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper)"
     if adapter == "v10":
         register = """keeper := app.IBCKeeper.ClientKeeper
         client := cardano.NewLightClientModule(app.AppCodec(), keeper.GetStoreProvider())
         keeper.AddRoute(cardano.ModuleName, &client)
         mod := cardano.NewAppModule(client)"""
+    return (HERE / "host_test.go.tmpl").read_text().replace("ADAPTER", adapter).replace("REGISTER_MODULE()", register)
 
-    env = dict(os.environ, GOWORK="off", PARTNER_FIXTURES=str(ROOT / "cosmos/cardano-probabilistic-light-client-core/testdata"))
+
+def build_host(directory, adapter, pins, env):
+    directory.mkdir()
+    binary = directory / "host.test"
+    modules = [pin.split("@")[0] for pin in pins]
+
+    def go(*args):
+        subprocess.run(["go", *args], cwd=directory, env=env, check=True)
+
+    def versions(queries):
+        return [subprocess.check_output(["go", "list", "-m", "-f", "{{.Version}}", query],
+                                        cwd=directory, env=env, text=True).strip() for query in queries]
+
+    print(f"Building {directory.name} host with {', '.join(pins)}", flush=True)
+    go("mod", "init", "example.org/cardano-partner")
+    go("get", *pins)
+    selected = versions(pins)
+    if versions(modules) != selected:
+        raise RuntimeError("go get changed a requested module version")
+    (directory / "partner.go").write_text(f'package partner\n\nimport _ "{modules[0]}"\n')
+    go("build", "-mod=readonly", ".")
+
+    # Only the on-disk SimApp needs this SDK override. Without it even an
+    # unmodified SimApp fails to reopen empty IAVL stores on its first restart.
+    go("mod", "edit", "-replace=github.com/syndtr/goleveldb=github.com/syndtr/goleveldb@v1.0.1-0.20210819022825-2ae1ddf74ef7")
+    (directory / "host_test.go").write_text(host_source(adapter))
+    go("mod", "tidy")
+    if versions(modules) != selected:
+        raise RuntimeError("SimApp changed a requested module version")
+    go("test", "-mod=readonly", "-c", "-o", binary, ".")
+    return binary
+
+
+def rehearse(label, old, new):
+    print(label, flush=True)
+    with tempfile.TemporaryDirectory() as home:
+        env = dict(os.environ, PARTNER_HOME=home,
+                   PARTNER_FIXTURES=str(ROOT / "cosmos/cardano-probabilistic-light-client-core/testdata"))
+        for binary, phase in ((old, "install"), (new, "resume")):
+            subprocess.run([binary, "-test.v"], cwd=home, env=dict(env, PARTNER_PHASE=phase), check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("adapter", choices=("v8", "v10"))
+    parser.add_argument("--revision", help="use a published candidate revision instead of the checked-out commit")
+    args = parser.parse_args()
+    pins = documented_pins(args.adapter)
+    modules = [pin.split("@")[0] for pin in pins]
+    env = dict(os.environ, GOWORK="off", CGO_ENABLED="0")
     with tempfile.TemporaryDirectory() as tmp:
-        def go(*args):
-            subprocess.run(["go", *args], env=env, cwd=tmp, check=True)
+        root = Path(tmp)
+        documented = build_host(root / "documented", args.adapter, pins, env)
+        rehearse("Documented installation", documented, documented)
 
-        go("mod", "init", "example.org/cardano-partner")
-        # Both SDK SimApps pin this GoLevelDB revision for reopening empty IAVL stores.
-        go("mod", "edit", "-replace=github.com/syndtr/goleveldb=github.com/syndtr/goleveldb@v1.0.1-0.20210819022825-2ae1ddf74ef7")
-        def versions(queries):
-            return [json.loads(subprocess.check_output(["go", "list", "-m", "-json", q], cwd=tmp, env=env))["Version"]
-                    for q in queries]
-
-        go("get", *pins)
-        selected = versions(pins)
-        source = (HERE / "host_test.go.tmpl").read_text().replace("ADAPTER", adapter).replace("REGISTER_MODULE()", register)
-        (Path(tmp) / "host_test.go").write_text(source)
-        go("mod", "tidy")
-        if versions([pin.split("@")[0] for pin in pins]) != selected:
-            raise RuntimeError("host dependency resolution changed a documented module version")
-        go("test", "-mod=readonly", "-count=1", "-v", ".")
+        revision = args.revision
+        if not revision:
+            proxy = root / "proxy"
+            revision = checkout_proxy(proxy, modules)
+            defaults = json.loads(subprocess.check_output(["go", "env", "-json", "GOPROXY", "GONOSUMDB"], env=env))
+            env["GOPROXY"] = proxy.as_uri() + "," + defaults["GOPROXY"]
+            env["GONOSUMDB"] = ",".join(filter(None, [defaults["GONOSUMDB"], *modules]))
+        candidate = build_host(root / "candidate", args.adapter, [m + "@" + revision for m in modules], env)
+        rehearse("Candidate installation", candidate, candidate)
+        rehearse("Upgrade from documented versions to candidate", documented, candidate)
 
 
 if __name__ == "__main__":
