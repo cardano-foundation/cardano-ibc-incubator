@@ -80,7 +80,9 @@ export async function createYanoPacketFixture(prepare = false) {
     await Deno.readTextFile(Deno.env.get("YANO_GENESIS")!),
   );
   const eraSummaries = [{
+    start: { slot: clock.zeroSlot, time: { seconds: 0 } },
     parameters: {
+      slotLength: { milliseconds: clock.slotLength },
       safeZone: Math.ceil(3 * genesis.securityParam / genesis.activeSlotsCoeff),
     },
   }];
