@@ -98,16 +98,18 @@ function receive(
   tree: PacketLaneTree,
   sequence = version,
   legacy = false,
+  amount = "1",
+  expectedAck = ack,
 ) {
   tree.set(key("receipts", sequence), "01");
-  tree.set(key("acks", sequence), ack);
+  tree.set(key("acks", sequence), expectedAck);
   const packet = record(
     sequence,
     fromText("transfer"),
     fromText("channel-7"),
     fromText("transfer"),
     fromText("channel-0"),
-    fromText("payload"),
+    fromText(JSON.stringify({ denom: "inj", amount, sender: "alice", receiver: "bob" })),
     record(0n, 0n),
     1n,
   );
@@ -132,6 +134,17 @@ test("packet history replays both packet references and historical full mutation
   const compact = receive(2n, legacy.outputs[0], tree);
   history.apply(compact);
   assert.equal(history.at(compact.outputs[0]).tree.size(), 4);
+});
+
+test("replay binds the error to the proven packet amount", () => {
+  const history = new PacketLaneHistory(unit, batchPolicy);
+  const tree = new PacketLaneTree();
+  const initial = transaction(0n, tree.getRoot());
+  history.apply(initial);
+  const error = toHex(sha256(fromHex(fromText('{"error":"Cardano voucher mint limit exceeded"}'))));
+  const tx = receive(1n, initial.outputs[0], tree, 1n, false, "9223372036854775808", error);
+  history.apply(tx);
+  assert.equal(history.at(tx.outputs[0]).tree.get(key("acks", 1n))?.toString("hex"), error);
 });
 
 test("packet history rejects invalid canonical packet indexes without poisoning its checkpoint", () => {

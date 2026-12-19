@@ -25,3 +25,19 @@ export function addVoucherBurn(
   }
   mint[unit] = total;
 }
+
+// These exact bytes are committed by the packet lane validator and relayed
+// to the sender. A return releases escrow and has no voucher mint limit.
+export const VOUCHER_LIMIT_ACK =
+  '{"error":"Cardano voucher mint limit exceeded"}';
+
+export function receiveAcknowledgement(
+  sourcePort: string,
+  sourceChannel: string,
+  data: { denom: string; amount: string },
+) {
+  return !data.denom.startsWith(`${sourcePort}/${sourceChannel}/`) &&
+      BigInt(data.amount) > MAX_VOUCHER_MINT
+    ? VOUCHER_LIMIT_ACK
+    : '{"result":"AQ=="}';
+}

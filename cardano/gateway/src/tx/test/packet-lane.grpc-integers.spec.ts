@@ -24,6 +24,7 @@ const requestFromWire = (service: string, method: string, request: unknown): any
 
 describe('packet lane protobuf integer boundary', () => {
   let service: PacketLaneService;
+  const prepareOnChainInsert = jest.fn().mockResolvedValue({ kind: 'existing' });
   let resolvedHeights: unknown[];
   const sequence = '9007199254740993';
   const timestamp = '1786989929123456789';
@@ -46,7 +47,7 @@ describe('packet lane protobuf integer boundary', () => {
     };
     service = new PacketLaneService(
       {} as any, lucid as any, {} as any,
-      { prepareOnChainInsert: jest.fn().mockResolvedValue({ kind: 'existing' }) } as any,
+      { prepareOnChainInsert } as any,
       {} as any, {} as any,
     );
     jest.spyOn(service, 'deployment').mockResolvedValue({ client: {}, voucherPolicy: 'cd'.repeat(28) } as any);
@@ -56,6 +57,24 @@ describe('packet lane protobuf integer boundary', () => {
       return { type_url: '', value: new Uint8Array([1]) };
     });
     jest.mocked(buildPacketReceive).mockResolvedValue({ tx: {}, input: {} } as any);
+  });
+
+  it('skips voucher registration and metadata on a rejected receive', async () => {
+    prepareOnChainInsert.mockClear();
+    const request = requestFromWire('ibc.core.channel.v1.Msg', 'RecvPacket', {
+      signer: 'signer', proof_height: proofHeight, proof_commitment: Buffer.alloc(0),
+      packet: {
+        sequence, source_port: 'transfer', source_channel: 'channel-7',
+        destination_port: 'transfer', destination_channel: 'channel-0',
+        data: Buffer.from(JSON.stringify({ denom: 'inj', amount: '100000000000000000000', receiver: 'ab'.repeat(28), sender: 'sender' })),
+        timeout_height: { revision_number: '0', revision_height: '0' }, timeout_timestamp: timestamp,
+      },
+    });
+    jest.mocked(buildPacketReceive).mockResolvedValueOnce({
+      tx: {}, input: {}, acknowledgement: '{"error":"Cardano voucher mint limit exceeded"}',
+    } as any);
+    await service.settle(request, 'receive');
+    expect(prepareOnChainInsert).not.toHaveBeenCalled();
   });
 
   it('preserves uint64 packet values and resolves the real history key after gRPC decoding', async () => {

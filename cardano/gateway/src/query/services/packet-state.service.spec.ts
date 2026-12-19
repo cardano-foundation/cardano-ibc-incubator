@@ -73,17 +73,9 @@ function fixture() {
 }
 
 describe('canonical packet query state', () => {
-  it('emits both packet events for a successful acknowledgement batch', async () => {
+  function eventService(operation: Datum) {
     const batchPolicy = 'batch', channelPolicy = 'channel';
-    const ack = (sequence: bigint) => {
-      const packet = new Datum([sequence, 'transfer', 'channel-0', 'transfer', 'channel-7', 'data', new Datum([0n, 0n]), 1n]);
-      const operation = new Datum([packet]);
-      operation.index = 1;
-      return operation;
-    };
-    const batch = new Datum([[ack(1n), ack(2n)]]);
-    batch.index = 9;
-    const authorization = new Datum([new Datum([channelPolicy, 'token']), batch, null]);
+    const authorization = new Datum([new Datum([channelPolicy, 'token']), operation, null]);
     const evidence = { txBodyCborHex: '', blockNo: 1, redeemers: [{ type: 'mint', index: 0, data: authorization }] };
     const history = {
       findTransactionEvidenceByHash: jest.fn(async () => evidence),
@@ -102,8 +94,31 @@ describe('canonical packet query state', () => {
       packetState: { batch: { scriptHash: batchPolicy } },
       validators: { mintChannelStt: { scriptHash: channelPolicy } },
     }) };
-    const service = new PacketStateService(config as any, lucid as any, history as any, {} as any);
-    const events = await service.events('tx');
+    return new PacketStateService(config as any, lucid as any, history as any, {} as any);
+  }
+
+  it('emits the voucher error acknowledgement in text and hex for the relayer', async () => {
+    const payload = JSON.stringify({ denom: 'inj', amount: '100000000000000000000' });
+    const packet = new Datum([1n, 'transfer', 'channel-7', 'transfer', 'channel-0', payload, new Datum([0n, 0n]), 1n]);
+    const receive = new Datum([packet]);
+    receive.index = 5;
+    const events = await eventService(receive).events('tx');
+    expect(events.map(event => event.type)).toEqual(['recv_packet', 'write_acknowledgement']);
+    const error = '{"error":"Cardano voucher mint limit exceeded"}';
+    expect(events[1].event_attribute).toContainEqual(expect.objectContaining({ key: 'packet_ack', value: error }));
+    expect(events[1].event_attribute).toContainEqual(expect.objectContaining({ key: 'packet_ack_hex', value: Buffer.from(error).toString('hex') }));
+  });
+
+  it('emits both packet events for a successful acknowledgement batch', async () => {
+    const ack = (sequence: bigint) => {
+      const packet = new Datum([sequence, 'transfer', 'channel-0', 'transfer', 'channel-7', 'data', new Datum([0n, 0n]), 1n]);
+      const operation = new Datum([packet]);
+      operation.index = 1;
+      return operation;
+    };
+    const batch = new Datum([[ack(1n), ack(2n)]]);
+    batch.index = 9;
+    const events = await eventService(batch).events('tx');
     expect(events.map(event => event.type)).toEqual(['acknowledge_packet', 'acknowledge_packet']);
     expect(events.map(event => event.event_attribute.find(item => item.key === 'packet_sequence')?.value))
       .toEqual(['1', '2']);

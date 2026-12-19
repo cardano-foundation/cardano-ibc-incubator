@@ -20,7 +20,13 @@ import {
   sendSequencerTokenName,
 } from "@cardano-ibc/tx-builder/dist/packet-lanes";
 import { stringifyIcs20PacketData } from "@cardano-ibc/tx-builder/dist/ics20-json-codec";
-import { addVoucherBurn, assertVoucherMint } from "./voucherAmounts.ts";
+import {
+  addVoucherBurn,
+  assertVoucherMint,
+  receiveAcknowledgement,
+  VOUCHER_LIMIT_ACK,
+} from "./voucherAmounts.ts";
+export { receiveAcknowledgement, VOUCHER_LIMIT_ACK } from "./voucherAmounts.ts";
 import { PacketLaneTree } from "./packetLaneHistory.ts";
 import { compactStateSiblings } from "./tendermintCache.ts";
 export {
@@ -1431,7 +1437,12 @@ export async function buildPacketReceive(
   const receiptSiblings = tree.getSiblings(receiptKey);
   tree.set(receiptKey, "01");
   const ackSiblings = tree.getSiblings(ackKey);
-  const ack = await sha256(fromText('{"result":"AQ=="}'));
+  const data = JSON.parse(toText(String(packet.fields[5])));
+  const sourcePort = toText(String(packet.fields[1]));
+  const sourceChannel = toText(String(packet.fields[2]));
+  const acknowledgement = receiveAcknowledgement(sourcePort, sourceChannel, data);
+  const rejected = acknowledgement === VOUCHER_LIMIT_ACK;
+  const ack = await sha256(fromText(acknowledgement));
   tree.set(ackKey, ack);
   const updates = [
     record(0n, [
@@ -1441,18 +1452,18 @@ export async function buildPacketReceive(
   ];
   datum.fields[4] = (datum.fields[4] as bigint) + 1n;
   datum.fields[5] = await tree.getRoot();
-  const data = JSON.parse(toText(String(packet.fields[5])));
-  const prefix = `${toText(String(packet.fields[1]))}/${
-    toText(String(packet.fields[2]))
-  }/`;
-
-  addLaneBalance(
-    datum,
-    data.denom.startsWith(prefix)
-      ? data.denom.slice(prefix.length)
-      : `${port}/${channelId}/${data.denom}`,
-    BigInt(data.amount) * (data.denom.startsWith(prefix) ? -1n : 1n),
-  );
+  const prefix = `${sourcePort}/${sourceChannel}/`;
+  const release = data.denom.startsWith(prefix);
+  if (!release && liquidity.length) {
+    throw new Error("Voucher receive must not release escrow");
+  }
+  if (!rejected) {
+    addLaneBalance(
+      datum,
+      release ? data.denom.slice(prefix.length) : `${port}/${channelId}/${data.denom}`,
+      BigInt(data.amount) * (release ? -1n : 1n),
+    );
+  }
   const fields = record(
     ...[data.denom, data.amount, data.sender, data.receiver, data.memo ?? ""]
       .map(fromText),
@@ -1476,7 +1487,7 @@ export async function buildPacketReceive(
     ...await packetReferences(deployment, [
       deployment.batchPolicy,
       guardScriptHash(deployment),
-    ], { voucher: !data.denom.startsWith(prefix) }),
+    ], { voucher: !release && !rejected }),
   ])
     .collectFrom([input], encode(variant(3)))
     .pay.ToContract(deployment.guardAddress, {
@@ -1484,7 +1495,7 @@ export async function buildPacketReceive(
       value: encode(datum),
     }, input.assets)
     .validFrom(validFrom).validTo(validTo);
-  if (data.denom.startsWith(prefix)) {
+  if (release) {
     tx = await releaseLiquidity(
       lucid,
       deployment,
@@ -1498,10 +1509,7 @@ export async function buildPacketReceive(
       data.receiver,
       liquidity,
     );
-  } else {
-    if (liquidity.length) {
-      throw new Error("Voucher receive must not release escrow");
-    }
+  } else if (!rejected) {
     tx = voucherPayment(
       lucid,
       deployment,
@@ -1523,6 +1531,7 @@ export async function buildPacketReceive(
   return {
     tx: await authorizeOperation(tx, deployment, operation, mint, [proof]),
     input,
+    acknowledgement,
   };
 }
 

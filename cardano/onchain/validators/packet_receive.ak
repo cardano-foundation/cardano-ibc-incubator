@@ -37,7 +37,10 @@ validator packet_receive(
         packet.source_port,
         packet.source_channel,
         data.denom,
-      ) || packet_config.issuance_open(transaction, config.host_policy)
+      ) || packet_batch.oversized_voucher(packet, data) || packet_config.issuance_open(
+        transaction,
+        config.host_policy,
+      )
     let op =
       Receive { packet, data, proof_height, proof_index, lane, liquidity_refs }
     packet_batch.validate_receive(

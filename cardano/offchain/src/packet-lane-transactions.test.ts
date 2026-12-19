@@ -2101,6 +2101,76 @@ function checkpoint(
   f.deployment.client.datum = encode(client);
 }
 
+Deno.test("an oversized voucher receive records a provable error once without minting", async () => {
+  const f = await packetLaneFixture(1, 1);
+  const wallet = await f.wallet(true);
+  const timeout = BigInt(f.emulator.now() + 3_600_000) * 1_000_000n;
+  const payload = fromText(JSON.stringify({
+    denom: "inj",
+    amount: "100000000000000000000",
+    sender: "inj1sender",
+    receiver:
+      getAddressDetails(await wallet.wallet().address()).paymentCredential!
+        .hash,
+    memo: "",
+  }));
+  const packet = record(
+    1n,
+    fromText("transfer"),
+    fromText("channel-7"),
+    fromText("transfer"),
+    fromText("channel-0"),
+    payload,
+    record(0n, 0n),
+    timeout,
+  );
+  const proof = await membershipProof(
+    fromText("commitments/ports/transfer/channels/channel-7/sequences/1"),
+    await sha256(
+      timeout.toString(16).padStart(16, "0") + "00".repeat(16) +
+        await sha256(payload),
+    ),
+  );
+  const height = record(1n, 19n);
+  checkpoint(f, height, proof.root);
+  const receive = () =>
+    buildPacketReceive(
+      wallet,
+      f.deployment,
+      packet,
+      height,
+      proof.proof,
+      [],
+      f.emulator.now(),
+      f.emulator.now() + 60_000,
+    );
+  const { tx, input } = await receive();
+  const signed = await signMeasured(wallet, tx, "oversized voucher error");
+  const mint = signed.toTransaction().body().mint()!;
+  for (let i = 0; i < mint.keys().len(); i++) {
+    assert(mint.keys().get(i).to_hex() !== f.deployment.voucherPolicy);
+  }
+  await submitReconciled(f, wallet, signed);
+  const unit = Object.keys(input.assets).find((unit) =>
+    unit.startsWith(f.deployment.statePolicy)
+  )!;
+  const output = await wallet.utxoByUnit(unit);
+  const balances = (utxo: UTxO) =>
+    (Data.from(utxo.datum!) as Constr<Data>).fields[11];
+  assertEquals(balances(output), balances(input));
+  f.packetHistory.reset();
+  const { tree } = await f.packetHistory.resolve(f.deployment, output);
+  const suffix = "ports/transfer/channels/channel-0/sequences/1";
+  assertEquals(tree.get(`receipts/${suffix}`)?.toString("hex"), "01");
+  const ack = tree.generateProof(`acks/${suffix}`);
+  assert(tree.verifyProof(ack));
+  assertEquals(
+    ack.value.toString("hex"),
+    await sha256(fromText('{"error":"Cardano voucher mint limit exceeded"}')),
+  );
+  await assertRejects(receive, Error, "already received");
+});
+
 for (const firstSeen of [false, true]) {
   Deno.test(`${firstSeen ? "first-seen" : "existing"} vouchers reserve full-channel accounting capacity through burn and refund`, async () => {
     const f = await packetLaneFixture();

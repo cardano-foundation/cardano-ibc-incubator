@@ -35,7 +35,7 @@ function generate(count) {
       tree.set(key('receipts', n), '01')
       tree.set(key('acks', n), ack)
       const packet = record(n, fromText('transfer'), fromText('channel-7'), fromText('transfer'),
-        fromText('channel-0'), fromText('payload'), record(0n, 0n), 1n)
+        fromText('channel-0'), fromText('{"denom":"inj","amount":"1","sender":"alice","receiver":"bob"}'), record(0n, 0n), 1n)
       const update = record(record(previous, 0n), [record(0n, [])])
       const operation = new Constr(5, [packet, record(), record(1n, n), record(), update, []])
       redeemers.push({ type: 'mint', index: 0, data: Data.to(record(record('', ''), operation, record())) })

@@ -51,6 +51,7 @@ import {
   GrpcInternalException,
   GrpcNotFoundException,
 } from '~@/exception/grpc_exceptions';
+import { VOUCHER_LIMIT_ACK } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { IbcTreeStateStore } from '../../shared/helpers/ibc-state-root';
 import { serializeExistenceProof, serializeNonExistenceProof } from '../../shared/helpers/ics23-proof-serialization';
 import { HISTORY_SERVICE, HistoryService } from './history.service';
@@ -66,6 +67,10 @@ import {
 
 const SUCCESS_ACKNOWLEDGEMENT_HEX = convertString2Hex(JSON.stringify({ result: ACK_RESULT }));
 const SUCCESS_ACKNOWLEDGEMENT_COMMITMENT = hashSHA256(SUCCESS_ACKNOWLEDGEMENT_HEX).toLowerCase();
+const TRANSFER_ACKS = new Map([
+  [SUCCESS_ACKNOWLEDGEMENT_COMMITMENT, SUCCESS_ACKNOWLEDGEMENT_HEX],
+  [hashSHA256(convertString2Hex(VOUCHER_LIMIT_ACK)).toLowerCase(), convertString2Hex(VOUCHER_LIMIT_ACK)],
+]);
 
 @Injectable()
 export class PacketService {
@@ -299,9 +304,9 @@ export class PacketService {
         options.queryHeight,
       );
       if (!value) throw new GrpcNotFoundException('Packet acknowledgement not found');
-      if (value !== SUCCESS_ACKNOWLEDGEMENT_COMMITMENT)
-        throw new GrpcInternalException('Acknowledgement preimage unavailable');
-      return { acknowledgement: Buffer.from(SUCCESS_ACKNOWLEDGEMENT_HEX, 'hex'), ...proof };
+      const preimage = TRANSFER_ACKS.get(value);
+      if (!preimage) throw new GrpcInternalException('Acknowledgement preimage unavailable');
+      return { acknowledgement: Buffer.from(preimage, 'hex'), ...proof };
     }
 
     const { channel_id: channelId, port_id: portId, sequence } = validQueryPacketAcknowledgementParam(request);
