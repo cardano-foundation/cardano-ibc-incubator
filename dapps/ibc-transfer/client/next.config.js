@@ -6,11 +6,6 @@ const { access, copyFile, mkdir, symlink } = require('fs/promises');
 const basePath =
   process?.env?.BASE_PATH || process?.env?.IBC_TRANSFER_BASE_PATH || '';
 
-// Avoid bundling optional native `ws` addons into Next API routes. The pure JS
-// implementation is sufficient here and avoids webpack interop issues.
-process.env.WS_NO_BUFFER_UTIL ||= '1';
-process.env.WS_NO_UTF_8_VALIDATE ||= '1';
-
 function ensureSodiumWrapperEsmArtifact() {
   const packageRoots = [
     __dirname,
@@ -100,6 +95,17 @@ const nextConfig = {
       test: /\.wasm$/,
       type: 'webassembly/async',
     });
+
+    // Standalone servers do not load next.config.js at startup. Select ws's
+    // JavaScript masking implementation when compiling the Ogmios client.
+    if (options.isServer) {
+      config.plugins.push(
+        new options.webpack.DefinePlugin({
+          'process.env.WS_NO_BUFFER_UTIL': JSON.stringify('1'),
+          'process.env.WS_NO_UTF_8_VALIDATE': JSON.stringify('1'),
+        }),
+      );
+    }
 
     // libsodium-wrappers-sumo ships an ESM entrypoint that imports a sibling
     // file it does not actually publish. Redirect that request to the real

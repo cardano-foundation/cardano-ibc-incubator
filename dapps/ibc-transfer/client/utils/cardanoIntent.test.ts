@@ -1,6 +1,9 @@
 /* global globalThis */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { IntentError } from '@cardano-ibc/tx-builder-runtime';
+import { transferBuilderRuntime } from '../services/transferRuntime';
+import channelHandler from '../pages/api/cardano/channel-ends';
 import intentHandler from '../pages/api/cardano/intents';
 import cancelHandler from '../pages/api/cardano/intents/cancel';
 import { intentRequest, cancelIntent } from './cardanoIntent';
@@ -151,8 +154,10 @@ test('a declined wallet signature leaves canonical status and the saved request 
   }
 });
 
-test('the cancellation proxy forwards only a validated owner build request and returns upstream errors', async () => {
-  const original = globalThis.fetch;
+test('discovery and funded intent cancellation work with Gateway blocked', async (t) => {
+  const network = t.mock.method(globalThis, 'fetch', () => {
+    throw new Error('Unexpected outbound call');
+  });
   let code = 0;
   let body: any;
   const response: any = {
@@ -161,50 +166,76 @@ test('the cancellation proxy forwards only a validated owner build request and r
       code = value;
       return this;
     },
-    json(value: any) {
+    json(value: unknown) {
       body = value;
       return this;
     },
   };
-  let calls = 0;
-  globalThis.fetch = async (url, options) => {
-    calls += 1;
-    assert.ok(String(url).endsWith(`/channel-0/${intent.hash}/cancel`));
-    assert.equal(options?.method, 'POST');
-    assert.deepEqual(JSON.parse(String(options?.body)), {
-      signer: intent.signer,
-      output_index: 1,
-    });
-    return Response.json(
-      { message: 'Only the intent owner can cancel' },
-      { status: 400 },
-    );
+  t.mock.method(transferBuilderRuntime, 'channelEnds', async () => []);
+  await channelHandler({ method: 'GET' } as any, response);
+  assert.equal(code, 200);
+  assert.deepEqual(body, { channels: [] });
+  const live = t.mock.method(
+    transferBuilderRuntime,
+    'isIntentFunded',
+    async () => true,
+  );
+  const query = { channel_id: intent.channel, intent_tx_hash: intent.hash };
+  await intentHandler({ method: 'GET', query } as any, response);
+  assert.equal(body.stage, 'funded');
+
+  const build = t.mock.method(
+    transferBuilderRuntime,
+    'buildIntentCancellation',
+    async () => 'deadbeef',
+  );
+  await cancelHandler({ method: 'GET' } as any, response);
+  assert.equal(code, 405);
+  await cancelHandler(
+    { method: 'POST', body: { channel_id: 'invalid' } } as any,
+    response,
+  );
+  assert.equal(code, 400);
+  assert.equal(build.mock.callCount(), 0);
+  const req = {
+    method: 'POST',
+    body: { ...query, signer: intent.signer, output_index: 1 },
   };
-  try {
-    await cancelHandler({ method: 'GET' } as any, response);
-    assert.equal(code, 405);
-    await cancelHandler(
-      { method: 'POST', body: { channel_id: 'invalid' } } as any,
-      response,
-    );
-    assert.equal(code, 400);
-    assert.equal(calls, 0);
-    await cancelHandler(
-      {
-        method: 'POST',
-        body: {
-          channel_id: intent.channel,
-          intent_tx_hash: intent.hash,
-          signer: intent.signer,
-          output_index: 1,
-        },
-      } as any,
-      response,
-    );
-    assert.equal(code, 400);
-    assert.equal(body.message, 'Only the intent owner can cancel');
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = original;
-  }
+  await cancelHandler(req as any, response);
+  assert.equal(code, 200);
+  assert.deepEqual(build.mock.calls[0].arguments, [
+    { channel: intent.channel, hash: intent.hash, outputIndex: 1 },
+    intent.signer,
+  ]);
+  assert.equal(
+    Buffer.from(body.unsigned_tx.value, 'base64').toString(),
+    'deadbeef',
+  );
+  build.mock.mockImplementation(async () => {
+    throw new IntentError(403, 'Only the intent owner can cancel');
+  });
+  await cancelHandler(req as any, response);
+  assert.equal(code, 403);
+  assert.equal(body.message, 'Only the intent owner can cancel');
+  assert.equal(network.mock.callCount(), 0);
+
+  live.mock.mockImplementation(async () => {
+    throw new Error('Kupo unavailable');
+  });
+  await intentHandler({ method: 'GET', query } as any, response);
+  assert.equal(code, 502);
+  assert.equal(network.mock.callCount(), 0);
+
+  // History may lag the live output and must not re-enable cancellation.
+  live.mock.mockImplementation(async () => false);
+  network.mock.mockImplementation(async () =>
+    Response.json({ stage: 'funded' }),
+  );
+  await intentHandler({ method: 'GET', query } as any, response);
+  assert.equal(body.stage, 'pending');
+  network.mock.mockImplementation(async () =>
+    Response.json({ stage: 'sent', packetSequence: '7' }),
+  );
+  await intentHandler({ method: 'GET', query } as any, response);
+  assert.deepEqual(body, { stage: 'sent', packetSequence: '7' });
 });

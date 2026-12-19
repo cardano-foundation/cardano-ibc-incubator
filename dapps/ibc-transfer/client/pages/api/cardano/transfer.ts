@@ -1,12 +1,6 @@
 /* eslint-disable no-console */
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { createTxBuilderRuntime } from '@cardano-ibc/tx-builder-runtime';
-import {
-  CARDANO_BRIDGE_MANIFEST_URL,
-  KUPMIOS_AUTH_HEADERS,
-  KUPMIOS_URL,
-} from '@/configs/runtime';
-import { fetchCardanoResource } from '@/services/validatedBridgeManifestFetch';
+import { transferBuilderRuntime } from '@/services/transferRuntime';
 
 export const config = {
   api: {
@@ -21,13 +15,6 @@ const MAX_WALLET_UTXOS = 100;
 const MAX_ASSETS_PER_UTXO = 100;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
-
-const transferBuilderRuntime = createTxBuilderRuntime({
-  bridgeManifestUrl: CARDANO_BRIDGE_MANIFEST_URL,
-  kupmiosUrl: KUPMIOS_URL,
-  kupmiosHeaders: KUPMIOS_AUTH_HEADERS,
-  fetchImpl: fetchCardanoResource,
-});
 
 type LocalUnsignedTransferResponse = Awaited<
   ReturnType<typeof transferBuilderRuntime.buildUnsignedTransfer>

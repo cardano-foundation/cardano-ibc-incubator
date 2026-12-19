@@ -2,11 +2,7 @@ import {
   createTransferPlannerClient,
   type ResolvedCardanoAssetTrace,
 } from '@cardano-ibc/planner';
-import {
-  CARDANO_IBC_CHAIN_ID,
-  GATEWAY_TX_BUILDER_ENDPOINT,
-  dappApiPath,
-} from '@/configs/runtime';
+import { CARDANO_IBC_CHAIN_ID, dappApiPath } from '@/configs/runtime';
 import { activeRuntimeConfig } from '@/configs/runtimeConfig';
 
 async function resolveCardanoAssetTrace(
@@ -41,7 +37,7 @@ async function resolveCardanoAssetTrace(
 
 export const cardanoPlannerClient = createTransferPlannerClient({
   cardanoChainId: CARDANO_IBC_CHAIN_ID,
-  cardanoRestEndpoint: GATEWAY_TX_BUILDER_ENDPOINT,
+  cardanoChannelEndsUrl: dappApiPath('/api/cardano/channel-ends'),
   counterpartyChainId: activeRuntimeConfig.defaultCosmosChainId,
   counterpartyRestEndpoint: activeRuntimeConfig.plannerCounterpartyRestEndpoint,
   resolveCardanoAssetDenomTrace: resolveCardanoAssetTrace,

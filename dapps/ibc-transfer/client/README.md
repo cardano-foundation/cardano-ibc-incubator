@@ -32,17 +32,20 @@ fixes it while building the application:
 | NEXT_PUBLIC_LOCAL_COSMOS_REST_ENDPOINT   | Rest end-point of local Cosmos fixture                                                                                                         | Default: http://localhost:1327                                           |
 | NEXT_PUBLIC_INJECTIVE_RPC_ENDPOINT | Injective RPC endpoint | Defaults to the public testnet endpoint in `testnet` mode. Required for `mainnet`. |
 | NEXT_PUBLIC_INJECTIVE_REST_ENDPOINT | Injective REST endpoint | Defaults to the public testnet endpoint in `testnet` mode. Required for `mainnet`. |
-| NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT | Rest end-point of gateway                                                                                                               | Default: http://localhost:8000. This is only used as the default bridge-manifest host when `NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL` is unset. |
-| NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL | URL of the public Cardano bridge manifest                                                                                               | Default: `${NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT}/api/bridge-manifest` |
+| IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE | Local path to the trusted bridge manifest on the server | Caribic mounts the active profile's file read-only. A configured file takes precedence over a URL. |
+| NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL | Versioned URL for the public bridge manifest | Required for mainnet. The server can override the URL with `IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_URL`. |
+| IBC_TRANSFER_GATEWAY_TX_BUILDER_ENDPOINT | Server endpoint for spent intents and packet events | Defaults to `NEXT_PUBLIC_GATEWAY_TX_BUILDER_ENDPOINT` or `http://localhost:8000`. Compose sets this from `IBC_TRANSFER_GATEWAY_INTERNAL_ENDPOINT`. |
 | IBC_TRANSFER_KUPMIOS_URL                    | Server-only URLs of Kupo and Ogmios. Never use `NEXT_PUBLIC_` here because an authenticated Demeter hostname may contain its API key.    | Default: "http://localhost:1442,http://localhost:1337"                   |
 | IBC_TRANSFER_KUPO_API_KEY                   | Server-only Kupo API key                                                                                                                 | Optional for endpoints that do not require authentication                 |
 | IBC_TRANSFER_OGMIOS_API_KEY                 | Server-only Ogmios API key                                                                                                               | Optional for endpoints that do not require authentication                 |
 | NEXT_PUBLIC_FORWARD_TIMEOUT             | Timeout for packet forwarding                                                                                                           | Default: "60m"                                                           |
 
 
-The browser never receives Kupmios endpoints or credentials. Provider access,
-denom-trace lookup, and Cardano transaction construction use same-origin Next
-API routes; the server holds the Kupo and Ogmios configuration.
+Configure the manifest file or a trusted URL for the active deployment. The server checks the network, chain ID and network magic. Restart it when changing deployments. Missing or mismatched manifests stop discovery and transaction building. Keep Kupo and Ogmios credentials on the server.
+
+`GET /api/cardano/channel-ends` reads live channel outputs from Kupo. The planner checks the matching open Cosmos channel before offering a route. A failed lookup leaves the route unknown. The ordered-channel warning uses current packet commitments and is omitted if that lookup fails.
+
+`GET /api/cardano/intents` checks Kupo for an unspent request. While it is funded the owner can use `POST /api/cardano/intents/cancel` to prepare an unsigned cancellation with Kupo and Ogmios. The wallet still signs it. A concurrent spend requires a status refresh. Once the output is gone, the dApp needs Gateway to distinguish a sent packet from a cancellation and to track acknowledgements and timeouts.
 
 ## Bridge governance
 
@@ -70,7 +73,8 @@ caribic stop dapp
 To run it directly through Compose instead:
 
 ```bash
-docker compose -f dapps/docker-compose.yml up --build ibc-transfer-client
+export IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE="$PWD/cardano/offchain/deployments/bridge-manifest.json"
+docker compose -f dapps/docker-compose.yml -f dapps/docker-compose.manifest.yml up --build ibc-transfer-client
 ```
 
 By default the container is published on `http://localhost:3000`. Override
