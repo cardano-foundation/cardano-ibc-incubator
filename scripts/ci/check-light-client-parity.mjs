@@ -396,6 +396,8 @@ function assertCoreSourceParity() {
   for (const version of ["v8", "v10"]) {
     const dir = path.join(vectors, version);
     const expected = [...sharedVectorTests, "channel_upgrade_proof_test.go"];
+    // The refund test runs the v8 SimApp channel and transfer keepers.
+    if (version === "v8") expected.push("voucher_limit_test.go");
     if (version === "v10") expected.push("ordered_timeout_test.go");
     assertEqual(
       version + " proof vector tests",
