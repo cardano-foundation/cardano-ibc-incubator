@@ -13,6 +13,9 @@ import WebSocket from "ws";
 import { buildWalletMintLock, readMintLockState, type MintLockAction } from "./mintLock";
 export type { MintLockAction } from "./mintLock";
 import { AsyncMutex } from "./asyncMutex";
+import { createTransferState, IntentError, type IntentReference } from './transferState';
+import { normalizeWalletLookup } from './walletLookup';
+export { IntentError } from './transferState';
 import { createKupoConsensusHistoryReader } from "./consensusHistoryKupo";
 import type { HistoryBootstrap } from "./historyBootstrap";
 import { LucidIbcAdapter } from "./lucidIbcAdapter";
@@ -1256,7 +1259,16 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     fetchImpl: config.fetchImpl,
   });
 
-  async function getBridgeManifest(): Promise<BridgeManifest> {
+  let manifestPromise: Promise<BridgeManifest> | undefined;
+  function getBridgeManifest() {
+    manifestPromise ??= loadBridgeManifest().catch((error) => {
+      manifestPromise = undefined;
+      throw error;
+    });
+    return manifestPromise;
+  }
+
+  async function loadBridgeManifest(): Promise<BridgeManifest> {
     const fetchImpl = config.fetchImpl ?? fetch;
     let response: Response;
     try {
@@ -1271,6 +1283,20 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
       throw new Error(`Failed to load bridge manifest from ${config.bridgeManifestUrl}: ${response.status} ${response.statusText}`);
     }
     return response.json() as Promise<BridgeManifest>;
+  }
+
+  // The read path only needs Kupo. Do not initialise a wallet or contact
+  // Ogmios during route discovery or while polling a funded intent.
+  let reader: ReturnType<typeof createTransferState> | undefined;
+  async function transferState() {
+    if (!reader) {
+      const { kupoEndpoint } = splitKupmiosUrl(config.kupmiosUrl);
+      reader = createTransferState(
+        await getBridgeManifest(), kupoEndpoint, withKupoStringQuantityHeader(config.kupmiosHeaders).kupoHeader,
+        config.fetchImpl ?? fetch,
+      );
+    }
+    return reader;
   }
 
   async function createContext(): Promise<BuilderContext> {
@@ -1454,6 +1480,56 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     }
   }
 
+  async function buildIntentCancellation(ref: IntentReference, signer: string) {
+    return transferBuildQueue.runExclusive(async () => {
+      const state = await transferState();
+      const pending = await state.findIntent(ref);
+      if (!pending) throw new IntentError(409, 'Intent is no longer pending');
+      const { getAddressDetails } = await import('@lucid-evolution/lucid');
+      let details;
+      try {
+        const address = normalizeWalletLookup(signer);
+        details = getAddressDetails(address);
+        if (address !== signer || details.networkId !== getAddressDetails(state.guardAddress).networkId) {
+          throw new Error();
+        }
+      } catch {
+        throw new IntentError(400, 'Choose a payment address on the bridge network');
+      }
+      if (details.paymentCredential?.type !== 'Key' || details.paymentCredential.hash !== pending.owner) {
+        throw new IntentError(403, 'Only the intent owner can cancel');
+      }
+      const context = await getContext();
+      const { lucid, lucidService } = context;
+      const [inputs, wallet] = await Promise.all([
+        lucid.utxosByOutRef([{ txHash: ref.hash, outputIndex: pending.outputIndex }, state.guardRef]),
+        lucid.utxosAt(signer),
+      ]);
+      const intent = inputs.find((input) => input.txHash === ref.hash && input.outputIndex === pending.outputIndex);
+      if (!intent || intent.address !== state.guardAddress || intent.datum !== pending.datum) {
+        throw new IntentError(409, 'Intent is no longer pending');
+      }
+      const guard = inputs.find((input) => input.txHash === state.guardRef.txHash && input.outputIndex === state.guardRef.outputIndex);
+      if (!guard?.scriptRef) throw new Error('Packet guard reference is unavailable');
+      lucid.selectWallet.fromAddress(signer, wallet);
+      const { buildTransferIntentCancellation, SpentInputError } = await import('./packetLaneTransactions');
+      const tx = await buildTransferIntentCancellation(lucid, { guardAddress: state.guardAddress, scripts: [guard] }, intent)
+        .catch((error) => {
+          if (error instanceof SpentInputError) {
+            throw new IntentError(409, 'Intent is no longer pending');
+          }
+          throw error;
+        });
+      const { validFromTime, validToTime } = await computeTxValidityWindow(context);
+      const completed = await tx.validFrom(validFromTime).validTo(validToTime).complete({
+        localUPLCEval: false, setCollateral: TRANSACTION_SET_COLLATERAL,
+      });
+      const cbor = completed.toCBOR();
+      assertTransactionLimits(lucidService.LucidImporter.CML, cbor, await checkLedgerParameters(context));
+      return cbor;
+    });
+  }
+
   async function submitSignedTransaction(body: SubmitSignedTransactionApiRequestBody): Promise<LocalSubmitSignedTransactionResponse> {
     const submitId = ++transferBuildCounter;
     const scope = `[submit:${submitId}]`;
@@ -1523,6 +1599,10 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
   }
 
   return {
+    channelEnds: async () => (await transferState()).channelEnds(),
+    orderedChannelCommitments: async (channel: string, port: string) => (await transferState()).orderedChannelCommitments(channel, port),
+    isIntentFunded: async (ref: IntentReference) => Boolean(await (await transferState()).findIntent(ref)),
+    buildIntentCancellation,
     getGovernance,
     buildGovernanceTransaction,
     buildUnsignedTransfer,

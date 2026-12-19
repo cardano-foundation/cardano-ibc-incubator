@@ -31,7 +31,9 @@ const serverFirstNonEmpty = (
   isServerRuntime ? firstNonEmpty(...values) : undefined;
 
 const runtimeIdentity = resolveRuntimeIdentity({
-  NEXT_PUBLIC_IBC_TRANSFER_MODE: publicRuntimeValue('NEXT_PUBLIC_IBC_TRANSFER_MODE'),
+  NEXT_PUBLIC_IBC_TRANSFER_MODE: publicRuntimeValue(
+    'NEXT_PUBLIC_IBC_TRANSFER_MODE',
+  ),
   NEXT_PUBLIC_CARDANO_NETWORK: publicRuntimeValue(
     'NEXT_PUBLIC_CARDANO_NETWORK',
   ),
@@ -96,7 +98,7 @@ export const CARDANO_BRIDGE_MANIFEST_URL =
   firstNonEmpty(
     publicRuntimeValue('NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL'),
   ) ||
-  `${GATEWAY_TX_BUILDER_ENDPOINT}/api/bridge-manifest`;
+  '';
 
 export const HAS_EXPLICIT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL = Boolean(
   firstNonEmpty(publicRuntimeValue('NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL')),

@@ -80,6 +80,8 @@ export type TransferPlanResponse = {
 export type TransferPlannerClientConfig = {
   cardanoChainId: string;
   cardanoRestEndpoint?: string;
+  /** A standalone reader provides channel ends without Gateway's legacy fallback. */
+  cardanoChannelEndsUrl?: string;
   counterpartyChainId: string;
   counterpartyRestEndpoint: string;
   routeDiscoveryTimeoutMs?: number;
@@ -306,7 +308,7 @@ export function createTransferPlannerClient(
         };
       }
 
-      if (!resolvedConfig.cardanoRestEndpoint?.trim()) {
+      if (!resolvedConfig.cardanoChannelEndsUrl && !resolvedConfig.cardanoRestEndpoint?.trim()) {
         return {
           status: 'unknown',
           chains,
@@ -506,7 +508,7 @@ async function fetchDirectChannelPair(
   config: PlannerConfig,
   signal?: AbortSignal,
 ): Promise<DirectChannelPair | null> {
-  if (config.cardanoRestEndpoint?.trim()) {
+  if (config.cardanoChannelEndsUrl || config.cardanoRestEndpoint?.trim()) {
     const channels = await fetchOpenCardanoChannels(config, signal);
     const candidates = [...channels].sort((a, b) =>
       compareChannelId(b.channel_id, a.channel_id),
@@ -560,6 +562,11 @@ async function fetchOpenCardanoChannels(
   signal?: AbortSignal,
 ): Promise<QueryChannelResponse[]> {
   throwIfAborted(signal);
+  if (config.cardanoChannelEndsUrl) {
+    const url = config.cardanoChannelEndsUrl;
+    const data = await fetchJson<{ channels?: unknown }>(url, config.fetchImpl, signal);
+    return parseChannelList(data.channels, url).filter(isOpenTransferChannel);
+  }
   const restEndpoint = normalizeRestEndpoint(config.cardanoRestEndpoint!);
   let url = `${restEndpoint}${QUERY_CARDANO_CHANNELS_URL}`;
   let data: { channels?: unknown };

@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { GATEWAY_TX_BUILDER_ENDPOINT } from '@/configs/runtime';
+import { IntentError } from '@cardano-ibc/tx-builder-runtime';
+import { transferBuilderRuntime } from '@/services/transferRuntime';
 
 export default async function handler(
   req: NextApiRequest,
@@ -33,25 +34,17 @@ export default async function handler(
   }
   res.setHeader('Cache-Control', 'no-store');
   try {
-    const response = await fetch(
-      `${GATEWAY_TX_BUILDER_ENDPOINT}/api/cardano/intents/${channel}/${hash}/cancel`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ signer, output_index: outputIndex }),
-        signal: AbortSignal.timeout(30_000),
-        cache: 'no-store',
-      },
+    const cbor = await transferBuilderRuntime.buildIntentCancellation(
+      { channel, hash, outputIndex },
+      signer,
     );
-    return res.status(response.status).json(await response.json());
+    return res.status(200).json({
+      unsigned_tx: { value: Buffer.from(cbor).toString('base64') },
+    });
   } catch (error) {
-    return res
-      .status(502)
-      .json({
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to build cancellation',
-      });
+    if (error instanceof IntentError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    return res.status(502).json({ message: 'Unable to build cancellation' });
   }
 }

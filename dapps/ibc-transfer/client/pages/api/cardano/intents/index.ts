@@ -1,3 +1,4 @@
+import { transferBuilderRuntime } from '@/services/transferRuntime';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { GATEWAY_TX_BUILDER_ENDPOINT } from '@/configs/runtime';
 
@@ -18,6 +19,16 @@ export default async function handler(
   ) {
     return res.status(400).json({ message: 'Invalid channel or intent hash' });
   }
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    // Only a confirmed live output enables cancellation. Its absence alone
+    // cannot tell us whether the intent was sent, cancelled or never included.
+    if (await transferBuilderRuntime.isIntentFunded({ channel, hash })) {
+      return res.status(200).json({ stage: 'funded' });
+    }
+  } catch {
+    return res.status(502).json({ message: 'Intent lookup unavailable' });
+  }
   try {
     const response = await fetch(
       `${GATEWAY_TX_BUILDER_ENDPOINT}/api/cardano/intents/${channel}/${hash}`,
@@ -26,8 +37,11 @@ export default async function handler(
         cache: 'no-store',
       },
     );
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(response.status).json(await response.json());
+    const result = await response.json();
+    if (response.ok && result.stage === 'funded') {
+      return res.status(200).json({ stage: 'pending' });
+    }
+    return res.status(response.status).json(result);
   } catch (error) {
     return res.status(502).json({
       message:

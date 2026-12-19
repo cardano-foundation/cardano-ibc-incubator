@@ -17,14 +17,15 @@ The explorer UI remains optional and is not part of the default Caribic stack.
 Use the dedicated frontend compose stack to run either UI outside Caribic:
 
 ```bash
-docker compose -f dapps/docker-compose.yml up --build ibc-transfer-client
+export IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE="$PWD/cardano/offchain/deployments/bridge-manifest.json"
+docker compose -f dapps/docker-compose.yml -f dapps/docker-compose.manifest.yml up --build ibc-transfer-client
 docker compose -f dapps/docker-compose.yml up --build ibc-explorer
 ```
 
 To run both:
 
 ```bash
-docker compose -f dapps/docker-compose.yml up --build
+docker compose -f dapps/docker-compose.yml -f dapps/docker-compose.manifest.yml up --build
 ```
 
 Default host ports:
@@ -38,21 +39,12 @@ Default local endpoints target the host-published bridge services:
 
 - Local Cosmos RPC: `http://localhost:26757`
 - Local Cosmos REST: `http://localhost:1327`
-- Gateway: `http://localhost:8000` as the default bridge-manifest host for the transfer UI
+- Gateway: `http://localhost:8000` for historical intent and packet events
 - GraphQL/SubQuery: `http://localhost:3001/v1/graphql` for explorer only
 - Kupo/Ogmios: `http://localhost:1442,http://localhost:1337`
 
-TODO: The demo dapps should not rely on the gateway long term. On this branch,
-the transfer UI already uses shared local packages for Cardano denom-trace lookup,
-route planning, and unsigned transfer tx building; the remaining default
-Gateway dependency is bridge-manifest bootstrap unless a separate manifest URL
-is configured.
-
-Override any value by exporting the corresponding compose variable before
-starting the service, for example:
-
-```bash
-export IBC_EXPLORER_HOST_PORT=18080
-export IBC_TRANSFER_GATEWAY_ENDPOINT=http://localhost:8000
-docker compose -f dapps/docker-compose.yml up --build ibc-transfer-client
-```
+Caribic mounts the active network's bridge manifest read-only. For a separately
+hosted manifest, omit `docker-compose.manifest.yml` and set
+`NEXT_PUBLIC_CARDANO_BRIDGE_MANIFEST_URL` to a versioned URL for your deployment.
+See [IBC Transfer](ibc-transfer/client/README.md) for provider requirements and
+what remains available during a Gateway outage.
