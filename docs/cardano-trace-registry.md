@@ -3,6 +3,18 @@
 This document describes the on-chain voucher trace registry used by Cardano to
 reverse a voucher asset hash back into the canonical ICS-20 full denom trace.
 
+## Voucher amounts
+
+Send at most `9223372036854775807` base units per packet that mints a Cardano
+voucher. For an 18-decimal asset this is `9.223372036854775807` tokens. ICS-20
+preserves the original integer amount. Changing the display decimals cannot
+increase the [Cardano mint limit](https://github.com/IntersectMBO/cardano-ledger/blob/master/eras/conway/impl/cddl/data/conway.cddl#L519-L525).
+
+The same limit applies when returning vouchers because a timeout or error
+acknowledgement must be able to mint the full refund. Gateway retries one
+request at a time if the combined burn of one asset would exceed the
+signed 64-bit range. Releasing native assets from escrow does not mint vouchers.
+
 ## Why This Exists
 
 Cardano voucher asset names are fixed-size token-name bytes, while ICS-20 denom

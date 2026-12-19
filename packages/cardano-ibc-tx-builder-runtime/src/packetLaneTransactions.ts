@@ -20,6 +20,7 @@ import {
   sendSequencerTokenName,
 } from "@cardano-ibc/tx-builder/dist/packet-lanes";
 import { stringifyIcs20PacketData } from "@cardano-ibc/tx-builder/dist/ics20-json-codec";
+import { addVoucherBurn, assertVoucherMint } from "./voucherAmounts.ts";
 import { PacketLaneTree } from "./packetLaneHistory.ts";
 import { compactStateSiblings } from "./tendermintCache.ts";
 export {
@@ -531,6 +532,7 @@ export async function buildTransferIntent(
   if (deployment.issuanceOpen === false && !data.denom.startsWith(`${port}/${channelId}/`)) {
     throw new Error("New voucher issuance is locked. Only voucher returns can be sent.");
   }
+  if (data.denom.startsWith(`${port}/${channelId}/`)) assertVoucherMint(amount);
   stringifyIcs20PacketData(data);
   const intent = record(
     fromText(port),
@@ -547,6 +549,9 @@ export async function buildTransferIntent(
   );
   const assets: Record<string, bigint> = { lovelace: reserve };
   assets[unit] = (assets[unit] ?? 0n) + amount;
+  if (Object.values(assets).some((value) => value > 0xffffffffffffffffn)) {
+    throw new RangeError("Funded intent exceeds the Cardano output quantity limit");
+  }
   return lucid.newTx().pay.ToContract(deployment.guardAddress, {
     kind: "inline",
     value: encode(intent),
@@ -714,7 +719,7 @@ export async function buildPacketSendBatch(
     );
     if (data.denom.startsWith(`${port}/${channelId}/`)) {
       const unit = localAssetUnit(data.denom, deployment);
-      mint[unit] = (mint[unit] ?? 0n) - BigInt(data.amount);
+      addVoucherBurn(mint, unit, BigInt(data.amount));
       mint[deployment.batchPolicy + fromText("send")] = 1n;
       continue;
     }
@@ -1594,6 +1599,7 @@ function voucherPayment(
   amount: bigint,
   recipient: string,
 ) {
+  assertVoucherMint(amount);
   const unit = localAssetUnit(denom, deployment);
   return tx.mintAssets({ [unit]: amount }, encode(variant(4))).pay
     .ToAddressWithData(
@@ -1678,6 +1684,7 @@ export function usableTransferIntent(
       unit !== "lovelace" && unit.startsWith(deployment.batchPolicy)
     ) return false;
     const value = BigInt(amount);
+    if (denom.startsWith(`${port}/${channelId}/`)) assertVoucherMint(value);
     return (input.assets[unit] ?? 0n) >= value &&
       (input.assets.lovelace ?? 0n) > (unit === "lovelace" ? value : 0n) &&
       Object.keys(input.assets).every((asset) =>
