@@ -44,6 +44,22 @@ describe('default transfer packet queries', () => {
     expect(proof).toHaveBeenCalledWith('transfer', 'channel-0', 3n, 'acks', 42n);
   });
 
+  it('returns the exact voucher limit error and rejects unknown commitments', async () => {
+    const error = Buffer.from('{"error":"Cardano voucher mint limit exceeded"}');
+    proof.mockResolvedValueOnce({
+      value: createHash('sha256').update(error).digest('hex'),
+      proof: encodedProof,
+      proof_height: height,
+    });
+    await expect(service.queryPacketAcknowledgement(request)).resolves.toEqual({
+      acknowledgement: error,
+      proof: encodedProof,
+      proof_height: height,
+    });
+    proof.mockResolvedValueOnce({ value: 'ab'.repeat(32) });
+    await expect(service.queryPacketAcknowledgement(request)).rejects.toThrow('Acknowledgement preimage unavailable');
+  });
+
   it('uses a receipt absence proof without reading legacy channel state', async () => {
     proof.mockResolvedValue({ value: undefined, proof: encodedProof, proof_height: height });
     await expect(service.queryPacketReceipt(request, { queryHeight: 42n })).resolves.toEqual({

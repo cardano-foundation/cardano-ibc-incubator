@@ -95,6 +95,8 @@ pub fn balance_after(
             bytearray.drop(data.denom, bytearray.length(prefix)),
             -amount,
           )
+        } else if amount > packet_batch.max_voucher_mint {
+          old.balances
         } else {
           add(
             old.balances,

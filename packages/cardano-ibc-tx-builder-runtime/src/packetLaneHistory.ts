@@ -12,6 +12,7 @@ import {
   toText,
   type UTxO,
 } from "@lucid-evolution/lucid";
+import { receiveAcknowledgement } from "./voucherAmounts.ts";
 import { PacketLaneTree } from "./packetLaneTree.ts";
 export { PacketLaneTree } from "./packetLaneTree.ts";
 import { packetLaneTokenName } from "@cardano-ibc/tx-builder/dist/packet-lanes";
@@ -172,9 +173,14 @@ function laneMutation(operation: Constr<Data>, raw: Data): Constr<Data> {
   if (reference !== 0n) throw new Error("Invalid packet history packet index");
   const packet = constructor(operation.fields[0], 8);
   if (operation.index === 5) {
+    const ack = receiveAcknowledgement(
+      toText(String(packet.fields[1])),
+      toText(String(packet.fields[2])),
+      JSON.parse(toText(String(packet.fields[5]))),
+    );
     return new Constr(1, [
       packet,
-      toHex(sha256(fromHex(fromText('{"result":"AQ=="}')))),
+      toHex(sha256(fromHex(fromText(ack)))),
       operation.fields[2],
     ]);
   }

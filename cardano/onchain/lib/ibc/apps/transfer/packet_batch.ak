@@ -122,6 +122,23 @@ pub type BatchOperation {
   AcknowledgeBatch { packets: List<BatchOperation> }
 }
 
+// The packet proof binds the amount. A relayer cannot choose whether a
+// receive succeeds or writes this error. Returning escrow needs no mint.
+pub const max_voucher_mint = 9223372036854775807
+
+pub fn oversized_voucher(packet: Packet, data: FungibleTokenPacketData) -> Bool {
+  if bytearray.length(data.amount) < 19 {
+    False
+  } else {
+    expect Some(amount) = int.from_utf8(data.amount)
+    amount > max_voucher_mint && !transfer_coin.receiver_chain_is_source(
+      packet.source_port,
+      packet.source_channel,
+      data.denom,
+    )
+  }
+}
+
 /// Resolve wire references before applying the existing lane state transition.
 pub fn lane_updates(
   op: BatchOperation,
@@ -140,13 +157,19 @@ pub fn lane_updates(
           }
         },
       )
-    Receive { packet, proof_height, .. } -> {
+    Receive { packet, data, proof_height, .. } -> {
       expect [PacketUpdate { packet_index: 0, siblings }] = updates
       [
         LaneUpdate {
           mutation: ReceivePacket {
             packet,
-            acknowledgement: crypto.sha2_256("{\"result\":\"AQ==\"}"),
+            acknowledgement: if oversized_voucher(packet, data) {
+              crypto.sha2_256(
+                "{\"error\":\"Cardano voucher mint limit exceeded\"}",
+              )
+            } else {
+              crypto.sha2_256("{\"result\":\"AQ==\"}")
+            },
             proof_height,
           },
           siblings,
@@ -1052,7 +1075,16 @@ pub fn validate_funds(
   when op is {
     Receive { packet, data, liquidity_refs, .. } -> {
       expect fungible_token_packet_data.matches_bytes(data, packet.data)
-      if transfer_coin.receiver_chain_is_source(
+      if oversized_voucher(packet, data) {
+        and {
+          liquidity_refs == [],
+          assets.tokens(transaction.mint, voucher_policy) == dict.empty,
+          assets.tokens(transaction.mint, policy) == dict.singleton(
+            "receive",
+            1,
+          ),
+        }
+      } else if transfer_coin.receiver_chain_is_source(
         packet.source_port,
         packet.source_channel,
         data.denom,

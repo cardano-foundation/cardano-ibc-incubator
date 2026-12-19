@@ -14,7 +14,11 @@ import {
   record,
   usableTransferIntent,
 } from "./packetLaneTransactions.ts";
-import { addVoucherBurn, assertVoucherMint } from "./voucherAmounts.ts";
+import {
+  addVoucherBurn,
+  assertVoucherMint,
+  receiveAcknowledgement,
+} from "./voucherAmounts.ts";
 
 const max = 9_223_372_036_854_775_807n;
 
@@ -90,4 +94,18 @@ test("funding and discovery exclude unrefundable returns but allow larger native
   const native = await fund(max + 1n, "dd".repeat(28));
   assert.ok(usableTransferIntent(native, deployment, 0));
   await assert.rejects(fund(1n << 64n, "dd".repeat(28)), /output quantity/);
+});
+
+test("only a mint above the limit produces the error acknowledgement", () => {
+  const ack = (denom: string, value: bigint) =>
+    receiveAcknowledgement("transfer", "channel-7", {
+      denom,
+      amount: value.toString(),
+    });
+  assert.equal(ack("inj", max), '{"result":"AQ=="}');
+  assert.equal(ack("transfer/channel-7/asset", max + 1n), '{"result":"AQ=="}');
+  assert.equal(
+    ack("transfer/channel-70/inj", max + 1n),
+    '{"error":"Cardano voucher mint limit exceeded"}',
+  );
 });

@@ -1,6 +1,6 @@
 import { BridgeMigrationInProgressError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
 import { GrpcFailedPreconditionException } from '../../exception/grpc_exceptions';
-import { PacketMerkleTree } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketMerkleTree, receiveAcknowledgement } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { packetLane, packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
 import type { Constr, Data } from '@lucid-evolution/lucid';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -316,7 +316,11 @@ export class PacketStateService {
           event_attribute: Object.entries(values).map(([key, value]) => ({ key, value, index: true })),
         });
         if (operation.index === 5) {
-          const ack = '{"result":"AQ=="}';
+          const ack = receiveAcknowledgement(
+            attributes.packet_src_port,
+            attributes.packet_src_channel,
+            JSON.parse(attributes.packet_data),
+          );
           return [
             make('recv_packet'),
             make('write_acknowledgement', {

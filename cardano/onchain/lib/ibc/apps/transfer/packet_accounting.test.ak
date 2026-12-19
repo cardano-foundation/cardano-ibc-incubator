@@ -176,3 +176,98 @@ test partial_ack_keeps_reservation_for_other_unresolved_sends() {
     )
   next == old.balances
 }
+
+test only_oversized_voucher_mints_get_an_error() {
+  and {
+    !packet_batch.oversized_voucher(
+      packet,
+      FungibleTokenPacketData {
+        ..data,
+        denom: "inj",
+        amount: "9223372036854775807",
+      },
+    ),
+    packet_batch.oversized_voucher(
+      packet,
+      FungibleTokenPacketData {
+        ..data,
+        denom: "inj",
+        amount: "9223372036854775808",
+      },
+    ),
+    !packet_batch.oversized_voucher(
+      packet,
+      FungibleTokenPacketData { ..data, amount: "9223372036854775808" },
+    ),
+  }
+}
+
+test oversized_receive_cannot_mint_or_use_liquidity() {
+  let policy = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let voucher = #"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  let fields =
+    FungibleTokenPacketData {
+      ..data,
+      denom: "inj",
+      amount: "100000000000000000000",
+    }
+  let op =
+    fn(refs) {
+      Receive {
+        packet: Packet {
+          ..packet,
+          data: fungible_token_packet_data.get_v10_bytes(fields),
+        },
+        data: fields,
+        proof_height: height,
+        proof_index,
+        lane,
+        liquidity_refs: refs,
+      }
+    }
+  let tx =
+    transaction.Transaction {
+      ..transaction.placeholder,
+      mint: assets.from_asset(policy, "receive", 1),
+    }
+  let forged =
+    transaction.Transaction {
+      ..tx,
+      mint: assets.add(tx.mint, voucher, "inj", 1),
+    }
+  let old = burned()
+  and {
+    packet_batch.validate_funds(tx, policy, voucher, op([])),
+    !packet_batch.validate_funds(forged, policy, voucher, op([])),
+    !packet_batch.validate_funds(tx, policy, voucher, op([ref])),
+    packet_accounting.balance_after(tx, old, op([])) == old.balances,
+  }
+}
+
+test relayer_cannot_substitute_an_oversized_amount() fail {
+  let original = FungibleTokenPacketData { ..data, denom: "inj" }
+  let forged =
+    Receive {
+      packet: Packet {
+        ..packet,
+        data: fungible_token_packet_data.get_v10_bytes(original),
+      },
+      data: FungibleTokenPacketData {
+        ..original,
+        amount: "9223372036854775808",
+      },
+      proof_height: height,
+      proof_index,
+      lane,
+      liquidity_refs: [],
+    }
+  packet_batch.validate_funds(
+    transaction.Transaction {
+      ..transaction.placeholder,
+      mint: assets.from_asset("batch", "receive", 1),
+    },
+    "batch",
+    "voucher",
+    forged,
+  )
+}

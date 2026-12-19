@@ -1,4 +1,4 @@
-import { PacketLaneAccountingCapacityError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketLaneAccountingCapacityError, VOUCHER_LIMIT_ACK } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { PacketInputsBusyError } from './tx-input-reservations';
 import { consensusHistoryWitnessSchema } from '../shared/types/consensus-state-datum';
 import { HISTORY_SERVICE, type HistoryService } from '../query/services/history.service';
@@ -684,9 +684,12 @@ export class PacketLaneService {
         }
       }
       let built: Awaited<ReturnType<typeof buildPacketAcknowledgement>>;
-      if (kind === 'receive')
-        built = await buildPacketReceive(this.lucid.lucid, deployment, packet, height, proof, liquidity, from, to);
-      else if (kind === 'timeout' && 'proof_close' in request)
+      let rejected = false;
+      if (kind === 'receive') {
+        const receive = await buildPacketReceive(this.lucid.lucid, deployment, packet, height, proof, liquidity, from, to);
+        rejected = receive.acknowledgement === VOUCHER_LIMIT_ACK;
+        built = receive;
+      } else if (kind === 'timeout' && 'proof_close' in request)
         built = await buildPacketTimeoutOnClose(
           this.lucid.lucid,
           deployment,
@@ -718,7 +721,7 @@ export class PacketLaneService {
         built = await buildPacketAcknowledgement(this.lucid.lucid, deployment, packet, height, proof, from, to);
       }
       const tx = built.tx;
-      if (voucherDenom) {
+      if (voucherDenom && !rejected) {
         const update = await this.traces.prepareOnChainInsert(
           buildVoucherDenomHashFromFullDenom(voucherDenom),
           voucherDenom,

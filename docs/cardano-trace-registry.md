@@ -10,6 +10,11 @@ voucher. For an 18-decimal asset this is `9.223372036854775807` tokens. ICS-20
 preserves the original integer amount. Changing the display decimals cannot
 increase the [Cardano mint limit](https://github.com/IntersectMBO/cardano-ledger/blob/master/eras/conway/impl/cddl/data/conway.cddl#L519-L525).
 
+If an incoming packet exceeds this limit, Cardano verifies the packet and
+records a receipt with `{"error":"Cardano voucher mint limit exceeded"}`.
+It leaves balances and the trace registry unchanged. A relayer can submit
+the acknowledgement proof to refund the sender before the packet times out.
+
 The same limit applies when returning vouchers because a timeout or error
 acknowledgement must be able to mint the full refund. Gateway retries one
 request at a time if the combined burn of one asset would exceed the
