@@ -9,6 +9,7 @@ use rand_core::SeedableRng;
 use rayon::prelude::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::io::{self, BufWriter, Write};
 
 type D = MithrilMembershipDigest;
 
@@ -126,7 +127,15 @@ impl Committee {
     }
 }
 
-fn main() {
+// The benchmark reads public synthetic certificates from stdout as JSON Lines.
+fn write_certificate(certificate: Value) -> io::Result<()> {
+    let mut output = BufWriter::new(io::stdout().lock());
+    serde_json::to_writer(&mut output, &certificate)?;
+    output.write_all(b"\n")?;
+    output.flush()
+}
+
+fn main() -> io::Result<()> {
     let params = Parameters {
         k: 1944,
         m: 16948,
@@ -143,13 +152,11 @@ fn main() {
             seed.parse().unwrap(),
             collect.parse().unwrap(),
         );
-        println!("{}", committee.certificate(708, params, &committee));
-        return;
+        return write_certificate(committee.certificate(708, params, &committee));
     }
     if args == ["--larger"] {
         let large = Committee::new(params, 2661, 585, 5, 9, params.k);
-        println!("{}", large.certificate(708, params, &large));
-        return;
+        return write_certificate(large.certificate(708, params, &large));
     }
     assert!(args.is_empty());
     let small = Committee::new(params, 1, 1, 12, 7, params.k);
@@ -157,6 +164,7 @@ fn main() {
     for epoch in 701..=708 {
         let current = if epoch == 708 { &large } else { &small };
         let next = if epoch >= 707 { &large } else { &small };
-        println!("{}", current.certificate(epoch, params, next));
+        write_certificate(current.certificate(epoch, params, next))?;
     }
+    Ok(())
 }
