@@ -1085,7 +1085,7 @@ export class LucidIbcAdapter {
 
   public getClientTokenUnit(clientId: string): string {
     const mintClientPolicyId = this.deployment.validators.mintClientStt.scriptHash;
-    const clientTokenName = this.generateTokenName(
+    const clientTokenName = LucidIbcAdapter.generateTokenName(
       this.deployment.hostStateNFT,
       CLIENT_PREFIX,
       BigInt(clientId),
@@ -1095,7 +1095,7 @@ export class LucidIbcAdapter {
 
   public getConnectionTokenUnit(connectionId: bigint): [string, string] {
     const mintConnectionPolicyId = this.deployment.validators.mintConnectionStt.scriptHash;
-    const connectionTokenName = this.generateTokenName(
+    const connectionTokenName = LucidIbcAdapter.generateTokenName(
       this.deployment.hostStateNFT,
       CONNECTION_TOKEN_PREFIX,
       connectionId,
@@ -1105,15 +1105,14 @@ export class LucidIbcAdapter {
 
   public getChannelTokenUnit(channelId: bigint): [string, string] {
     const mintChannelPolicyId = this.deployment.validators.mintChannelStt.scriptHash;
-    const channelTokenName = this.generateTokenName(
-      this.deployment.hostStateNFT,
-      CHANNEL_TOKEN_PREFIX,
-      channelId,
-    );
-    return [mintChannelPolicyId, channelTokenName];
+    return [mintChannelPolicyId, LucidIbcAdapter.channelTokenName(this.deployment.hostStateNFT, channelId)];
   }
 
-  private generateTokenName(baseToken: AuthToken, prefix: string, postfix: bigint): string {
+  static channelTokenName(host: AuthToken, channelId: bigint): string {
+    return LucidIbcAdapter.generateTokenName(host, CHANNEL_TOKEN_PREFIX, channelId);
+  }
+
+  private static generateTokenName(baseToken: AuthToken, prefix: string, postfix: bigint): string {
     if (postfix < 0) {
       throw new Error('sequence must be unsigned integer');
     }

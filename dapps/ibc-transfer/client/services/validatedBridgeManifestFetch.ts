@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import {
   assertBridgeManifestMatchesIdentity,
   resolveRuntimeIdentity,
@@ -30,8 +31,17 @@ export async function fetchCardanoResource(
   input: FetchInput,
   init?: FetchInit,
 ): Promise<Response> {
-  const response = await fetch(input, init);
-  if (response.ok && requestUrl(input) === CARDANO_BRIDGE_MANIFEST_URL) {
+  if (requestUrl(input) !== CARDANO_BRIDGE_MANIFEST_URL) {
+    return fetch(input, init);
+  }
+  const file = process.env.IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE;
+  if (!file && !CARDANO_BRIDGE_MANIFEST_URL) {
+    throw new Error('Configure a trusted bridge manifest file or URL.');
+  }
+  const response = file
+    ? new Response(await readFile(file, 'utf8'))
+    : await fetch(input, { ...init, cache: 'no-store' });
+  if (response.ok) {
     const manifest = (await response.clone().json()) as unknown;
     assertBridgeManifestMatchesIdentity(manifest, configuredIdentity);
   }

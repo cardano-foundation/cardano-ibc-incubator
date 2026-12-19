@@ -2359,6 +2359,18 @@ fn run_dapp_compose_command(
         .env("IBC_TRANSFER_CARDANO_IBC_CHAIN_ID", cardano_ibc_chain_id);
 
     let project_root = dapps_dir.parent().ok_or("Failed to derive project root")?;
+    // Use the same deployment as Hermes even when Gateway is unavailable.
+    let profile = config::cardano_network_profile(core_cardano_network);
+    let manifest = profile
+        .bridge_manifest_path
+        .as_deref()
+        .ok_or("No bridge manifest configured for the transfer dApp")?;
+    command
+        .env(
+            "COMPOSE_FILE",
+            "docker-compose.yml:docker-compose.manifest.yml",
+        )
+        .env("IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE", manifest);
     if core_cardano_network == config::CoreCardanoNetwork::Local {
         let endpoints = crate::local_network::environment(project_root, true)?;
         let required = |key: &str| {

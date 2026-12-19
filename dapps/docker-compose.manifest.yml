@@ -1,0 +1,11 @@
+services:
+  ibc-transfer-client:
+    volumes:
+      - type: bind
+        source: ${IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE:?Set the path to the active bridge manifest}
+        target: /run/ibc/bridge-manifest.json
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      IBC_TRANSFER_CARDANO_BRIDGE_MANIFEST_FILE: /run/ibc/bridge-manifest.json

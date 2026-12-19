@@ -69,7 +69,9 @@ export interface PacketLaneDeployment {
   resolveScriptReferences?: (hashes: readonly string[]) => Promise<UTxO[]>;
 }
 
-function guardScriptHash(deployment: PacketLaneDeployment): string {
+type PacketReferences = Pick<PacketLaneDeployment, "scripts" | "resolveScriptReferences" | "voucherPolicy">;
+
+function guardScriptHash(deployment: Pick<PacketLaneDeployment, "guardAddress">): string {
   const credential =
     getAddressDetails(deployment.guardAddress).paymentCredential;
   if (credential?.type !== "Script") {
@@ -82,7 +84,7 @@ function guardScriptHash(deployment: PacketLaneDeployment): string {
  * Token-bearing authenticated data remains a dependency even if it carries a script.
  */
 async function packetReferences(
-  deployment: PacketLaneDeployment,
+  deployment: PacketReferences,
   hashes: string[],
   options: { voucher?: boolean; data?: boolean } = {},
 ): Promise<UTxO[]> {
@@ -596,13 +598,15 @@ async function resolveLaneTree(deployment: PacketLaneDeployment, input: UTxO) {
   );
 }
 
+export class SpentInputError extends Error {}
+
 async function requireUnspent(lucid: LucidEvolution, inputs: UTxO[]) {
   const actual = await lucid.utxosByOutRef(
     inputs.map(({ txHash, outputIndex }) => ({ txHash, outputIndex })),
   );
   const refs = new Set(actual.map((u) => `${u.txHash}#${u.outputIndex}`));
   if (inputs.some((u) => !refs.has(`${u.txHash}#${u.outputIndex}`))) {
-    throw new Error(
+    throw new SpentInputError(
       "State or intent input is no longer unspent, rebuild from included state",
     );
   }
@@ -1246,7 +1250,7 @@ export async function buildLiquidityRetirement(
 
 export async function buildTransferIntentCancellation(
   lucid: LucidEvolution,
-  deployment: PacketLaneDeployment,
+  deployment: PacketReferences & { guardAddress: string },
   intent: UTxO,
 ) {
   await requireUnspent(lucid, [intent]);

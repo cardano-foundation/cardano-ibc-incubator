@@ -13,6 +13,38 @@ function jsonResponse(body: unknown): Response {
 }
 
 describe('route planning', () => {
+  it('checks both ends with a standalone reader without falling back to Gateway', async () => {
+    const calls: string[] = [];
+    let available = true;
+    const planner = createTransferPlannerClient({
+      cardanoChainId: 'cardano-preview',
+      cardanoChannelEndsUrl: '/ibc/api/cardano/channel-ends',
+      counterpartyChainId: 'injective-888',
+      counterpartyRestEndpoint: 'http://injective.test',
+      fetchImpl: async (input) => {
+        calls.push(String(input));
+        if (input === '/ibc/api/cardano/channel-ends') {
+          return available ? jsonResponse({ channels: [{
+            channel_id: 'channel-1', port_id: 'transfer', state: 'Open',
+            counterparty: { channel_id: 'channel-2', port_id: 'transfer' },
+          }] }) : new Response(null, { status: 404 });
+        }
+        return jsonResponse({ channel: {
+          state: 'STATE_OPEN', counterparty: { channel_id: 'channel-1', port_id: 'transfer' },
+        } });
+      },
+    });
+    const pair = { fromChainId: 'cardano-preview', toChainId: 'injective-888' };
+    assert.equal((await planner.checkTransferRouteAvailability(pair)).status, 'available');
+    available = false;
+    assert.equal((await planner.checkTransferRouteAvailability(pair)).status, 'unknown');
+    assert.deepEqual(calls, [
+      '/ibc/api/cardano/channel-ends',
+      'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
+      '/ibc/api/cardano/channel-ends',
+    ]);
+  });
+
   it('checks route availability without requiring a token denom', async () => {
     const requestedUrls: string[] = [];
     let traceResolutionCount = 0;

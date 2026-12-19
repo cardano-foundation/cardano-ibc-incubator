@@ -2,6 +2,7 @@
 /* global BigInt */
 import type { NextApiRequest, NextApiResponse } from 'next';
 
+import { transferBuilderRuntime } from '@/services/transferRuntime';
 import { GATEWAY_TX_BUILDER_ENDPOINT } from '@/configs/runtime';
 import {
   findRuntimeChain,
@@ -49,15 +50,6 @@ type CardanoPacketEvent = {
     acknowledgement_hex?: string;
     acknowledgementHex?: string;
   };
-};
-
-type CardanoChannelHealthResponse = {
-  channel_id?: string;
-  status?: 'available' | 'blocked';
-  reason?: string | null;
-  pending_packet_commitment_count?: string;
-  earliest_pending_packet_sequence?: string | null;
-  pending_packet_commitment_sequences?: string[];
 };
 
 const packetAttrKeys = {
@@ -342,71 +334,29 @@ async function queryCardanoPacketEvent(
   return findPacketEvent(events, eventType, packet);
 }
 
-async function queryCardanoChannelHealth(
-  packet: IbcPacketSummary,
-): Promise<CardanoChannelHealthResponse | null> {
-  const url = new URL(
-    `api/cardano/channels/${encodeURIComponent(packet.sourceChannel)}/health`,
-    normalizeBaseUrl(GATEWAY_TX_BUILDER_ENDPOINT),
-  );
-  url.searchParams.set('port_id', packet.sourcePort);
-
-  return fetchJsonOrNull<CardanoChannelHealthResponse>(url);
-}
-
-function sequenceToBigInt(sequence: string | null | undefined): bigint | null {
-  if (!sequence || !/^\d+$/.test(sequence)) return null;
-  return BigInt(sequence);
-}
-
 async function queryCardanoOrderedChannelBlockage(
   chain: RuntimeChainConfig,
   packet: IbcPacketSummary,
 ): Promise<TransferPacketHop['blockedByPriorPackets'] | undefined> {
-  if (!isCardanoChain(chain)) return undefined;
+  if (!isCardanoChain(chain) || !/^\d+$/.test(packet.sequence))
+    return undefined;
+  const pending = await transferBuilderRuntime
+    .orderedChannelCommitments(packet.sourceChannel, packet.sourcePort)
+    .catch(() => null);
+  if (!pending?.length) return undefined;
 
-  const health = await queryCardanoChannelHealth(packet).catch((error) => {
-    console.warn('Unable to query Cardano channel health for transfer status', {
-      channelId: packet.sourceChannel,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
-  });
-  if (!health || health.status !== 'blocked') return undefined;
-
-  const currentSequence = sequenceToBigInt(packet.sequence);
-  const priorSequences = (health.pending_packet_commitment_sequences || [])
-    .filter((sequence) => {
-      const parsedSequence = sequenceToBigInt(sequence);
-      return (
-        parsedSequence !== null &&
-        currentSequence !== null &&
-        parsedSequence < currentSequence
-      );
-    })
-    .sort((left, right) => {
-      const leftSequence = sequenceToBigInt(left);
-      const rightSequence = sequenceToBigInt(right);
-      if (leftSequence === null || rightSequence === null) return 0;
-      if (leftSequence === rightSequence) return 0;
-      return leftSequence < rightSequence ? -1 : 1;
-    });
-
-  if (priorSequences.length === 0) return undefined;
+  const current = BigInt(packet.sequence);
+  const prior = pending.filter((sequence) => sequence < current).map(String);
+  if (!prior.length) return undefined;
 
   return {
-    channelId: health.channel_id || packet.sourceChannel,
-    pendingPacketCommitmentCount:
-      health.pending_packet_commitment_count ||
-      priorSequences.length.toString(),
-    earliestPendingPacketSequence:
-      health.earliest_pending_packet_sequence || priorSequences[0] || null,
-    pendingPacketSequencesBeforeCurrent: priorSequences,
-    reason:
-      health.reason ||
-      `Ordered Cardano channel ${packet.sourcePort}/${
-        packet.sourceChannel
-      } is blocked by earlier pending packet(s) ${priorSequences.join(', ')}.`,
+    channelId: packet.sourceChannel,
+    pendingPacketCommitmentCount: String(pending.length),
+    earliestPendingPacketSequence: String(pending[0]),
+    pendingPacketSequencesBeforeCurrent: prior,
+    reason: `Ordered Cardano channel ${packet.sourcePort}/${
+      packet.sourceChannel
+    } is blocked by earlier pending packet(s) ${prior.join(', ')}.`,
   };
 }
 
