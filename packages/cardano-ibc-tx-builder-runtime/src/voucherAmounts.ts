@@ -1,5 +1,5 @@
 // Conway encodes the net mint of each asset as a signed 64-bit integer.
-export const MAX_VOUCHER_MINT = (1n << 63n) - 1n;
+const MAX_VOUCHER_MINT = (1n << 63n) - 1n;
 const MIN_VOUCHER_BURN = -(1n << 63n);
 
 export function assertVoucherMint(amount: bigint) {
