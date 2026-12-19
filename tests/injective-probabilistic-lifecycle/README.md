@@ -135,3 +135,32 @@ python3 scripts/test-light-client.py --benchmarks core ./state -run '^$' -bench 
 python3 tests/injective-probabilistic-lifecycle/block-budget/mithril.py \
   /tmp/injective-budget-build /tmp/mithril-host-results --samples 5
 ```
+
+#### Single certificates near the byte limit
+
+A valid 869,395-byte certificate needed 50,555,747 gas in the Go verifier. Replaying that pass with the Gateway's default 50 million gas limit returned `ErrVerificationBudget`. The signed Injective update committed for 62,058,307 gas. All four updates fit the [captured 75 million gas limit](evidence/network-snapshot/capture.json). The highest observed cost leaves 7,896,837 gas. Other certificates can cost more.
+
+| Case | Certificate bytes | Signers | Winning indices | Merkle nodes | Core gas | Signed bytes | Commit gas |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `spread` | 847,317 | 621 | 1,948 | 507 | 46,178,485 | 847,760 | 57,392,711 |
+| `quorum` | 869,395 | 694 | 1,944 | 235 | 50,555,747 | 869,838 | 62,058,307 |
+| `extra` | 850,005 | 703 | 2,400 | 87 | 52,838,365 | 850,448 | 64,088,723 |
+| `dense` | 856,901 | 693 | 3,302 | 53 | 55,762,101 | 857,344 | 67,103,163 |
+
+The [Rust generator](../mithril-reference/README.md) produced and verified each certificate with synthetic stake and no padding or optional aggregator metadata. The first two cases use the usual selection target of 1,944 distinct indices. The last two ask the clerk to collect at least 2,400 and 3,300 respectively. Both verifiers use the same mainnet parameter set as above in all four cases. The number of contributing signers and proof nodes also varies, so these measurements do not isolate the cost of any one field.
+
+| Case | Core CPU ms | Core peak MiB | Signed update CPU ms | Host peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| `spread` | 300 | 35.3 | 346 | 197.2 |
+| `quorum` | 324 | 35.5 | 371 | 199.2 |
+| `extra` | 340 | 35.7 | 381 | 198.4 |
+| `dense` | 361 | 35.4 | 408 | 199.0 |
+
+These are medians of five fresh processes per case on an Apple M5 with macOS 26.4, Go 1.26.11 and `blst`. CPU covers core verification or a cold `FinalizeBlock` and `Commit` with one signed `MsgUpdateClient`. Peak resident memory includes process setup. Each core trial measures an unrestricted verification first and then checks the result with the offline gas meter. Each host trial uses a local Injective binary and a database initialized for that committee. The signed transaction requests the maximum gas allowed by the captured fee parameters. The [summary](evidence/mithril-certificate-limits/summary.json) and [raw samples](evidence/mithril-certificate-limits/samples.jsonl.gz) also cover simulation, `CheckTx`, `ReCheckTx` and warm trials.
+
+Use the pinned build from the [whole-block benchmark](#whole-block-validator-benchmark) and a fresh output directory. All four certificates also passed a separate core replay with `--offline-gas 60000000`.
+
+```sh
+python3 tests/injective-probabilistic-lifecycle/block-budget/mithril_limits.py \
+  /tmp/injective-budget-build /tmp/mithril-limit-results --samples 5
+```

@@ -1,0 +1,283 @@
+{
+  "platform": "macOS-26.4-arm64-arm-64bit-Mach-O",
+  "rounds": 5,
+  "go_version": "go1.26.11",
+  "client_revision": "97ba43a88f4fcb52da9de280ddb5ffe766f2b868",
+  "injective_revision": "6632cef271f7482f39f9c5d4b085adc1370e8b7e",
+  "offline_gas_limit": 50000000,
+  "transaction_gas_limit": 75000000,
+  "cases": {
+    "spread": {
+      "signers": 621,
+      "winning_indices": 1948,
+      "merkle_nodes": 507,
+      "merkle_proof_hex_bytes": 123210,
+      "core": {
+        "gas": 46178485,
+        "cpu_ns": 300198000,
+        "elapsed_ns": 254833875,
+        "process_peak_rss_bytes": 36995072,
+        "allocated_bytes": 66904936
+      },
+      "offline_budget_exceeded": false,
+      "certificate_sha256": "e6456e319f88e2267d0b222ca0e0043c12e0379d585f66b69d9a45c8332c9ec7",
+      "certificate_bytes": 847317,
+      "signed_bytes": 847760,
+      "host": {
+        "simulate-warm": {
+          "gas": 57387691,
+          "cpu_ns": 346687000,
+          "elapsed_ns": 271001292,
+          "process_peak_rss_bytes": 223920128
+        },
+        "commit-warm": {
+          "gas": 57392711,
+          "cpu_ns": 342912000,
+          "elapsed_ns": 269167333,
+          "process_peak_rss_bytes": 229834752
+        },
+        "check-warm": {
+          "gas": 56533733,
+          "cpu_ns": 346431000,
+          "elapsed_ns": 268234542,
+          "process_peak_rss_bytes": 207372288
+        },
+        "simulate-cold": {
+          "gas": 57387691,
+          "cpu_ns": 356706000,
+          "elapsed_ns": 277392000,
+          "process_peak_rss_bytes": 216104960
+        },
+        "recheck-cold": {
+          "gas": 55682573,
+          "cpu_ns": 340193000,
+          "elapsed_ns": 261909792,
+          "process_peak_rss_bytes": 227835904
+        },
+        "recheck-warm": {
+          "gas": 55682573,
+          "cpu_ns": 309343000,
+          "elapsed_ns": 260386958,
+          "process_peak_rss_bytes": 221233152
+        },
+        "check-cold": {
+          "gas": 56533733,
+          "cpu_ns": 344666000,
+          "elapsed_ns": 266597333,
+          "process_peak_rss_bytes": 208011264
+        },
+        "commit-cold": {
+          "gas": 57392711,
+          "cpu_ns": 346458000,
+          "elapsed_ns": 272546375,
+          "process_peak_rss_bytes": 206815232
+        }
+      },
+      "host_gas_remaining": 17607289
+    },
+    "quorum": {
+      "signers": 694,
+      "winning_indices": 1944,
+      "merkle_nodes": 235,
+      "merkle_proof_hex_bytes": 61564,
+      "core": {
+        "gas": 50555747,
+        "cpu_ns": 324009000,
+        "elapsed_ns": 275204250,
+        "process_peak_rss_bytes": 37208064,
+        "allocated_bytes": 71785944
+      },
+      "offline_budget_exceeded": true,
+      "certificate_sha256": "dcc341766405e342358e3100a5126c8496cd5fb6437b0082f43183d33c5806ee",
+      "certificate_bytes": 869395,
+      "signed_bytes": 869838,
+      "host": {
+        "simulate-warm": {
+          "gas": 62053287,
+          "cpu_ns": 378351000,
+          "elapsed_ns": 298591625,
+          "process_peak_rss_bytes": 225689600
+        },
+        "commit-warm": {
+          "gas": 62058307,
+          "cpu_ns": 365645000,
+          "elapsed_ns": 292081041,
+          "process_peak_rss_bytes": 221855744
+        },
+        "check-warm": {
+          "gas": 61177231,
+          "cpu_ns": 370506000,
+          "elapsed_ns": 291687250,
+          "process_peak_rss_bytes": 207060992
+        },
+        "simulate-cold": {
+          "gas": 62053287,
+          "cpu_ns": 378158000,
+          "elapsed_ns": 298119292,
+          "process_peak_rss_bytes": 215564288
+        },
+        "recheck-cold": {
+          "gas": 60303973,
+          "cpu_ns": 364204000,
+          "elapsed_ns": 282730375,
+          "process_peak_rss_bytes": 227229696
+        },
+        "recheck-warm": {
+          "gas": 60303973,
+          "cpu_ns": 364455000,
+          "elapsed_ns": 286666042,
+          "process_peak_rss_bytes": 228556800
+        },
+        "check-cold": {
+          "gas": 61177231,
+          "cpu_ns": 372870000,
+          "elapsed_ns": 293045250,
+          "process_peak_rss_bytes": 207863808
+        },
+        "commit-cold": {
+          "gas": 62058307,
+          "cpu_ns": 371406000,
+          "elapsed_ns": 295349084,
+          "process_peak_rss_bytes": 208912384
+        }
+      },
+      "host_gas_remaining": 12941693
+    },
+    "extra": {
+      "signers": 703,
+      "winning_indices": 2400,
+      "merkle_nodes": 87,
+      "merkle_proof_hex_bytes": 27234,
+      "core": {
+        "gas": 52838365,
+        "cpu_ns": 340220000,
+        "elapsed_ns": 285862125,
+        "process_peak_rss_bytes": 37437440,
+        "allocated_bytes": 74347056
+      },
+      "offline_budget_exceeded": true,
+      "certificate_sha256": "770e683da01f4f4fe7598b144772d54088768f7756d1c12fb1cc9b596712f45f",
+      "certificate_bytes": 850005,
+      "signed_bytes": 850448,
+      "host": {
+        "simulate-warm": {
+          "gas": 64083703,
+          "cpu_ns": 379052000,
+          "elapsed_ns": 299703291,
+          "process_peak_rss_bytes": 221069312
+        },
+        "commit-warm": {
+          "gas": 64088723,
+          "cpu_ns": 371638000,
+          "elapsed_ns": 297390791,
+          "process_peak_rss_bytes": 225083392
+        },
+        "check-warm": {
+          "gas": 63227039,
+          "cpu_ns": 374558000,
+          "elapsed_ns": 295838709,
+          "process_peak_rss_bytes": 210501632
+        },
+        "simulate-cold": {
+          "gas": 64083703,
+          "cpu_ns": 390902000,
+          "elapsed_ns": 308033959,
+          "process_peak_rss_bytes": 211468288
+        },
+        "recheck-cold": {
+          "gas": 62373173,
+          "cpu_ns": 372839000,
+          "elapsed_ns": 289806875,
+          "process_peak_rss_bytes": 226787328
+        },
+        "recheck-warm": {
+          "gas": 62373173,
+          "cpu_ns": 367515000,
+          "elapsed_ns": 286744875,
+          "process_peak_rss_bytes": 226410496
+        },
+        "check-cold": {
+          "gas": 63227039,
+          "cpu_ns": 380462000,
+          "elapsed_ns": 301446708,
+          "process_peak_rss_bytes": 207192064
+        },
+        "commit-cold": {
+          "gas": 64088723,
+          "cpu_ns": 380796000,
+          "elapsed_ns": 303685000,
+          "process_peak_rss_bytes": 208011264
+        }
+      },
+      "host_gas_remaining": 10911277
+    },
+    "dense": {
+      "signers": 693,
+      "winning_indices": 3302,
+      "merkle_nodes": 53,
+      "merkle_proof_hex_bytes": 19336,
+      "core": {
+        "gas": 55762101,
+        "cpu_ns": 360963000,
+        "elapsed_ns": 303856584,
+        "process_peak_rss_bytes": 37109760,
+        "allocated_bytes": 83350872
+      },
+      "offline_budget_exceeded": true,
+      "certificate_sha256": "eda2f4e789a6a0adf56e1b475f280202524aff9e7c22560a50cdd3fa6c95a3e9",
+      "certificate_bytes": 856901,
+      "signed_bytes": 857344,
+      "host": {
+        "simulate-warm": {
+          "gas": 67098143,
+          "cpu_ns": 429093000,
+          "elapsed_ns": 322868666,
+          "process_peak_rss_bytes": 221626368
+        },
+        "commit-warm": {
+          "gas": 67103163,
+          "cpu_ns": 397052000,
+          "elapsed_ns": 319539875,
+          "process_peak_rss_bytes": 224395264
+        },
+        "check-warm": {
+          "gas": 66234567,
+          "cpu_ns": 403856000,
+          "elapsed_ns": 321748500,
+          "process_peak_rss_bytes": 207077376
+        },
+        "simulate-cold": {
+          "gas": 67098143,
+          "cpu_ns": 440507000,
+          "elapsed_ns": 332886167,
+          "process_peak_rss_bytes": 215695360
+        },
+        "recheck-cold": {
+          "gas": 65373789,
+          "cpu_ns": 394001000,
+          "elapsed_ns": 313323250,
+          "process_peak_rss_bytes": 226787328
+        },
+        "recheck-warm": {
+          "gas": 65373789,
+          "cpu_ns": 396270000,
+          "elapsed_ns": 318689250,
+          "process_peak_rss_bytes": 225460224
+        },
+        "check-cold": {
+          "gas": 66234567,
+          "cpu_ns": 397973000,
+          "elapsed_ns": 322454125,
+          "process_peak_rss_bytes": 208420864
+        },
+        "commit-cold": {
+          "gas": 67103163,
+          "cpu_ns": 407728000,
+          "elapsed_ns": 328881166,
+          "process_peak_rss_bytes": 208650240
+        }
+      },
+      "host_gas_remaining": 7896837
+    }
+  }
+}

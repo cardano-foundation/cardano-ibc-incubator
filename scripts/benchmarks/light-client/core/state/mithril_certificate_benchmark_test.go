@@ -154,6 +154,12 @@ func fillCertificateBudget(b *testing.B, certs []string) []string {
 
 func certificateWorkload(b *testing.B, name string) (mithril.Anchor, []string, string) {
 	b.Helper()
+	if name == "single" {
+		raw, err := os.ReadFile(os.Getenv("MITHRIL_BENCH_CERTIFICATE"))
+		require.NoError(b, err)
+		cert := string(raw)
+		return certificateBenchAnchor(b, cert), []string{cert}, ""
+	}
 	if name == "larger" || name == "truncated_proof_at_limit" {
 		chain := readBenchmarkChain(b, "benchmark-larger.jsonl.gz")
 		require.Len(b, chain, 1)
@@ -201,11 +207,15 @@ func certificateWorkload(b *testing.B, name string) (mithril.Anchor, []string, s
 }
 
 func BenchmarkMithrilCertificateWorkloads(b *testing.B) {
-	for _, name := range []string{
+	names := []string{
 		"large", "larger", "membership", "aggregate", "final_lottery",
 		"malformed_at_limit", "wrong_type_at_limit", "truncated_proof_at_limit", "last_signer_type_at_limit",
 		"batch_at_limit", "batch_final_lottery",
-	} {
+	}
+	if os.Getenv("MITHRIL_BENCH_CERTIFICATE") != "" {
+		names = []string{"single"}
+	}
+	for _, name := range names {
 		b.Run(name, func(b *testing.B) {
 			anchor, certs, failure := certificateWorkload(b, name)
 			require.NoError(b, (&MithrilStakeCertificates{Certificates: certs}).ValidateBasic())
@@ -248,6 +258,17 @@ func BenchmarkMithrilCertificateWorkloads(b *testing.B) {
 			b.ReportMetric(float64(peak), "process-peak-B")
 			b.ReportMetric(float64(gas), "gas/op")
 			b.ReportMetric(float64(size), "wire-B/op")
+			if name == "single" {
+				// Replay with the offline budget after measuring the full verification.
+				limit, err := strconv.ParseUint(os.Getenv("MITHRIL_BENCH_OFFLINE_GAS"), 10, 64)
+				require.NoError(b, err)
+				_, _, err = mithril.VerifyCertificateWithMeter(anchor, []byte(certs[0]), crypto.NewLimitedMeter(limit))
+				if gas > limit {
+					require.ErrorIs(b, err, crypto.ErrVerificationBudget)
+				} else {
+					require.NoError(b, err)
+				}
+			}
 		})
 	}
 }

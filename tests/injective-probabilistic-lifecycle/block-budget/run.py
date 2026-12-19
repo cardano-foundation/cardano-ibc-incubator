@@ -33,6 +33,11 @@ def run(args, **kwargs):
 
 
 def prepare(build, root, certificate=None):
+    address = export_history(build, root)
+    prepare_seed(build, root, address, certificate)
+
+
+def export_history(build, root):
     probe = build / 'probe'
     address = subprocess.check_output([probe, 'address'], text=True).strip()
     env = dict(os.environ, GOWORK='off', GOTOOLCHAIN='go1.26.11', CGO_ENABLED='1',
@@ -40,7 +45,7 @@ def prepare(build, root, certificate=None):
                INJECTIVE_LIFECYCLE_FIXTURE_DIR=str(root), INJECTIVE_LIFECYCLE_RECEIVER=address)
     run(['go', 'test', '-tags=mithril_blst', '-run', '^TestExportInjectiveLifecycleHistory$', '-count=1'],
         cwd=REPO / 'cosmos/cardano-probabilistic-light-client-v8', env=env)
-    prepare_seed(build, root, address, certificate)
+    return address
 
 
 def prepare_seed(build, root, address, certificate=None):

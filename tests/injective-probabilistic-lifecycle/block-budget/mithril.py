@@ -32,11 +32,15 @@ def main():
     anchor = (cert['protocol_message']['message_parts']['current_epoch'],
               parts['next_aggregate_verification_key'], parts['next_protocol_parameters'])
     budget.prepare(build, root, (anchor, certs[-1]))
+    measure(build, root, certs[-1], args.samples)
+
+
+def measure(build, root, certificate, rounds):
     node = build / 'injectived'
     phases = [(phase, warm) for phase in ('simulate', 'check', 'recheck', 'commit') for warm in (False, True)]
     rng = random.Random(1213)
     samples = []
-    for i in range(args.samples):
+    for i in range(rounds):
         rng.shuffle(phases)
         for phase, warm in phases:
             with tempfile.TemporaryDirectory(dir=root) as tmp:
@@ -57,7 +61,7 @@ def main():
                 with (root / 'samples.jsonl').open('a') as stream:
                     print(json.dumps(row), file=stream)
                 samples.append(row)
-        print(f'Completed {i+1}/{args.samples}', flush=True)
+        print(f'Completed {i+1}/{rounds}', flush=True)
     summary = {}
     for phase, warm in phases:
         group = [s for s in samples if (s['phase'], s['warm']) == (phase, warm)]
@@ -67,8 +71,8 @@ def main():
         summary[f"{phase}-{'warm' if warm else 'cold'}"] = dict(
             gas=group[0]['gas'], **{k: statistics.median(s[k] for s in group)
             for k in ('cpu_ns', 'elapsed_ns', 'process_peak_rss_bytes')})
-    budget.write(root / 'summary.json', dict(platform=platform.platform(), rounds=args.samples,
-        certificate_sha256=hashlib.sha256(certs[-1]).hexdigest(), certificate_bytes=len(certs[-1]),
+    budget.write(root / 'summary.json', dict(platform=platform.platform(), rounds=rounds,
+        certificate_sha256=hashlib.sha256(certificate).hexdigest(), certificate_bytes=len(certificate),
         signed_bytes=samples[0]['signed_bytes'], measurements=summary))
 
 

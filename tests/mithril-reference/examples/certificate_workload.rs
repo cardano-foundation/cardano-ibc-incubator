@@ -1,5 +1,4 @@
-//! Emit eight consecutive synthetic stake certificates as compact JSON lines.
-//! The last certificate uses the published mainnet parameters and a larger registry.
+//! Emit synthetic stake certificates as compact JSON lines.
 use fixed::types::U8F24;
 use mithril_stm::{
     AggregateSignatureType, AncillaryGenesisData, AncillaryProofInput, Clerk, Initializer,
@@ -7,6 +6,7 @@ use mithril_stm::{
 };
 use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
+use rayon::prelude::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -25,7 +25,9 @@ impl Committee {
         signing: usize,
         signer_stake: u64,
         seed: u8,
+        collect: u64,
     ) -> Self {
+        assert!(signing > 0 && signing <= registered);
         let mut rng = ChaCha20Rng::from_seed([seed; 32]);
         let mut registration = KeyRegistration::initialize();
         let mut participants = Vec::new();
@@ -47,7 +49,16 @@ impl Committee {
             .into_iter()
             .map(|p| p.try_create_signer(&closed).unwrap())
             .collect();
-        let clerk = Clerk::new_clerk_from_signer(&signers[0]);
+        // Collect extra winning indices without changing the parameters signed
+        // in the certificate or the quorum checked by either verifier.
+        assert!((params.k..=params.m).contains(&collect));
+        let clerk = Clerk::new_clerk_from_closed_key_registration(
+            &Parameters {
+                k: collect,
+                ..params
+            },
+            &closed,
+        );
         let avk = clerk.compute_aggregate_verification_key();
         let key = hex::encode(
             serde_json::to_vec(avk.to_concatenation_aggregate_verification_key()).unwrap(),
@@ -83,7 +94,7 @@ impl Committee {
         let message = hex::encode(digest.finalize());
         let signatures = self
             .signers
-            .iter()
+            .par_iter()
             .filter_map(|s| s.create_single_signature(message.as_bytes()).ok())
             .collect::<Vec<_>>();
         let (aggregate, _) = self
@@ -121,13 +132,28 @@ fn main() {
         m: 16948,
         phi_f: 0.2,
     };
-    if std::env::args().nth(1).as_deref() == Some("--larger") {
-        let large = Committee::new(params, 2661, 585, 5, 9);
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [flag, registered, signing, stake, seed, collect] = args.as_slice() {
+        assert_eq!(flag, "--single");
+        let committee = Committee::new(
+            params,
+            registered.parse().unwrap(),
+            signing.parse().unwrap(),
+            stake.parse().unwrap(),
+            seed.parse().unwrap(),
+            collect.parse().unwrap(),
+        );
+        println!("{}", committee.certificate(708, params, &committee));
+        return;
+    }
+    if args == ["--larger"] {
+        let large = Committee::new(params, 2661, 585, 5, 9, params.k);
         println!("{}", large.certificate(708, params, &large));
         return;
     }
-    let small = Committee::new(params, 1, 1, 12, 7);
-    let large = Committee::new(params, 2661, 270, 12, 8);
+    assert!(args.is_empty());
+    let small = Committee::new(params, 1, 1, 12, 7, params.k);
+    let large = Committee::new(params, 2661, 270, 12, 8, params.k);
     for epoch in 701..=708 {
         let current = if epoch == 708 { &large } else { &small };
         let next = if epoch >= 707 { &large } else { &small };
