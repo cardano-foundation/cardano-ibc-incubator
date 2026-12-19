@@ -191,6 +191,12 @@ This removes the need to submit CIP-26 registry entries for every voucher or to 
 
 The full trace remains part of the asset's identity. For example, `transfer/channel-7/uosmo` and `transfer/channel-8/uosmo` produce different voucher token names even though both display labels are `uosmo`. If a redeployment changes the voucher `policyId`, its vouchers are also different Cardano assets. Wallet integrations must resolve the new asset identities rather than assume that matching labels make them interchangeable.
 
+## ICS-20 Voucher Mint Limits
+
+Cardano’s signed 64-bit mint limit restricts 18-decimal assets (INJ, ETH, WETH) to approximately 9.22 tokens per transaction. Six-decimal assets (USDC, ATOM) are effectively unaffected, with a limit of approximately 9.22 trillion tokens.
+
+This is particularly restrictive for lower-value assets, as 9.22 ETH or WETH can represent over $10,000 while 9.22 INJ can represent less than $100.
+
 ## Underlying Cryptography
 
 There are two different membership and non-membership problems in IBC, and the asymmetry between Tendermint and Cardano matters in different ways depending on which direction verification is happening.
