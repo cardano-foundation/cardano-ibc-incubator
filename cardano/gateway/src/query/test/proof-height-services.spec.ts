@@ -78,6 +78,20 @@ function channelQueryWireResponse(methodName: string, response: object): any {
   return method.responseDeserialize(method.responseSerialize(response));
 }
 
+function consensusWireRequest(revision: bigint, height: bigint) {
+  const options = createGrpcOptions({}).options;
+  const definition = loadSync(options.protoPath!, options.loader);
+  const method = (definition['ibc.core.client.v1.Query'] as ServiceDefinition).ConsensusState;
+  return method.requestDeserialize(
+    method.requestSerialize({
+      client_id: '07-tendermint-0',
+      revision_number: revision.toString(),
+      revision_height: height.toString(),
+      latest_height: false,
+    }),
+  ) as Parameters<QueryService['queryConsensusState']>[0];
+}
+
 function toHex(value: string): string {
   return Buffer.from(value, 'utf8').toString('hex');
 }
@@ -691,17 +705,7 @@ describe('proof-bearing services with captured query heights', () => {
   it.each(
     [449n, 9_007_199_254_740_993n].flatMap((height) => [true, false].map((includeProof) => ({ height, includeProof }))),
   )('looks up protobuf consensus height $height with includeProof=$includeProof', async ({ height, includeProof }) => {
-    const options = createGrpcOptions({}).options;
-    const definition = loadSync(options.protoPath!, options.loader);
-    const method = (definition['ibc.core.client.v1.Query'] as ServiceDefinition).ConsensusState;
-    const request = method.requestDeserialize(
-      method.requestSerialize({
-        client_id: '07-tendermint-0',
-        revision_number: '1',
-        revision_height: height.toString(),
-        latest_height: false,
-      }),
-    ) as Parameters<QueryService['queryConsensusState']>[0];
+    const request = consensusWireRequest(1n, height);
     expect(typeof request.revision_height).toBe('object');
     expect(request.revision_height.toString()).toBe(height.toString());
     const datum = new Map([
@@ -1313,13 +1317,12 @@ describe('state-only query authentication', () => {
     ).rejects.toThrow('Canonical anchor changed');
   });
 
-  it('authenticates archived consensus values without generating an unwanted proof', async () => {
-    const deps = makeDeps();
-    const datum = await (decodeClientDatum as jest.Mock)();
-    (decodeClientDatum as jest.Mock).mockResolvedValue({
-      ...datum,
-      state: { ...datum.state, consensusStates: new Map() },
-    });
+  function stateOnlyConsensusQuery(
+    deps: ReturnType<typeof makeDeps>,
+    revision: bigint,
+    height: bigint,
+    queryHeight?: bigint,
+  ) {
     const service = new QueryService(
       deps.logger,
       deps.configService,
@@ -1332,13 +1335,48 @@ describe('state-only query authentication', () => {
       deps.treeStore,
       createPacketStateMock() as any,
     );
-    const response = await service.queryConsensusState(
-      { client_id: '07-tendermint-0', revision_number: 0n, revision_height: 77n, latest_height: false },
-      { queryHeight: HISTORICAL_HEIGHT, includeProof: false },
-    );
-    expect(response.consensus_state).toBeDefined();
-    expect(response.proof).toHaveLength(0);
-    expect(deps.historicalTree.get).toHaveBeenCalledWith('clients/07-tendermint-0/consensusStates/0-77');
-    expect(deps.historicalTree.generateProof).not.toHaveBeenCalled();
+    return service.queryConsensusState(consensusWireRequest(revision, height), { queryHeight, includeProof: false });
+  }
+
+  it.each([
+    [0n, 78n],
+    [1n, 1n],
+  ])(
+    'skips proof and archive lookups for a state-only request above the client tip at %s/%s',
+    async (revision, height) => {
+      const deps = makeDeps();
+      await expect(stateOnlyConsensusQuery(deps, revision, height)).rejects.toThrow(GrpcNotFoundException);
+      expect(deps.mocks.historyService.findUtxoByUnitAtOrBeforeBlockNo).toHaveBeenCalledTimes(1);
+      expect(deps.mocks.treeStore.getAlignedSnapshot).not.toHaveBeenCalled();
+      expect(deps.mocks.lucidService.consensusHistoryRecords).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rechecks the selected snapshot before reporting a future consensus state missing', async () => {
+    const deps = makeDeps();
+    deps.mocks.historyService.findBlockByHeight.mockResolvedValue({ hash: 'replaced' });
+    await expect(stateOnlyConsensusQuery(deps, 0n, 78n, HISTORICAL_HEIGHT)).rejects.toThrow('Canonical anchor changed');
+    expect(deps.ibcTreeCacheService.load).not.toHaveBeenCalled();
+    expect(deps.mocks.lucidService.consensusHistoryRecords).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { revisionNumber: 0n, revisionHeight: 77n },
+    { revisionNumber: 0n, revisionHeight: 78n },
+    { revisionNumber: 1n, revisionHeight: 1n },
+  ])(
+    'authenticates archived state 0/77 at client tip $revisionNumber/$revisionHeight without a proof',
+    async (latestHeight) => {
+      const deps = makeDeps();
+      (decodeClientDatum as jest.Mock).mockResolvedValue({
+        token: { policyId: CLIENT_POLICY_ID, name: CLIENT_TOKEN_NAME },
+        state: { clientState: { latestHeight }, consensusStates: new Map() },
+      });
+      const response = await stateOnlyConsensusQuery(deps, 0n, 77n, HISTORICAL_HEIGHT);
+      expect(response.consensus_state).toBeDefined();
+      expect(response.proof).toHaveLength(0);
+      expect(deps.historicalTree.get).toHaveBeenCalledWith('clients/07-tendermint-0/consensusStates/0-77');
+      expect(deps.historicalTree.generateProof).not.toHaveBeenCalled();
+    },
+  );
 });

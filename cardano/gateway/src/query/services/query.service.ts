@@ -1268,15 +1268,22 @@ export class QueryService {
       'queryConsensusState',
     );
     const { client_id: clientId } = validQueryConsensusStateParam(request);
+    // The gRPC loader returns Long objects and can omit zero-valued fields.
+    const requestedHeight: Height | 'latest' = request.latest_height
+      ? 'latest'
+      : {
+          revisionNumber: BigInt(request.revision_number?.toString() ?? '0'),
+          revisionHeight: BigInt(request.revision_height?.toString() ?? '0'),
+        };
     if (options.includeProof === false) {
       const context = await this.stateQueryContext('queryConsensusState', options.queryHeight);
       const [datum] = await this.getStateQueryClientDatum(clientId, context.proofHeight);
-      const height = request.latest_height
-        ? datum.state.clientState.latestHeight
-        : {
-            revisionNumber: request.revision_number,
-            revisionHeight: request.revision_height,
-          };
+      const latestHeight = datum.state.clientState.latestHeight;
+      const height = requestedHeight === 'latest' ? latestHeight : requestedHeight;
+      if (compareConsensusHeights(height, latestHeight) > 0) {
+        await assertStateQueryContext(context, this.historyService);
+        throw new GrpcNotFoundException(`Unable to find Consensus State at height ${consensusHeightKey(height)}`);
+      }
       const entry = [...datum.state.consensusStates.entries()].find(
         ([key]) => consensusHeightKey(key) === consensusHeightKey(height),
       );
@@ -1296,12 +1303,6 @@ export class QueryService {
       // Archived records still require authentication against the selected tree.
     }
     const proofContext = await this.getProofContext('queryConsensusState', options.queryHeight);
-    const requestedHeight: Height | 'latest' = request.latest_height
-      ? 'latest'
-      : {
-          revisionNumber: request.revision_number,
-          revisionHeight: request.revision_height,
-        };
     const { clientDatum, records } = await this.getConsensusStatesAtProofContext(
       clientId,
       proofContext,
