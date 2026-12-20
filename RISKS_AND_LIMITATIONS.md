@@ -235,6 +235,10 @@ flowchart TD
 
 Skipping heights adds a pass over the trusted validator set and checks that enough of its voting power also signed the target header. Our batches depend on one another through the session UTxO, while Solana can preverify signatures in parallel. The [staged protocol](https://github.com/cardano-foundation/cardano-ibc-incubator/blob/c5f72b66dbc42149b6db9fa8f109e7d66f4b3282/docs/tendermint-update-capacity.md) caps each validator set at `256`. A live 200- or 256-validator update has not yet been completed. Staged client freezing and recovery are not implemented yet.
 
+## No Ledger State Root in Cardano Block Headers
+
+Cardano block headers commit to the contents of each block but contain no Merkle root representing the resulting ledger state. Consequently, proving that a UTxO was created does not establish that it remains unspent at a subsequent height. This limitation fundamentally shapes the architecture of Cardano IBC, necessitating our own authenticated state commitments, on-chain validators that enforce their evolution and a light client that inspects intervening transaction bodies to track relevant state transitions. It is a significant contributor to the protocol’s implementation complexity, verification costs, relayer bandwidth requirements and audit surface.
+
 ## UTXO Contention
 
 TLDR: Root-changing IBC transactions are serialized through the canonical HostState UTxO. This is a throughput and liveness constraint independent of the selected Cardano light-client mode. Sharding or carefully constrained batching remains future work.
