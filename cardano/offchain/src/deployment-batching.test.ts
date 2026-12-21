@@ -282,7 +282,7 @@ for (const splitRequired of [true, false]) {
           (count, tx) => count + (tx.body().certs()?.len() ?? 0),
           0,
         ),
-        6,
+        11,
       );
     }
   });

@@ -47,7 +47,7 @@ function buildDeploymentFixture() {
       batch: buildValidator('packetBatch'),
       guard: buildValidator('packetGuard'),
     },
-    migration: { profile: 'cardano-ibc-compatible-v6', registryUnit: 'ab'.repeat(28) + '01', registryAddress: 'registry-address', generation: '1', compatibility: 'cd'.repeat(32), originalAddresses: ['host', 'client', 'connection', 'channel', 'transfer'] },
+    migration: { profile: 'cardano-ibc-forwarding-v1', registryUnit: 'ab'.repeat(28) + '01', registryAddress: 'registry-address', generation: '1', compatibility: 'cd'.repeat(32), originalAddresses: ['host', 'client', 'connection', 'channel', 'transfer'] },
     deployedAt: '2026-04-01T12:34:56.000Z',
     consensusHistoryFormat: CONSENSUS_HISTORY_FORMAT,
     ics20PacketCodec: ICS20_PACKET_CODEC.STRICT,
@@ -300,7 +300,7 @@ try {
   assert.equal(registry.assets[manifest.migration.registryUnit], 1n);
   await assert.rejects(() => migrationReference(context, {
     ...deployment, migration: { ...deployment.migration, generation: '2' },
-  }), /Stale implementation manifest/);
+  }), /Registry predates/);
   const observed = await fetch(origin + '/__smoke/status').then(response => response.json());
   assert.ok(observed.registry > 0 && observed.registryDatum > 0);
   assert.deepEqual(observed.unexpected, []);
@@ -820,6 +820,6 @@ describe('single governed deployment model', () => {
   it('publishes the same governed configuration to the SDK', async () => {
     const { normalizeBridgeManifest } = await import('@cardano-ibc/tx-builder-runtime');
     const manifest = normalizeDeploymentConfig(buildDeploymentFixture(), { chain_id: 'devnet', network_magic: 42, network: 'Custom' }).bridgeManifest;
-    expect(normalizeBridgeManifest(manifest).deployment.migration.profile).toBe('cardano-ibc-compatible-v6');
+    expect(normalizeBridgeManifest(manifest).deployment.migration.profile).toBe('cardano-ibc-forwarding-v1');
   });
 });

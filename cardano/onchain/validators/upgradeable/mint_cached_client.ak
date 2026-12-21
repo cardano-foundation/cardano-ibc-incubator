@@ -10,7 +10,6 @@ validator mint_cached_client(
 ) {
   mint(redeemer: Data, policy: ByteArray, tx: Transaction) {
     let registry = migration.active_registry(tx, registry_policy)
-    expect !registry.preparing
     expect registry.identity.client_policy == policy
     expect
       shutdown.burns_only(tx.mint, policy) || migration.creation_address(

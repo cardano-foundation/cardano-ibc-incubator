@@ -1,7 +1,4 @@
-import {
-  deploymentHeartbeatSchedule,
-  heartbeatScheduleData,
-} from "./heartbeat-schedule.ts";
+import { deploymentHeartbeatSchedule } from "./heartbeat-schedule.ts";
 import type { HeartbeatSchedule } from "../../../packages/cardano-ibc-tx-builder-runtime/src/heartbeatSchedule.ts";
 import { loadCachedTendermintValidators } from "./tendermint-cache-validators.ts";
 import { type ClientRegistration } from "./client-registry.ts";
@@ -32,7 +29,11 @@ import {
   GovernanceSchema,
   plutusAddress,
 } from "../types/plutus/Migration.ts";
-import { CHANNEL_OPERATION_NAMES, initialRegistry } from "./migration-plan.ts";
+import {
+  CHANNEL_OPERATION_NAMES,
+  initialRegistry,
+  loadImplementations,
+} from "./migration-plan.ts";
 import { TRANSFER_MODULE_PORT } from "./constants.ts";
 
 export const GENERIC_MODULE_SPEND_VALIDATOR_TITLE =
@@ -100,13 +101,7 @@ export const buildChannelValidators = (
     if (name !== "prune_packet_history") args.push(hostStateNftPolicyId);
     referredScripts[name] = load(`spending_channel/${name}.${name}.mint`, args);
   }
-  const base = load("upgradeable/channel.channel.spend", [
-    registryPolicy,
-    1n,
-    hostStateNftPolicyId,
-    CHANNEL_OPERATION_NAMES.map((name) => referredScripts[name].hash),
-    packetConfigPolicy,
-  ]);
+  const base = load("forwarding/guard.channel.spend", [registryPolicy]);
   return { base, referredScripts };
 };
 
@@ -274,7 +269,7 @@ export const loadDeploymentPlan = async (
     ],
   );
   const spendClient = register(
-    "upgradeable/cached_client.cached_client.spend",
+    "forwarding/guard.client.spend",
     "runtime",
     cached.clientSpend,
   );
@@ -290,21 +285,10 @@ export const loadDeploymentPlan = async (
     spendValidator: spendClient.hash,
     proofPolicy: verifyProof.hash,
   }];
-  // Migration keeps the client policy stable while its spending address changes.
-  // Upgradeable wrappers authenticate that address through the live registry.
   const clients = mintClient.hash;
-  const spendConnection = load(
-    "upgradeable/connection.connection.spend",
-    "runtime",
-    [registryPolicy, 1n, hostPolicy, mintClient.hash, verifyProof.hash],
-    Data.Tuple([
-      Data.Bytes(),
-      Data.Integer(),
-      Data.Bytes(),
-      Data.Bytes(),
-      Data.Bytes(),
-    ]),
-  );
+  const spendConnection = load("forwarding/guard.connection.spend", "runtime", [
+    registryPolicy,
+  ]);
   const mintConnection = load(
     "upgradeable/mint_connection.mint_connection.mint",
     "runtime",
@@ -313,7 +297,7 @@ export const loadDeploymentPlan = async (
       verifyProof.hash,
     ],
   );
-  const { referredScripts } = buildChannelValidators(
+  const { base: spendChannel, referredScripts } = buildChannelValidators(
     lucid,
     clients,
     mintConnection.hash,
@@ -324,25 +308,7 @@ export const loadDeploymentPlan = async (
     packetConfig.hash,
   );
   validators.push(...Object.values(referredScripts));
-  const spendChannel = load(
-    "upgradeable/channel.channel.spend",
-    "runtime",
-    [
-      registryPolicy,
-      1n,
-      hostPolicy,
-      CHANNEL_OPERATION_NAMES.map((name) => referredScripts[name].hash),
-      packetConfig.hash,
-    ],
-    Data.Tuple([
-      Data.Bytes(),
-      Data.Integer(),
-      Data.Bytes(),
-      Data.Array(Data.Bytes()),
-      Data.Bytes(),
-    ]),
-  );
-
+  validators.push(spendChannel);
   const mintChannel = load(
     "upgradeable/mint_channel.mint_channel.mint",
     "runtime",
@@ -353,17 +319,11 @@ export const loadDeploymentPlan = async (
       recoverClient.hash,
     ],
   );
-  const hostState = load(
-    "upgradeable/host_state.host_state.spend",
-    "bootstrap",
-    [
-      registryPolicy,
-      1n,
-      heartbeatScheduleData(heartbeatSchedule),
-      governanceAuthority.hash,
-      hostPolicy,
-    ] as Data[],
-  );
+  const hostState = load("forwarding/guard.host_guard.spend", "bootstrap", [
+    registryPolicy,
+    governanceAuthority.hash,
+    hostPolicy,
+  ]);
   const packetLaneCount = 16;
   const packetState = load(
     "minting_packet_lanes.minting_packet_lanes.mint",
@@ -487,30 +447,9 @@ export const loadDeploymentPlan = async (
     Data.Tuple([AuthTokenSchema, Data.Bytes()]),
   );
   const spendTransferModule = load(
-    "upgradeable/transfer.transfer.spend",
+    "forwarding/guard.transfer.spend",
     "runtime",
-    [
-      registryPolicy,
-      1n,
-      hostPolicy,
-      mintChannel.hash,
-      mintTransferEscrowShard.hash,
-      portToken,
-      identifierToken,
-      mintVoucher.hash,
-      recoverClient.hash,
-    ],
-    Data.Tuple([
-      Data.Bytes(),
-      Data.Integer(),
-      Data.Bytes(),
-      Data.Bytes(),
-      Data.Bytes(),
-      AuthTokenSchema,
-      AuthTokenSchema,
-      Data.Bytes(),
-      Data.Bytes(),
-    ]),
+    [registryPolicy],
   );
   const benchmarkVoucher = inputs.benchmarkVoucherEnabled
     ? load(
@@ -555,12 +494,6 @@ export const loadDeploymentPlan = async (
     governanceAuthority,
     clientRegistrations,
     validators,
-    referenceValidators: validators.filter(({ publication }) =>
-      publication !== "inline"
-    ),
-    inlineValidators: validators.filter(({ publication }) =>
-      publication === "inline"
-    ),
     hostNft,
     packetConfig,
     packetConfigToken,
@@ -600,9 +533,14 @@ export const loadDeploymentPlan = async (
     referenceHolder,
     mockToken,
   };
+  const implementations = loadImplementations(lucid, plan, identifierToken);
+  validators.push(...implementations);
   return {
     ...plan,
-    registry: await initialRegistry(plan),
+    implementations,
+    referenceValidators: validators.filter((v) => v.publication !== "inline"),
+    inlineValidators: validators.filter((v) => v.publication === "inline"),
+    registry: await initialRegistry({ ...plan, implementations }),
   };
 };
 export type DeploymentPlan = Awaited<ReturnType<typeof loadDeploymentPlan>>;

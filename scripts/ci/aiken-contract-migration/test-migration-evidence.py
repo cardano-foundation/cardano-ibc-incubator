@@ -290,37 +290,36 @@ class FundingEvidence(unittest.TestCase):
                     'executor': {'address': payer, 'credential': credential, 'utxos': [
                         {'txHash': 'wallet', 'outputIndex': 0, 'address': payer, 'assets': {'lovelace': str(balance)}}]},
                     'objects': [{'unit': 'object', 'role': 'object', 'utxo': {
-                        'txHash': 'source' if generation == 1 else 'move', 'outputIndex': 0,
-                        'address': 'source-script' if generation == 1 else 'target-script',
+                        'txHash': 'source', 'outputIndex': 0,
+                        'address': 'source-script',
                         'assets': {'lovelace': '20', 'object': '1', 'principal': '100'}}}],
                     'registryUtxo': {'txHash': 'approval' if generation == 1 else 'activate', 'outputIndex': 0,
                                      'address': 'registry-script', 'assets': {'lovelace': str(deposit), 'registry': '1'}}}
         before, after = snapshot(1, 100, 20), snapshot(2, 75, 25)
         reports = [{'transaction': tx, 'genesisSha256': 'a' * 64, 'signingKeyHashes': [credential],
-                    'bootstrapWitnessCount': 0, 'minted': {}, 'feeLovelace': '10',
+                    'bootstrapWitnessCount': 0, 'minted': {}, 'feeLovelace': '20',
                     'reconstructedTransactionBytes': 100, 'memory': '10', 'steps': '10',
-                    'limits': {'bytes': 1000, 'memory': 100, 'steps': 100}} for tx in ['move', 'activate']]
-        middle = {**after['registryUtxo'], 'txHash': 'move', 'outputIndex': 1}
-        reports[0].update(inputs=[{'txHash': 'approval', 'outputIndex': 0}],
-                          outputs=[after['objects'][0]['utxo'], middle])
-        reports[1].update(inputs=[{'txHash': 'move', 'outputIndex': 1}], outputs=[after['registryUtxo']])
+                    'limits': {'bytes': 1000, 'memory': 100, 'steps': 100}} for tx in ['activate']]
+        reports[0].update(inputs=[{'txHash': 'approval', 'outputIndex': 0}], outputs=[after['registryUtxo']])
         self.assertEqual(funding.verify(before, after, reports)['externalPayerSpentLovelace'], '25')
         self.assertEqual(funding.payment_key(payer), credential)
         self.assertNotEqual(payer, same_key_base_address)
         self.assertEqual(funding.payment_key(same_key_base_address), credential)
         for mutation in ['signature', 'extra_payment', 'mint', 'omission', 'duplicate', 'deposit', 'authority',
-                         'budget', 'bootstrap', 'unrelated_begin', 'principal', 'offsetting_deposits', 'holder_key']:
+                         'budget', 'bootstrap', 'unrelated_begin', 'moved', 'spent', 'principal', 'offsetting_deposits', 'holder_key']:
             b, a, r = copy.deepcopy([before, after, reports])
             if mutation == 'signature': r[0]['signingKeyHashes'].append('holder')
             elif mutation == 'extra_payment': a['executor']['utxos'][0]['assets']['lovelace'] = '74'
             elif mutation == 'mint': r[0]['minted'] = {'voucher': '1'}
             elif mutation == 'omission': r.pop()
-            elif mutation == 'duplicate': r[1] = copy.deepcopy(r[0])
+            elif mutation == 'duplicate': r.append(copy.deepcopy(r[0]))
             elif mutation == 'deposit': a['registryUtxo']['assets']['lovelace'] = '19'
             elif mutation == 'authority': b['registry']['governance']['signers'].append(credential)
             elif mutation == 'budget': r[0]['memory'] = '101'
             elif mutation == 'bootstrap': r[0]['bootstrapWitnessCount'] = 1
             elif mutation == 'unrelated_begin': r[0]['inputs'][0]['txHash'] = 'unrelated'
+            elif mutation == 'moved': a['objects'][0]['utxo']['txHash'] = 'activate'
+            elif mutation == 'spent': r[0]['inputs'].append({'txHash':'source','outputIndex':0})
             elif mutation == 'principal': a['objects'][0]['utxo']['assets']['principal'] = '99'
             elif mutation == 'offsetting_deposits':
                 a['objects'][0]['utxo']['assets']['lovelace'] = '19'

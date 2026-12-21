@@ -5,12 +5,12 @@ import { createCardanoScalusEvaluator } from "../src/scalus-evaluator.ts";
 import { migrationSubmitter } from "../src/migration-submission.ts";
 import { parseMigrationArgs } from "./migrate-deployment.ts";
 
-Deno.test("migration CLI requires explicit artifacts, funding and bounded execution", () => {
+Deno.test("migration CLI requires explicit artifacts, funding and one activation", () => {
   for (
     const args of [
       [],
       ["prepare", "--manifest", "original.json", "--out", "new.json"],
-      ["execute", "--manifest", "original.json", "--submit"],
+      ["activate", "--manifest", "original.json", "--submit"],
       ["publish", "--manifest", "original.json", "--plan", "plan.json"],
       [
         "resume",
@@ -31,16 +31,14 @@ Deno.test("migration CLI requires explicit artifacts, funding and bounded execut
   }
   assertEquals(
     parseMigrationArgs([
-      "resume",
+      "activate",
       "--manifest",
       "original.json",
       "--plan",
       "plan.json",
       "--submit",
-      "--max-steps",
-      "3",
-    ]).maxSteps,
-    3,
+    ]).command,
+    "activate",
   );
 });
 

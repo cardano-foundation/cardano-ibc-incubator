@@ -1,6 +1,6 @@
 import { latestPacketProofAnchor } from './settled-proof-height';
 import { Logger } from '@nestjs/common';
-import { BridgeMigrationInProgressError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
+import { StaleImplementationRegistryError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
 import { LucidService } from '@shared/modules/lucid/lucid.service';
 import { HostStateDatum } from '../../shared/types/host-state-datum';
 import { GrpcInternalException, GrpcFailedPreconditionException } from '~@/exception/grpc_exceptions';
@@ -104,7 +104,7 @@ export async function resolveProofContextForQuery({
     try {
       snapshot = await ibcTreeStore.getAlignedSnapshot();
     } catch (error) {
-      if (error instanceof BridgeMigrationInProgressError) {
+      if (error instanceof StaleImplementationRegistryError) {
         throw new GrpcFailedPreconditionException(error.message);
       }
       throw error;
@@ -117,9 +117,8 @@ export async function resolveProofContextForQuery({
     };
   }
 
-  // Historical proofs authenticate their own canonical anchor. Current custody
-  // may be Moving, the installed manifest may be stale, or the latest root may
-  // still lack confirmations; none invalidates an accepted historical anchor.
+  // Historical proofs authenticate their own canonical anchor. A stale live
+  // registry or an unconfirmed latest root leaves that anchor intact.
   // Do not call the live transaction gate or weaken that gate for this query.
   const evidence = await loadStakeWeightedStabilityEvidenceByHeight({
     historyService: deps.historyService,

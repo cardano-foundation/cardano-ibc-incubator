@@ -5,7 +5,7 @@ import { normalizeBridgeManifestConfig } from './bridgeManifest';
 import { normalizeBridgeManifest } from './index';
 import assert from 'node:assert/strict';
 import { Constr, credentialToAddress, Data, type LucidEvolution, type UTxO, validatorToScriptHash, type TxBuilder } from '@lucid-evolution/lucid';
-import { BridgeMigrationInProgressError, migrationReference, type MigrationRuntimeDeployment, requireMigrationConfig, withClientRecoveryApproval } from './migrationRuntime';
+import { migrationReference, StaleImplementationRegistryError, type MigrationRuntimeDeployment, requireMigrationConfig, withClientRecoveryApproval } from './migrationRuntime';
 
 const hash = (n: number) => n.toString(16).padStart(2, '0').repeat(28);
 const rec = (...fields: Data[]) => new Constr(0, fields);
@@ -16,7 +16,7 @@ function fixture(phase = 0, generation = 1n, mask = 0n) {
   const registryUnit = hash(9) + '6962635f696d706c656d656e746174696f6e5f7265676973747279';
   const compatibility = 'ab'.repeat(32);
   const deployment: MigrationRuntimeDeployment = {
-    migration: {profile: 'cardano-ibc-compatible-v6', registryUnit, registryAddress: scriptAddress(10), generation: '1', compatibility, originalAddresses: addresses},
+    migration: {profile: 'cardano-ibc-forwarding-v1', registryUnit, registryAddress: scriptAddress(10), generation: '1', compatibility, originalAddresses: addresses},
     hostStateNFT: {policyId: hash(8), name: '6962635f686f73745f7374617465'},
     validators: {
       hostStateStt: {address: addresses[0]}, spendClient: {address: addresses[1]}, spendConnection: {address: addresses[2]},
@@ -25,26 +25,30 @@ function fixture(phase = 0, generation = 1n, mask = 0n) {
     }, modules: {transfer: {address: addresses[4]}},
   };
   const datum = rec(rec(hash(9), registryUnit.slice(56)), hash(8), rec(hash(11), hash(12), hash(13), hash(14), rawAddress(15)),
-    rec([hash(16)], 1n, 86_400_000n), 0n, rec(generation, [1, 2, 3, 4, 5].map(rawAddress), compatibility), new Constr(phase, []), rec(rec([hash(17)], 1n), 0n, mask, new Constr(1, [])), hash(19));
+    rec([hash(16)], 1n, 86_400_000n), 0n, rec(generation, [1, 2, 3, 4, 5].map(rawAddress), compatibility, [21,22,23,24,25].map(hash)), new Constr(phase, []), rec(rec([hash(17)], 1n), 0n, mask, new Constr(1, [])), hash(19));
   const utxo: UTxO = {txHash: 'aa'.repeat(32), outputIndex: 0, address: scriptAddress(10), assets: {[registryUnit]: 1n, lovelace: 5_000_000n}, datum: Data.to(datum)};
   const lucid = {config: () => ({network: 'Custom'}), utxoByUnit: async (unit: string) => { assert.equal(unit, registryUnit); return utxo; }} as unknown as LucidEvolution;
   return {deployment, utxo, lucid};
 }
 
-test('runtime references the exact canonical registry; preparation admits existing operations only', async () => {
+test('runtime references the exact canonical registry before and during approval', async () => {
   for (const phase of [0, 1]) {
     const {deployment, utxo, lucid} = fixture(phase);
     assert.equal(await migrationReference(lucid, deployment), utxo);
-    if (phase === 1) await assert.rejects(migrationReference(lucid, deployment, true), /New state objects are paused/);
-    else assert.equal(await migrationReference(lucid, deployment, true), utxo);
   }
 });
 
-test('runtime rejects Moving and stale manifests after activation', async () => {
+test('runtime rejects unknown phases and discovers new logic through the same addresses', async () => {
   const moving = fixture(2);
-  await assert.rejects(migrationReference(moving.lucid, moving.deployment), BridgeMigrationInProgressError);
+  await assert.rejects(migrationReference(moving.lucid, moving.deployment), /Unsupported registry phase/);
   const successor = fixture(0, 2n);
-  await assert.rejects(migrationReference(successor.lucid, successor.deployment), /Stale implementation manifest/);
+  assert.equal(await migrationReference(successor.lucid, successor.deployment), successor.utxo);
+});
+
+test('runtime rejects a registry older than the installed manifest', async () => {
+  const { lucid, deployment } = fixture(0, 1n);
+  deployment.migration!.generation = '2';
+  await assert.rejects(migrationReference(lucid, deployment), StaleImplementationRegistryError);
 });
 
 test('runtime rejects forged identities and full-address substitutions independently', async () => {
@@ -93,20 +97,20 @@ test('emergency traffic restriction preserves client and heartbeat builder avail
   for (const phase of [0, 1]) {
     const f = fixture(phase, 1n, 9n);
     await assert.rejects(migrationReference(f.lucid, f.deployment), /restrict/);
-    assert.equal(await migrationReference(f.lucid, f.deployment, false, 2n), f.utxo);
-    assert.equal(await migrationReference(f.lucid, f.deployment, false, 4n), f.utxo);
+    assert.equal(await migrationReference(f.lucid, f.deployment, 2n), f.utxo);
+    assert.equal(await migrationReference(f.lucid, f.deployment, 4n), f.utxo);
   }
   for (const bit of [1n, 2n, 4n]) {
     const f = fixture(0, 1n, 15n);
-    await assert.rejects(migrationReference(f.lucid, f.deployment, false, bit), /restrict/);
+    await assert.rejects(migrationReference(f.lucid, f.deployment, bit), /restrict/);
     const moving = fixture(2, 1n, 0n);
-    await assert.rejects(migrationReference(moving.lucid, moving.deployment, false, bit), BridgeMigrationInProgressError);
+    await assert.rejects(migrationReference(moving.lucid, moving.deployment, bit), /Unsupported registry phase/);
   }
 });
 
 function recoveryFixture() {
   const f = fixture();
-  f.deployment.migration!.profile = 'cardano-ibc-compatible-v6';
+  f.deployment.migration!.profile = 'cardano-ibc-forwarding-v1';
   const script = {type: 'PlutusV3' as const, script: '49480100002221200101'};
   const address = credentialToAddress('Custom', {type: 'Script', hash: validatorToScriptHash(script)});
   f.deployment.migration!.registryAddress = address;
@@ -136,7 +140,7 @@ test('recovery spends and clears the exact delayed registry approval', async () 
   const before = structuredClone(f.utxo.assets);
   assert.equal(await f.build(), f.tx);
   assert.deepEqual(f.calls[0], ['read', [f.reference]]);
-  assert.deepEqual(f.calls[1], ['spend', [f.utxo], Data.to(new Constr(14, []))]);
+  assert.deepEqual(f.calls[1], ['spend', [f.utxo], Data.to(new Constr(10, []))]);
   const output = f.calls[2];
   assert.equal(output[1], f.utxo.address);
   const next = Data.from((output[2] as {value:string}).value) as Constr<Data>;
@@ -173,6 +177,7 @@ test('recovery rejects unapproved, stale, early, expired and retargeted decision
 test('gateway discovery preserves the governance authority for the dApp builder', () => {
   const path = resolve(__dirname, '../../../manifests/preview/cardano-preview-bridge-manifest.json');
   const raw = JSON.parse(readFileSync(path, 'utf8'));
+  raw.migration.profile = 'cardano-ibc-forwarding-v1';
   const authority = raw.migration.governanceAuthority;
   const expected = {
     address: authority.address,

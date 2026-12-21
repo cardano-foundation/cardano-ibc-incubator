@@ -11,10 +11,9 @@ use ibc/apps/transfer/types/fungible_token_packet_data.{FungibleTokenPacketData}
 use ibc/auth.{AuthToken}
 use ibc/client/ics_007_tendermint_client/height.{Height}
 use ibc/core/ics_004/types/packet.{Packet}
-use ibc/core/ics_025_handler_interface/host_state.{ModuleRegistration}
 use ibc/migration/types.{
-  Authority, Counts, Emergency, FixedIdentity, Governance, Implementation,
-  Moving, Phase, Ready, Registry, registry_token_name,
+  Authority, Emergency, FixedIdentity, Governance, Implementation, Phase,
+  Proposed, Ready, Registry, Replace, registry_token_name,
 }
 use packet_lane_batch.{OperationPolicies}
 
@@ -94,6 +93,7 @@ fn dispatch_with_registry(
         generation: 1,
         addresses: [address],
         compatibility: #"",
+        implementations: [],
       },
       phase,
       emergency: Emergency {
@@ -131,25 +131,21 @@ fn dispatch_with_registry(
   )
 }
 
-test packet_settlement_pauses_during_migration() fail {
-  let zero = Counts { clients: 0, connections: 0, channels: 0 }
-  let token = AuthToken { policy_id: channel_policy, name: "module" }
+test packet_settlement_continues_during_upgrade_delay() {
   let phase =
-    Moving {
-      target: Implementation {
-        generation: 2,
-        addresses: [],
-        compatibility: #"",
+    Proposed {
+      proposal: Replace {
+        source_generation: 1,
+        nonce: 1,
+        target: Implementation {
+          generation: 2,
+          addresses: [],
+          compatibility: #"",
+          implementations: [],
+        },
       },
-      limits: zero,
-      next: zero,
-      registration: ModuleRegistration {
-        module_script_hash: channel_policy,
-        port_token: token,
-        module_token: token,
-      },
-      escrow_remaining: #"",
-      module_moved: False,
+      ready_at: 1,
+      expires_at: 2,
     }
   dispatch_with_registry(
     acknowledgement(),

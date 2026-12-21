@@ -1,9 +1,9 @@
 import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
-import { deploymentHeartbeatSchedule } from "./heartbeat-schedule.ts";
 import {
   Data,
   fromText,
   type LucidEvolution,
+  validatorToRewardAddress,
   validatorToScriptHash,
 } from "@lucid-evolution/lucid";
 import {
@@ -11,26 +11,21 @@ import {
   type RegistryRedeemer,
 } from "../types/plutus/Migration.ts";
 import { HostStateDatum, isShuttingDown } from "../types/plutus/HostState.ts";
-import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
-import { DeploymentIbcTree } from "./deployment.ts";
 import {
   buildReferenceBatchTx,
   completeReferenceBatchTx,
   referencePublicationFee,
 } from "./deployment-transactions.ts";
+import { buildMigrationTransaction } from "./migration-transactions.ts";
 import {
-  buildMigrationTransaction,
-  escrowShardName,
-} from "./migration-transactions.ts";
-import {
+  implementationAccount,
   inspectMigration,
   type MigrationArtifact,
   validateMigrationArtifact,
 } from "./migration.ts";
 import { canonicalMigrationJson, roleValidators } from "./migration-plan.ts";
 import { requireHistoryBootstrap } from "../../../packages/cardano-ibc-tx-builder-runtime/src/historyBootstrap.ts";
-import { escrowDatum } from "./shutdown.ts";
-import { type DeploymentTemplate, generateTokenName } from "./utils.ts";
+import { type DeploymentTemplate } from "./utils.ts";
 import { assertRetainedManifest } from "./migration-manifest.ts";
 import type { MigrationSubmit } from "./migration-submission.ts";
 
@@ -119,7 +114,22 @@ export async function publishMigration(
       entry.scriptRef &&
       validatorToScriptHash(entry.scriptRef) === validator.hash
     );
+    const { address, registered } = await implementationAccount(
+      lucid,
+      validator,
+    );
     if (existing) {
+      if (!registered) {
+        await submit({
+          build: async (anchor) => {
+            lucid.clearUTxOOverride();
+            const tx = lucid.newTx().validTo((await timing()).validTo).register
+              .Stake(address);
+            if (anchor) tx.collectFrom([anchor]);
+            return await (await tx.complete()).sign.withWallet().complete();
+          },
+        }, "register-" + artifact.registryUnit + "-" + validator.hash);
+      }
       report({
         role: validator.title,
         reference: `${existing.txHash}#${existing.outputIndex}`,
@@ -140,6 +150,7 @@ export async function publishMigration(
       build: async (anchor) => {
         lucid.clearUTxOOverride();
         let tx = lucid.newTx().validTo((await timing()).validTo);
+        if (!registered) tx.register.Stake(address);
         if (anchor) tx = tx.collectFrom([anchor]);
         return await (await tx.pay.ToAddress(wallet, {
           lovelace: fundingAmount,
@@ -199,11 +210,8 @@ export async function publishMigration(
   lucid.clearUTxOOverride();
 }
 
-/** Construct a replacement operational manifest only after checking canonical
- * activation and every discoverable state NFT against the authenticated counts
- * and shard root. The old baseline and history bootstrap are retained verbatim.
- * This is a chain-tip observation, not a finality certificate.
- */
+/** Verify the registry and published logic. No inventory scan or port proof
+ * is needed because activation cannot spend a single bridge object. */
 export async function verifyAndInstallMigration(
   lucid: LucidEvolution,
   deployment: DeploymentTemplate,
@@ -245,155 +253,60 @@ export async function verifyAndInstallMigration(
   if (
     host.nft_policy !== registry.host_policy ||
     isShuttingDown(host.control.shutdown) ||
-    registration?.module_script_hash !== artifact.validators[4].hash
+    registration?.module_script_hash !== baseline.spendTransferModule.hash
   ) {
     throw new Error(
       "HostState does not authorize the current transfer implementation",
     );
   }
-  const counts = [
-    host.state.next_client_sequence,
-    host.state.next_connection_sequence,
-    host.state.next_channel_sequence,
-  ];
-  const policies = [
-    registry.identity.client_policy,
-    registry.identity.connection_policy,
-    registry.identity.channel_policy,
-  ];
-  const prefixes = ["ibc_client", "connection", "channel"];
-  for (let role = 0; role < counts.length; role++) {
-    for (let cursor = 0n; cursor < counts[role]; cursor++) {
-      const name = await generateTokenName(
-        { policy_id: registry.host_policy, name: fromText("ibc_host_state") },
-        fromText(prefixes[role]),
-        cursor,
-      );
-      const unit = policies[role] + name;
-      const object = await lucid.utxoByUnit(unit);
-      if (
-        object.address !== addresses[role + 1] || object.assets[unit] !== 1n ||
-        !object.datum
-      ) {
-        throw new Error(`Missing canonical ${prefixes[role]} ${cursor}`);
-      }
-    }
-  }
-  const moduleUnit = registration.module_token.policy_id +
-    registration.module_token.name;
-  const root = await lucid.utxoByUnit(moduleUnit);
   if (
-    root.address !== addresses[4] || root.assets[moduleUnit] !== 1n ||
-    root.assets[
-        registration.port_token.policy_id + registration.port_token.name
-      ] !== 1n ||
-    !root.datum
-  ) throw new Error("Missing migrated transfer capabilities");
-  const tree = new DeploymentIbcTree();
-  let shards = 0;
-  for (const candidate of await lucid.utxosAt(addresses[4])) {
-    const units = Object.keys(candidate.assets).filter((unit) =>
-      unit.startsWith(registry.identity.escrow_policy)
-    );
-    if (!units.length) continue;
-    const escrow = escrowDatum(candidate);
-    const name = escrowShardName(escrow.channelId, escrow.denom);
-    if (
-      units.length !== 1 ||
-      units[0] !== registry.identity.escrow_policy + name ||
-      candidate.assets[units[0]] !== 1n
-    ) throw new Error("Invalid canonical escrow shard");
-    tree.set(`escrowShards/${name}`, "01");
-    shards++;
+    canonicalMigrationJson(addresses) !==
+      canonicalMigrationJson(roleValidators(baseline).map((v) => v.address))
+  ) {
+    throw new Error("Permanent spending addresses changed");
   }
-  if (
-    await tree.getRoot() !==
-      Data.from(root.datum, TransferModuleDatum).escrow_shard_registry_root
-  ) throw new Error("Indexed successor escrow inventory is incomplete");
   const next = structuredClone(deployment);
-  next.heartbeatSchedule = deploymentHeartbeatSchedule(
-    lucid,
-    baseline.inputs.heartbeatSchedule,
-  );
   const references = await lucid.utxosAt(
     bech32Address(network, registry.identity.reference_holder),
   );
-  const names = [
-    "hostStateStt",
-    "spendClient",
-    "spendConnection",
-    "spendChannel",
-    "spendTransferModule",
-  ] as const;
-  for (let role = 0; role < names.length; role++) {
-    const validator = artifact.validators[role];
-    const reference = references.find((entry) =>
+  const active = artifact.validators.map((validator) => {
+    const refUtxo = references.find((entry) =>
       entry.scriptRef &&
       validatorToScriptHash(entry.scriptRef) === validator.hash
     );
-    if (!reference) {
-      throw new Error(`Missing successor reference ${validator.title}`);
-    }
-    next.validators[names[role]] = {
-      ...next.validators[names[role]],
+    if (!refUtxo) throw new Error("Missing implementation " + validator.hash);
+    return {
       title: validator.title,
       script: validator.script.script,
       scriptHash: validator.hash,
-      address: addresses[role],
-      refUtxo: reference,
+      address: validatorToRewardAddress(network, validator.script),
+      refUtxo,
     };
-  }
-  next.modules.transfer.address = addresses[4];
-  // The mint and proof policies are retained, but the client spends at the successor.
-  next.clientRegistrations = [{
-    clientType: "07-tendermint",
-    implementation: "tendermint",
-    mintPolicy: registry.identity.client_policy,
-    spendValidator: next.validators.spendClient.scriptHash,
-    proofPolicy: baseline.verifyProof.hash,
-  }];
-  next.migration!.generation = registry.current.generation.toString();
-  next.migration!.compatibility = registry.current.compatibility;
-  next.migration!.originalAddresses = roleValidators(baseline).map((
-    { address },
-  ) => address);
-  // A later rotation may have consumed the activation output. This reference is
-  // deliberately named an observation, not represented as the activation tx.
-  next.migration!.lineage = [
-    ...next.migration!.lineage.filter((entry) =>
-      entry.generation !== registry.current.generation.toString()
-    ),
-    {
-      generation: registry.current.generation.toString(),
-      observedRegistry: { txHash: utxo.txHash, outputIndex: utxo.outputIndex },
-      addresses,
-    },
-  ];
-  // Detect rollback/concurrent control activity during the potentially long scan.
-  const latest = await lucid.utxoByUnit(deployment.migration!.registryUnit);
-  const latestHost = await lucid.utxoByUnit(hostUnit);
+  });
+  const migration = next.migration!;
+  migration.retiredImplementations = [...new Map(
+    [
+      ...(migration.retiredImplementations ?? []),
+      ...migration.implementations,
+    ].filter((v) => !registry.current.implementations.includes(v.scriptHash))
+      .map((v) => [v.scriptHash, v]),
+  ).values()];
+  migration.implementations = active;
+  migration.generation = registry.current.generation.toString();
+  migration.registryDatum = utxo.datum!;
+  const latest = await lucid.utxoByUnit(migration.registryUnit);
   if (
-    latest.txHash !== utxo.txHash || latest.outputIndex !== utxo.outputIndex ||
-    latestHost.txHash !== hostUtxo.txHash ||
-    latestHost.outputIndex !== hostUtxo.outputIndex
+    latest.txHash !== utxo.txHash || latest.outputIndex !== utxo.outputIndex
   ) {
-    throw new Error(
-      "Canonical state changed during verification; retry from a fresh snapshot",
-    );
+    throw new Error("Registry changed during verification");
   }
   return {
     deployment: next,
     evidence: {
-      registry: `${utxo.txHash}#${utxo.outputIndex}`,
-      host: `${hostUtxo.txHash}#${hostUtxo.outputIndex}`,
-      generation: registry.current.generation.toString(),
-      counts: counts.map(String),
-      shards,
+      registry: utxo.txHash + "#" + utxo.outputIndex,
+      generation: migration.generation,
+      implementations: registry.current.implementations,
       suppliedArtifactSha256: await migrationArtifactDigest(artifact),
-      attestation:
-        "installed implementation and retained identities; historical approval transaction is not attested",
-      historyCoverage:
-        "not verified here; public manifest export and Gateway startup must verify retained canonical history",
     },
   };
 }

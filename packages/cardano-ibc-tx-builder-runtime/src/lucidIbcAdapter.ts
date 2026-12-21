@@ -988,7 +988,7 @@ export class LucidIbcAdapter {
   }
 
   public async findUtxoAtHostStateNFT(restriction = 1n): Promise<UTxO> {
-    await migrationReference(this.lucid, this.deployment, false, restriction);
+    await migrationReference(this.lucid, this.deployment, restriction);
     const address = this.deployment.validators.hostStateStt.address ?? '';
     const hostStateNFT = this.deployment.hostStateNFT.policyId + this.deployment.hostStateNFT.name;
     const utxos = await this.lucid.utxosAt(address);

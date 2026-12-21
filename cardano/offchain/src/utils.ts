@@ -1092,13 +1092,15 @@ export type DeploymentTemplate = {
     };
   };
   migration?: {
-    profile: "cardano-ibc-compatible-v6";
+    profile: "cardano-ibc-forwarding-v1";
     registryUnit: string;
     generation: string;
     compatibility: string;
     originalAddresses: string[];
     registryAddress: string;
     registryReference: UTxO;
+    implementations: DeployedScriptReference[];
+    retiredImplementations?: DeployedScriptReference[];
     governanceAuthority?: DeployedScriptReference;
     registryDatum: string;
     baseline: unknown;

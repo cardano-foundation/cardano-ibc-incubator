@@ -10,11 +10,12 @@ use cardano/transaction.{
 }
 use ibc/auth.{AuthToken}
 use ibc/migration/types.{
-  ActiveRegistry, Authority, ExecuteClientRecovery, Governance, Implementation,
-  OperationalIdentity, OperationalImplementation, Registry,
+  ActiveRegistry, Authority, ExecuteClientRecovery, Governance, GraduateDeployer,
+  Implementation, OperationalIdentity, OperationalImplementation, Registry,
   client_recovery_proposal_tag, migration_spend_tag, minimum_delay_ms,
   registry_token_name, role_count,
 }
+use ibc/native_value
 use ibc/utils/validator_utils
 
 pub fn role_address(implementation: Implementation, role: Int) -> Address {
@@ -31,6 +32,12 @@ pub fn role_hash(implementation: Implementation, role: Int) -> ByteArray {
 pub fn valid_implementation(implementation: Implementation) -> Bool {
   and {
     implementation.generation > 0,
+    list.length(implementation.implementations) == role_count,
+    list.length(list.unique(implementation.implementations)) == role_count,
+    list.all(
+      implementation.implementations,
+      fn(hash) { bytearray.length(hash) == 28 },
+    ),
     bytearray.length(implementation.compatibility) == 32,
     list.length(implementation.addresses) == role_count,
     list.length(list.unique(implementation.addresses)) == role_count,
@@ -71,7 +78,7 @@ pub fn approval_authorized(registry: Registry, transaction: Transaction) -> Bool
 }
 
 pub fn contains(output: Output, token: AuthToken) -> Bool {
-  assets.quantity_of(output.value, token.policy_id, token.name) == 1
+  native_value.quantity_of(output.value, token.policy_id, token.name) == 1
 }
 
 pub fn unique_input(inputs: List<Input>, token: AuthToken) -> Input {
@@ -176,7 +183,7 @@ pub fn client_recovery_approved(
 }
 
 // Ordinary work MUST reference (not spend) the registry. This excludes a
-// Begin/Rotate transaction piggybacking on an operation seeing the old phase.
+// code activation or rotation transaction piggybacking on an operation seeing the old phase.
 pub fn active_registry(
   transaction: Transaction,
   registry_policy: ByteArray,
@@ -203,7 +210,7 @@ fn registry_from_inputs(inputs: List<Input>, token: AuthToken) -> ActiveRegistry
   expect token_data == expected_token
   let host_policy = builtin.un_b_data(host_data)
   expect [generation_data,
-    addresses_data, _] = builtin.un_constr_data(current_data).2nd
+    addresses_data, _, _] = builtin.un_constr_data(current_data).2nd
   let current =
     OperationalImplementation {
       generation: builtin.un_i_data(generation_data),
@@ -225,7 +232,6 @@ fn registry_from_inputs(inputs: List<Input>, token: AuthToken) -> ActiveRegistry
     )
   ActiveRegistry {
     restrictions: builtin.un_i_data(mask_data),
-    preparing: phase == 1,
     host_policy,
     current,
     identity: OperationalIdentity {
@@ -254,20 +260,6 @@ pub fn active_spend(
 
 pub fn is_migration(redeemer: Data) -> Bool {
   redeemer == builtin.constr_data(migration_spend_tag, [])
-}
-
-// The immutable registry validates the entire transaction and the exact move.
-// Requiring its authenticated input is independent of ordinary IBC logic.
-pub fn migration_witness(
-  transaction: Transaction,
-  registry_policy: ByteArray,
-) -> Bool {
-  let token =
-    AuthToken { policy_id: registry_policy, name: registry_token_name }
-  let input = unique_input(transaction.inputs, token)
-  expect Some(_) =
-    pairs.get_first(transaction.redeemers, Spend(input.output_reference))
-  assets.quantity_of(transaction.mint, registry_policy, registry_token_name) == 0
 }
 
 pub fn no_burn(transaction: Transaction, policy: ByteArray) -> Bool {
@@ -332,7 +324,7 @@ pub fn channel_creation_context(
     _,
     _] =
     builtin.un_constr_data(validator_utils.get_inline_datum(input.output)).2nd
-  expect builtin.un_constr_data(phase).1st == 0
+  expect builtin.un_constr_data(phase).1st <= 1
   expect [client, connection, ..] = builtin.un_constr_data(identity).2nd
   expect [_, addresses, ..] = builtin.un_constr_data(current).2nd
   expect [_, client_address, _, address, ..] = builtin.un_list_data(addresses)
@@ -485,4 +477,17 @@ pub fn host_control_witness(
 pub fn is_host_control(raw: Data) -> Bool {
   let tag = builtin.un_constr_data(raw).1st
   tag == 3 || tag == 8 || tag == 9 || tag == 11 || tag == 12 || tag >= 14 && tag <= 16
+}
+
+pub fn graduation_witness(tx: Transaction, registry_policy: ByteArray) -> Bool {
+  // The registry independently enforces the exact deployer handover.
+  let registry =
+    unique_input(
+      tx.inputs,
+      AuthToken { policy_id: registry_policy, name: registry_token_name },
+    )
+  let expected: Data = GraduateDeployer
+  pairs.get_first(tx.redeemers, Spend(registry.output_reference)) == Some(
+    expected,
+  )
 }

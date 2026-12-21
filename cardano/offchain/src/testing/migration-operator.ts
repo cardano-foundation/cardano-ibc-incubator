@@ -1,173 +1,160 @@
-import { assert, assertEquals } from "@std/assert";
-import { Data, getAddressDetails } from "@lucid-evolution/lucid";
-import { HostStateDatum } from "../../types/plutus/HostState.ts";
-import { Registry } from "../../types/plutus/Migration.ts";
-import { accountingFixture } from "./migration-accounting.ts";
-import { MIGRATION_PROFILE, roleValidators } from "../migration-plan.ts";
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import {
+  CML,
+  Data,
+  getAddressDetails,
+  type ProtocolParameters,
+  type TxBuilder,
+  validatorToRewardAddress,
+} from "@lucid-evolution/lucid";
+import { Proposal, Registry } from "../../types/plutus/Migration.ts";
+import { accountingFixture, oracleRoot } from "./migration-accounting.ts";
+import { loadImplementations, MIGRATION_PROFILE } from "../migration-plan.ts";
 import {
   authorizeMigration,
+  type MigrationArtifact,
   nextMigrationStep,
   prepareMigration,
 } from "../migration.ts";
-import { MigrationInventory } from "../migration-inventory.ts";
 import type { DeploymentTemplate } from "../utils.ts";
 
-/** Seeded population, real operator/builders and compiled scripts for every
- * governance/handover transaction. Not creation or two-chain packet acceptance. */
+/** The population and published scripts are seeded. Both registry transactions
+ * use the production builders and execute compiled validators. */
 export async function runOperatorPopulation(
   shards: number,
-  cached: boolean,
-  interrupt = false,
   channels = 1,
   packetEntries = 2,
-  rootTurnover = false,
+  protocolParameters?: ProtocolParameters,
 ) {
   const f = await accountingFixture(462, {
     escrowShards: shards,
     channelCount: BigInt(channels),
     populateAllChannels: true,
     packetEntries,
+    protocolParameters,
   });
   const { lucid, emulator, plan } = f;
-  assert(plan.registry && plan.implementationRegistry);
-  f.host.address = plan.hostState.address;
-  f.registry.datum = Data.to(plan.registry, Registry);
-  for (
-    const validator of [...roleValidators(plan), ...f.successor.validators]
-  ) f.reference(validator.script);
-  // Only migration fields are consumed by this operator; retain the real full
-  // applied baseline so production alias/hash/compatibility checks still run.
+  const initial = plan.registry;
+  assertEquals(oracleRoot(f.committed), f.hostDatum.state.ibc_state_root);
   const deployment = {
     migration: {
       profile: MIGRATION_PROFILE,
       registryUnit: f.registryUnit,
       registryAddress: plan.implementationRegistry.address,
-      registryDatum: Data.to(plan.registry, Registry),
+      registryDatum: Data.to(initial, Registry),
       baseline: plan,
     },
   } as unknown as DeploymentTemplate;
-  const queries = { byUnit: 0, byAddress: 0, byOutRef: 0, addressEntries: 0 };
-  const byUnit = lucid.utxoByUnit.bind(lucid),
-    byAddress = lucid.utxosAt.bind(lucid),
-    byRef = lucid.utxosByOutRef.bind(lucid);
-  lucid.utxoByUnit = (unit) => {
-    queries.byUnit++;
-    return byUnit(unit);
-  };
-  lucid.utxosAt = async (address) => {
-    queries.byAddress++;
-    const result = await byAddress(address);
-    queries.addressEntries += result.length;
-    return result;
-  };
-  lucid.utxosByOutRef = (refs) => {
-    queries.byOutRef++;
-    return byRef(refs);
-  };
-  const submit = async (
-    tx: Awaited<ReturnType<typeof authorizeMigration>>["tx"],
-  ) => {
-    const completed = await tx.complete({ localUPLCEval: true });
-    const signed = await completed.sign.withWallet().complete();
-    await signed.submit();
-    emulator.awaitBlock();
-    lucid.clearUTxOOverride();
-    return signed.toCBOR().length / 2;
-  };
+  const path = Deno.env.get("MIGRATION_SUCCESSOR_V2_BLUEPRINT");
+  let artifact: MigrationArtifact;
+  if (path) {
+    artifact = await prepareMigration(
+      lucid,
+      deployment,
+      JSON.parse(await Deno.readTextFile(path)),
+    );
+  } else {
+    // Change an applied HostState parameter for a standalone rehearsal without
+    // a second compiler run. CI supplies a separately compiled release.
+    const validators = loadImplementations(lucid, {
+      ...plan,
+      inputs: {
+        ...plan.inputs,
+        heartbeatSchedule: { epochOriginMs: 0, epochLengthMs: 3_600_000 },
+      },
+    }, f.registration.module_token);
+    const target = {
+      ...initial.current,
+      generation: 2n,
+      implementations: validators.map((v) => v.hash),
+    };
+    artifact = {
+      format: "cardano-ibc-upgrade-v1",
+      registryUnit: f.registryUnit,
+      validators,
+      proposal: Data.to({
+        Replace: { source_generation: 1n, nonce: 1n, target },
+      }, Proposal),
+    };
+  }
+  for (const validator of artifact.validators) {
+    f.reference(validator.script);
+    emulator.chain[validatorToRewardAddress("Custom", validator.script)] = {
+      registeredStake: true,
+      delegation: { poolId: null, rewards: 0n },
+    };
+  }
+  const objects = structuredClone([
+    f.host,
+    f.root,
+    ...f.channels,
+    ...f.shards.map((s) => s.utxo),
+  ]);
+  const snapshot = async () =>
+    assertEquals(await lucid.utxosByOutRef(objects), objects);
+  await snapshot();
   const timing = () => ({
     validFrom: emulator.now(),
     validTo: emulator.now() + 60_000,
   });
-  const artifact = await prepareMigration(lucid, deployment);
-  const continueRoot = async () => {
-    const unit = f.registration.module_token.policy_id +
-      f.registration.module_token.name;
-    const current = await byUnit(unit);
-    // Isolated resolution regression: a same-NFT/value/datum continuation is
-    // seeded, not claimed as execution of its ordinary channel/packet cause.
-    delete emulator.ledger[current.txHash + current.outputIndex];
-    f.seed(current.address, current.assets, current.datum!);
+  const submit = async (tx: TxBuilder) => {
+    const complete = await tx.complete({ localUPLCEval: true });
+    const signed = await complete.sign.withWallet().complete();
+    const body = signed.toTransaction().body();
+    assertEquals(body.mint(), undefined);
+    const units = CML.compute_total_ex_units(
+      signed.toTransaction().witness_set().redeemers()!,
+    );
+    const cost = {
+      signedBytes: signed.toCBOR().length / 2,
+      fee: Number(body.fee()),
+      memory: Number(units.mem()),
+      cpu: Number(units.steps()),
+    };
+    await signed.submit();
+    emulator.awaitBlock();
     lucid.clearUTxOOverride();
+    return cost;
   };
-  if (rootTurnover) await continueRoot();
-  const authorized = await authorizeMigration(lucid, deployment, artifact, {
+  const approval = await authorizeMigration(lucid, deployment, artifact, {
     ...timing(),
     expiresAt: BigInt(emulator.now() + 3 * 86_400_000),
   }, [getAddressDetails(f.address).paymentCredential!.hash]);
-  await submit(authorized.tx);
-  if (rootTurnover) await continueRoot();
+  const authorize = await submit(approval.tx);
+  await snapshot();
   emulator.awaitSlot(86_500);
-  let inventory = new MigrationInventory();
-  const totals = {
-    scans: 0,
-    entries: 0,
-    trees: 0,
-    proofs: 0,
-    incrementalDeletes: 0,
-  };
-  const accumulate = () => {
-    for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
-      totals[key] += inventory.metrics[key];
-    }
-  };
-  let transactions = 0,
-    maxBytes = 0,
-    constructionMs = 0,
-    evaluationSubmissionMs = 0;
-  const start = performance.now();
-  for (;;) {
-    if (!cached || interrupt && transactions === 4) {
-      accumulate();
-      inventory = new MigrationInventory();
-    }
-    const before = performance.now();
-    const step = await nextMigrationStep(
-      lucid,
-      deployment,
-      artifact,
-      timing(),
-      await f.ibcTree.getSiblings("ports/transfer"),
-      inventory,
-    );
-    constructionMs += performance.now() - before;
-    if (step.complete) break;
-    const evaluation = performance.now();
-    maxBytes = Math.max(maxBytes, await submit(step.tx));
-    evaluationSubmissionMs += performance.now() - evaluation;
-    transactions++;
-    assert(transactions <= shards + channels + 3);
-  }
-  accumulate();
-  assertEquals(transactions, shards + channels + 3); // Begin + one channel + root + N shards + Activate.
-  for (const shard of f.shards) {
-    const current = await byUnit(shard.nft);
-    assertEquals(current.address, f.targetTransfer);
-    assertEquals(current.assets, shard.utxo.assets);
-    assertEquals(current.datum, shard.utxo.datum);
-  }
-  const host = Data.from((await byUnit(f.hostUnit)).datum!, HostStateDatum);
-  assertEquals(host.state.next_channel_sequence, BigInt(channels));
-  for (const source of f.channels) {
-    const unit = Object.keys(source.assets).find((unit) =>
-      unit !== "lovelace"
-    )!;
-    const current = await byUnit(unit);
-    assertEquals(current.address, f.successor.validators[3].address);
-    assertEquals(current.datum, source.datum);
-    assertEquals(current.assets, source.assets);
-  }
+  const step = await nextMigrationStep(lucid, deployment, artifact, timing());
+  assert(!step.complete);
+  // Lose the first unsigned transaction. A fresh read must reproduce the same
+  // activation without a local cursor, inventory, or state witnesses.
+  const retry = await nextMigrationStep(
+    lucid,
+    deployment,
+    structuredClone(artifact),
+    timing(),
+  );
+  assert(!retry.complete);
+  assertEquals(retry.next, step.next);
+  const activation = await submit(retry.tx);
+  await snapshot();
+  assert(
+    (await nextMigrationStep(lucid, deployment, artifact, timing())).complete,
+  );
+  await assertRejects(
+    () =>
+      authorizeMigration(lucid, deployment, artifact, {
+        ...timing(),
+        expiresAt: BigInt(emulator.now() + 3 * 86_400_000),
+      }, [getAddressDetails(f.address).paymentCredential!.hash]),
+    Error,
+    "stale",
+  );
   return {
     shards,
     channels,
     packetEntries,
-    cached,
-    interrupt,
-    transactions,
-    maxBytes,
-    elapsedMs: performance.now() - start,
-    constructionMs,
-    evaluationSubmissionMs,
-    queries,
-    inventory: totals,
+    unchangedOutputs: objects.length,
+    authorize,
+    activation,
   };
 }

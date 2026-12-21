@@ -131,14 +131,12 @@ Deno.test("chan_close_confirm is a mint-only policy in the compiled blueprint", 
 
 Deno.test("HostState deployment pins the governed registry and control authority", () => {
   const validator = blueprint.validators.find(({ title }) =>
-    title === "upgradeable/host_state.host_state.spend"
+    title === "forwarding/guard.host_guard.spend"
   );
   assertEquals(validator?.parameters?.map(({ title }) => title), [
     "registry_policy",
-    "generation",
-    "heartbeat_schedule",
-    "shutdown_authority",
-    "shutdown_host_policy",
+    "authority",
+    "host_policy",
   ]);
 });
 
@@ -175,7 +173,7 @@ Deno.test("production transfer module requires dedicated funding and fits the sc
     },
   );
   const [report] = buildReferenceValidatorSizeReport(
-    [plan.spendTransferModule.script],
+    [plan.implementations[4].script],
     16_384,
   );
   assertEquals(

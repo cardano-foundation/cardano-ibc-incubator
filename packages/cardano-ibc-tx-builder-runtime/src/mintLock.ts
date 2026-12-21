@@ -33,7 +33,7 @@ export async function readMintLockState(
 ) {
   const unit = deployment.hostStateNFT.policyId + deployment.hostStateNFT.name;
   const [reference, host] = await Promise.all([
-    migrationReference(lucid, deployment, false, 0n),
+    migrationReference(lucid, deployment, 0n),
     lucid.utxoByUnit(unit),
   ]);
   if (

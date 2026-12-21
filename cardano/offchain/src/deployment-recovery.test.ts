@@ -8,7 +8,10 @@ import {
 import { Emulator } from "@lucid-evolution/provider";
 import { createDeployment } from "./deployment.ts";
 import { testDeploymentGovernance } from "./testing/deployment-governance.ts";
-import { customEmulatorSlotConfig } from "./scalus-evaluator.ts";
+import {
+  createCardanoScalusEvaluator,
+  customEmulatorSlotConfig,
+} from "./scalus-evaluator.ts";
 
 Deno.test("interrupted deployment resumes signed nonce split and partial batches without a new identity", async () => {
   const directory = await Deno.makeTempDir();
@@ -79,6 +82,7 @@ Deno.test("interrupted deployment resumes signed nonce split and partial batches
   };
   const deploy = async () => {
     const lucid = await Lucid(emulator, "Custom", {
+      evaluator: createCardanoScalusEvaluator(),
       slotConfig: customEmulatorSlotConfig(emulator),
     });
     lucid.selectWallet.fromSeed(seed, { addressType: "Enterprise" });

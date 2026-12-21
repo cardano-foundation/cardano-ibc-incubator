@@ -632,7 +632,7 @@ export class LucidService implements OnModuleInit {
    * @throws GrpcNotFoundException if NFT or UTXO not found
    */
   public async assertMigrationOperational(restriction = 1n): Promise<void> {
-    await migrationReference(this.lucid, this.configService.getOrThrow('deployment'), false, restriction);
+    await migrationReference(this.lucid, this.configService.getOrThrow('deployment'), restriction);
   }
 
   public async findUtxoAtHostStateNFT(restriction = 1n): Promise<UTxO> {
@@ -936,7 +936,7 @@ export class LucidService implements OnModuleInit {
     const core = args.full ? this.referenceScripts.cacheGeneral : this.referenceScripts.cacheCore;
     const coreConfig = args.full ? config?.validators.generalUpdateCore : config?.validators.updateCore;
     if (!config || !this.referenceScripts.cachedUpdate || !core || !coreConfig?.address || !config.validators.update.address) throw new GrpcFailedPreconditionException('Cached client verification scripts are unavailable');
-    const tx = (await this.newTxBuilder(false, 2n))
+    const tx = (await this.newTxBuilder([args.host, args.client], 2n))
       .readFrom([this.referenceScripts.hostStateStt, this.referenceScripts.spendClient, this.referenceScripts.cachedUpdate, core])
       .collectFrom([{ ...args.host, datumHash: undefined }], args.hostRedeemer)
       .collectFrom([args.client], args.clientRedeemer)
@@ -1007,7 +1007,7 @@ export class LucidService implements OnModuleInit {
     if (!support?.address || !this.referenceScripts.recoverClient) {
       throw new GrpcFailedPreconditionException('Client history verification script is unavailable');
     }
-    const tx: TxBuilder = await this.newTxBuilder(false, 2n);
+    const tx: TxBuilder = await this.newTxBuilder([hostStateUtxo, currentClientUtxo], 2n);
 
     // Keep the datum bytes exactly as they exist on-chain. This avoids any chance
     // that a client-side re-encoding changes the bytes being validated.
@@ -1156,7 +1156,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    return (await this.newTxBuilder(false, 2n))
+    return (await this.newTxBuilder([hostStateUtxo, currentClientUtxo], 2n))
       .readFrom([
         this.referenceScripts.hostStateStt,
         this.referenceScripts.spendClient,
@@ -1241,7 +1241,7 @@ export class LucidService implements OnModuleInit {
     try {
       tx = await withClientRecoveryApproval(
         this.lucid, tx, deploymentConfig, subjectClientTokenUnit,
-        approval.substituteUnit, approval.validFrom, approval.validTo,
+        approval.substituteUnit, approval.validFrom, approval.validTo, [hostStateUtxo, subjectClientUtxo],
       );
     } catch (error) {
       throw new GrpcFailedPreconditionException(error.message);
@@ -1262,7 +1262,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    return (await this.newTxBuilder(false, 4n))
+    return (await this.newTxBuilder([hostStateUtxo], 4n))
       .readFrom([this.referenceScripts.hostStateStt])
       .collectFrom([hostStateUtxoWithRawDatum], encodedHostStateRedeemer)
       .pay.ToContract(
@@ -1284,7 +1284,7 @@ export class LucidService implements OnModuleInit {
   ): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
     const hostStateNFT = deploymentConfig.hostStateNFT.policyId + deploymentConfig.hostStateNFT.name;
-    const tx: TxBuilder = await this.newTxBuilder(true, 3n);
+    const tx: TxBuilder = await this.newTxBuilder([hostStateUtxo], 3n);
 
     console.log('[DEBUG TX] ========== CREATE CLIENT TRANSACTION ==========');
     console.log('[DEBUG TX] HostState NFT:', hostStateNFT);
@@ -1368,7 +1368,7 @@ export class LucidService implements OnModuleInit {
     _constructedAddress: string,
   ): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder(true);
+    const tx: TxBuilder = await this.newTxBuilder([hostStateUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...hostStateUtxo,
       datum: hostStateUtxo.datum,
@@ -1411,7 +1411,7 @@ export class LucidService implements OnModuleInit {
     _constructedAddress: string,
   ): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder(true);
+    const tx: TxBuilder = await this.newTxBuilder([hostStateUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...hostStateUtxo,
       datum: hostStateUtxo.datum,
@@ -1453,7 +1453,7 @@ export class LucidService implements OnModuleInit {
   }
   public async createUnsignedConnectionOpenAckTransaction(dto: UnsignedConnectionOpenAckDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.connectionUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1510,7 +1510,7 @@ export class LucidService implements OnModuleInit {
     _constructedAddress: string,
   ): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([hostStateUtxo, connectionUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...hostStateUtxo,
       datum: hostStateUtxo.datum,
@@ -1597,7 +1597,7 @@ export class LucidService implements OnModuleInit {
 
   public async createUnsignedChannelOpenInitTransaction(dto: UnsignedChannelOpenInitDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder(true);
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.moduleUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1636,7 +1636,7 @@ export class LucidService implements OnModuleInit {
 
   public async createUnsignedChannelOpenTryTransaction(dto: UnsignedChannelOpenTryDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder(true);
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.moduleUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1682,7 +1682,7 @@ export class LucidService implements OnModuleInit {
 
   public async createUnsignedChannelOpenAckTransaction(dto: UnsignedChannelOpenAckDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1735,7 +1735,7 @@ export class LucidService implements OnModuleInit {
   }
   public async createUnsignedChannelCloseInitTransaction(dto: UnsignedChannelCloseInitDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1789,7 +1789,7 @@ export class LucidService implements OnModuleInit {
     if (!operationReference) {
       throw new Error(`Deployment has no ${dto.operation} reference script, deploy the channel upgrade operations`);
     }
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1838,7 +1838,7 @@ export class LucidService implements OnModuleInit {
 
   public async createUnsignedChannelOpenConfirmTransaction(dto: UnsignedChannelOpenConfirmDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1894,7 +1894,7 @@ export class LucidService implements OnModuleInit {
 
   public async createUnsignedChannelCloseConfirmTransaction(dto: UnsignedChannelCloseConfirmDto): Promise<TxBuilder> {
     const deploymentConfig = this.configService.get('deployment');
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     const hostStateUtxoWithRawDatum = {
       ...dto.hostStateUtxo,
       datum: dto.hostStateUtxo.datum,
@@ -1954,7 +1954,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    return (await this.newTxBuilder())
+    return (await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo]))
       .readFrom([
         this.referenceScripts.spendChannel,
         this.referenceScripts.prunePacketHistory,
@@ -1986,7 +1986,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
 
     tx.readFrom([
       this.referenceScripts.spendChannel,
@@ -2041,7 +2041,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     tx.readFrom([
       this.referenceScripts.spendChannel,
       this.getModuleReferenceScript(dto.moduleKey),
@@ -2095,7 +2095,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     tx.readFrom([
       this.referenceScripts.spendChannel,
       this.getModuleReferenceScript(dto.moduleKey),
@@ -2149,7 +2149,7 @@ export class LucidService implements OnModuleInit {
       datumHash: undefined,
     };
 
-    const tx: TxBuilder = await this.newTxBuilder();
+    const tx: TxBuilder = await this.newTxBuilder([dto.hostStateUtxo, dto.channelUtxo, dto.moduleUtxo]);
     tx.readFrom([
       this.referenceScripts.spendChannel,
       this.getModuleReferenceScript(dto.moduleKey),
@@ -2417,13 +2417,13 @@ export class LucidService implements OnModuleInit {
     return fullName;
   };
 
-  private async newTxBuilder(createObject = false, restriction = 1n): Promise<TxBuilder> {
+  private async newTxBuilder(inputs: UTxO[], restriction = 1n): Promise<TxBuilder> {
     return withMigrationReference(
       this.lucid,
       this.lucid.newTx(),
       this.configService.getOrThrow('deployment'),
-      createObject,
       restriction,
+      inputs,
     );
   }
 }

@@ -13,9 +13,8 @@ import { decodeConnectionDatum } from '../shared/types/connection/connection-dat
 import { decodeChannelDatum } from '../shared/types/channel/channel-datum';
 import { decodeConsensusStateDatum } from '../shared/types/consensus-state-datum';
 
-/** Read-only recovery during the migration pause. Historical NFT discovery spans
- * both addresses; the reconstructed root must equal the actual HostState root.
- * The spending validator checks the exported witness again at activation.
+/** Export a historical port proof for independent inspection. The reconstructed
+ * root must equal the HostState root. Forwarding upgrades leave the port intact.
  */
 async function main() {
   const [manifestPath, outputPath] = process.argv.slice(2);

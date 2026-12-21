@@ -20,36 +20,30 @@ validator client(
     own_ref: OutputReference,
     transaction: Transaction,
   ) {
-    if migration.is_migration(raw) {
-      migration.migration_witness(transaction, registry_policy)
-    } else {
-      // Ordinary operations consume HostState, whose current registry gate
-      // authenticates phase and role compatibility. Migration has a separate path.
-      expect redeemer: SpendMultitxClientRedeemer = raw
-      let references =
-        when redeemer is {
-          RecoverClient { .. } ->
-            migration.recovery_registry_inputs(transaction, registry_policy)
-          _ -> transaction.reference_inputs
-        }
-      expect
-        migration.operation_allowed_from_inputs(
-          references,
-          registry_policy,
-          generation,
-          2,
-        )
-      spending_multitx_client.validate_guard(
-        True,
-        host_policy,
-        update_client_script_hash,
-        recovery,
-        datum,
-        redeemer,
-        own_ref,
-        transaction,
+    expect redeemer: SpendMultitxClientRedeemer = raw
+    let references =
+      when redeemer is {
+        RecoverClient { .. } ->
+          migration.recovery_registry_inputs(transaction, registry_policy)
+        _ -> transaction.reference_inputs
+      }
+    expect
+      migration.operation_allowed_from_inputs(
+        references,
+        registry_policy,
+        generation,
+        2,
       )
-    }
+    spending_multitx_client.validate_guard(
+      True,
+      host_policy,
+      update_client_script_hash,
+      recovery,
+      datum,
+      redeemer,
+      own_ref,
+      transaction,
+    )
   }
 
   else(_) {

@@ -35,13 +35,13 @@ def main():
         parser.error('Only the owned magic-42 devnet is supported')
     if not command or command[0] not in {
         'prepare', 'inspect', 'publish', 'authorize', 'cancel', 'rotate',
-        'activate-authority', 'execute', 'resume', 'verify', 'restrict', 'propose-restoration', 'rotate-emergency', 'restore', 'cancel-restoration',
+        'activate-authority', 'activate', 'verify', 'restrict', 'propose-restoration', 'rotate-emergency', 'restore', 'cancel-restoration',
     }:
         parser.error('Supply an explicit production migration CLI command after --')
     if '--manifest' in command:
         parser.error('Select the manifest through the wrapper option before --')
     identity = json.loads(manifest.read_text())
-    if identity.get('migration', {}).get('profile') not in ('cardano-ibc-compatible-v6'):
+    if identity.get('migration', {}).get('profile') != 'cardano-ibc-forwarding-v1':
         parser.error('The selected deployment has no supported migration baseline')
     public_key = re.search(r'ed25519_sk[0-9a-z]+', (ROOT / 'cardano/offchain/.env.default').read_text())
     if not public_key:

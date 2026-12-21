@@ -5,7 +5,7 @@ import { AccountingOracle } from "./testing/migration-accounting.ts";
 // This test explores ECONOMIC MODEL histories, not ledger or counterparty proof
 // acceptance. Real migration transactions are independently tested by the
 // populated operator test; real packet acceptance requires the two-chain run.
-Deno.test("generated multi-route economic histories preserve old claims through repeated partial migrations", () => {
+Deno.test("generated multi-route economic histories preserve old claims through repeated upgrades", () => {
   const coverage = new Set<string>();
   fc.assert(
     fc.property(
@@ -170,21 +170,8 @@ Deno.test("generated multi-route economic histories preserve old claims through 
           }
           const old = [...original.keys()].filter((key) => !settled.has(key));
           const frozen = models.map((m) => m.economicSnapshot());
-          const objects = Array.from(
-            { length: routes + generation },
-            (_, n) => `state-${n}`,
-          );
-          for (const m of models) m.begin(objects);
-          for (const [index, object] of objects.entries()) {
-            for (const m of models) {
-              assertThrows(() => m.activate(), Error, "unfinished");
-              assertThrows(() => m.receiveForeign("late", 1n), Error, "frozen");
-              m.move(object);
-            }
-            assertEquals(models.map((m) => m.economicSnapshot()), frozen);
-            if (index === 1) coverage.add("interrupted-partial-migration");
-          }
           for (const m of models) m.activate();
+          assertEquals(models.map((m) => m.economicSnapshot()), frozen);
           coverage.add(`generation-${generation + 1}`);
           // Old burns can remint after activation; mix receive/ack success with
           // timeout/error refunds, never silently discard outstanding packets.
@@ -203,7 +190,6 @@ Deno.test("generated multi-route economic histories preserve old claims through 
       "foreign-remint",
       "native-refund",
       "native-redeemed",
-      "interrupted-partial-migration",
       "generation-4",
     ]
   ) assert(coverage.has(label), `Missing semantic coverage ${label}`);

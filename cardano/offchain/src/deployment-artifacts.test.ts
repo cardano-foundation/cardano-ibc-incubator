@@ -12,7 +12,7 @@ const fixture = {
   ...previousFixture,
   migration: {
     ...previousFixture.migration,
-    profile: "cardano-ibc-compatible-v6",
+    profile: "cardano-ibc-forwarding-v1",
   },
 };
 

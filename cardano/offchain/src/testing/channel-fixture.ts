@@ -1,3 +1,9 @@
+import { forwardSpend } from "../../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
+import {
+  deploymentHeartbeatSchedule,
+  heartbeatScheduleData,
+} from "../heartbeat-schedule.ts";
+import { CHANNEL_OPERATION_NAMES } from "../migration-plan.ts";
 import { governedHostFixture } from "./governed-host.ts";
 import { clientRegistryData } from "../client-registry.ts";
 import {
@@ -334,6 +340,33 @@ export async function channelFixture(
     lucid,
     [hostPolicy],
   );
+  const [hostLogic, hostHash] = readValidator(
+    "forwarding/host_state.host_state.withdraw",
+    lucid,
+    [
+      shutdownScriptHash,
+      hash("ee"),
+      heartbeatScheduleData(deploymentHeartbeatSchedule(lucid)),
+    ],
+  );
+  const [channelLogic, channelHash] = readValidator(
+    "forwarding/channel.channel.withdraw",
+    lucid,
+    [
+      shutdownScriptHash,
+      hostPolicy,
+      CHANNEL_OPERATION_NAMES.map((name) =>
+        channelScripts.referredScripts[name].hash
+      ),
+      "",
+    ],
+  );
+  for (const script of [hostLogic, channelLogic]) {
+    emulator.chain[validatorToRewardAddress("Custom", script)] = {
+      registeredStake: true,
+      delegation: { poolId: null, rewards: 0n },
+    };
+  }
   const [hostScript, , hostAddress] = governedHostFixture(
     lucid,
     emulator,
@@ -344,6 +377,7 @@ export async function channelFixture(
     clientPolicy,
     connectionPolicy,
     channelPolicy,
+    [hostHash, hash("71"), hash("72"), channelHash, hash("74")],
   );
   const channelToken = record(
     channelPolicy,
@@ -631,7 +665,19 @@ export async function channelFixture(
     }
     : { UpdateChannel: { channel_siblings: channelSiblings } };
 
-  let tx = lucid.newTx()
+  function forwardChannel(tx: ReturnType<typeof lucid.newTx>, channel: UTxO) {
+    return forwardSpend(
+      tx,
+      "Custom",
+      channel,
+      reference(channelLogic),
+      channelHash,
+    );
+  }
+  function forwardHost(tx: ReturnType<typeof lucid.newTx>) {
+    return forwardSpend(tx, "Custom", host, reference(hostLogic), hostHash);
+  }
+  let tx = forwardHost(lucid.newTx())
     .readFrom([
       connection,
       client,
@@ -684,7 +730,7 @@ export async function channelFixture(
       // The closed counterparty never upgraded.
       : variant(7, membership.proof, HEIGHT, 0n);
     const operation = channelScripts.referredScripts[action.policy];
-    tx = tx.readFrom([
+    tx = forwardChannel(tx, channel).readFrom([
       reference(channelScripts.base.script),
       reference(operation.script),
     ])
@@ -739,6 +785,8 @@ export async function channelFixture(
     reference,
     account,
     packetContext: {
+      forwardChannel,
+      forwardHost,
       clientState,
       consensus,
       clientDatum,

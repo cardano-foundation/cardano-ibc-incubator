@@ -150,9 +150,8 @@ fn migrating_cache_tx() -> Transaction {
   }
 }
 
-test registry_cache_guard_preserves_records_when_its_client_moves() {
+test registry_cache_rejects_migration_even_with_registry_input() fail {
   upgradeable_cache.validator_cache.spend(
-    host_policy,
     policy,
     update_script,
     policy,
@@ -160,96 +159,6 @@ test registry_cache_guard_preserves_records_when_its_client_moves() {
     builtin.constr_data(100, []),
     ref(0),
     migrating_cache_tx(),
-  )
-}
-
-test registry_cache_guard_requires_the_registry_spend_for_a_move() fail {
-  let tx = migrating_cache_tx()
-  expect [cache, client, _] = tx.inputs
-  upgradeable_cache.validator_cache.spend(
-    host_policy,
-    policy,
-    update_script,
-    policy,
-    Some(datum()),
-    builtin.constr_data(100, []),
-    ref(0),
-    Transaction { ..tx, inputs: [cache, client] },
-  )
-}
-
-test registry_cache_move_cannot_rewrite_an_authenticated_denominator() fail {
-  let tx = migrating_cache_tx()
-  expect [client, cache] = tx.outputs
-  let old = datum()
-  upgradeable_cache.validator_cache.spend(
-    host_policy,
-    policy,
-    update_script,
-    policy,
-    Some(old),
-    builtin.constr_data(100, []),
-    ref(0),
-    Transaction {
-      ..tx,
-      outputs: [
-        client,
-        Output {
-          ..cache,
-          datum: InlineDatum(
-            CacheDatum { ..old, client_address: client.address, records: [] },
-          ),
-        },
-      ],
-    },
-  )
-}
-
-test registry_cache_move_cannot_change_the_subject_identity() fail {
-  let tx = migrating_cache_tx()
-  expect [client, cache] = tx.outputs
-  let old = datum()
-  upgradeable_cache.validator_cache.spend(
-    host_policy,
-    policy,
-    update_script,
-    policy,
-    Some(old),
-    builtin.constr_data(100, []),
-    ref(0),
-    Transaction {
-      ..tx,
-      outputs: [
-        client,
-        Output {
-          ..cache,
-          datum: InlineDatum(
-            CacheDatum {
-              ..old,
-              client_address: client.address,
-              client_token: AuthToken { policy_id: policy, name: "other" },
-            },
-          ),
-        },
-      ],
-    },
-  )
-}
-
-test registry_cache_guard_cannot_use_migration_to_skip_the_client_move() fail {
-  let tx = migrating_cache_tx()
-  upgradeable_cache.validator_cache.spend(
-    host_policy,
-    policy,
-    update_script,
-    policy,
-    Some(datum()),
-    builtin.constr_data(100, []),
-    ref(0),
-    Transaction {
-      ..tx,
-      redeemers: [Pair(Spend(ref(2)), builtin.constr_data(0, []))],
-    },
   )
 }
 

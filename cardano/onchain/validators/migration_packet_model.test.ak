@@ -1,9 +1,8 @@
 // Compositional state-machine evidence: an event-log oracle is projected into
 // channel state and checked by the production packet datum validators and full
-// migration kernel/channel wrapper. This does not simulate counterparty proofs,
+// registry activation. This does not simulate counterparty proofs,
 // a balanced ledger, or transfer-module mint/burn execution; the two-chain
 // rehearsal must supply those separate acceptance checks.
-use aiken/builtin
 use aiken/collection/list
 use aiken/crypto
 use aiken/fuzz
@@ -25,13 +24,11 @@ use ibc/core/ics_004/types/counterparty.{ChannelCounterparty}
 use ibc/core/ics_004/types/order.{Unordered}
 use ibc/core/ics_004/types/packet.{Packet}
 use ibc/core/ics_004/types/state.{Open}
-use ibc/core/ics_025_handler_interface/host_state.{ModuleRegistration}
 use ibc/migration/types.{
-  Authority, Counts, Emergency, FixedIdentity, Governance, Implementation,
-  MoveCore, Moving, Registry, minimum_delay_ms, registry_token_name,
+  Activate, Authority, Emergency, FixedIdentity, Governance, Implementation,
+  Proposed, Ready, Registry, Replace, minimum_delay_ms, registry_token_name,
 }
 use implementation_registry
-use upgradeable/channel as wrapper
 
 type Sent {
   Sent { sequence: Int, data: ByteArray, settled: Bool, generation: Int }
@@ -350,16 +347,20 @@ fn implementation(generation: Int) -> Implementation {
     generation,
     addresses: list.map(
       [0, 1, 2, 3, 4],
-      fn(role) { from_script(hash(generation * 100 + role)) },
+      fn(role) { from_script(hash(100 + role)) },
     ),
     compatibility: bytearray.from_int_big_endian(462, 32),
+    implementations: list.map(
+      [0, 1, 2, 3, 4],
+      fn(i) { hash(generation * 1000 + i) },
+    ),
   }
 }
 
-fn output(generation: Int, datum: ChannelDatum) -> Output {
+fn output(_generation: Int, datum: ChannelDatum) -> Output {
   let nft = token()
   Output {
-    address: from_script(hash(generation * 100 + 3)),
+    address: from_script(hash(103)),
     value: assets.from_lovelace(8_000_000)
       |> assets.add(nft.policy_id, nft.name, 1),
     datum: InlineDatum(datum),
@@ -374,7 +375,7 @@ fn reference(n: Int) -> OutputReference {
   }
 }
 
-fn registry(model: Model, moved: Int) -> Registry {
+fn registry(model: Model) -> Registry {
   Registry {
     emergency: Emergency {
       authority: Authority {
@@ -402,17 +403,14 @@ fn registry(model: Model, moved: Int) -> Registry {
     approval_authority: hash(950),
     nonce: model.generation,
     current: implementation(model.generation),
-    phase: Moving {
-      target: implementation(model.generation + 1),
-      limits: Counts { clients: 0, connections: 0, channels: 1 },
-      next: Counts { clients: 0, connections: 0, channels: moved },
-      registration: ModuleRegistration {
-        module_script_hash: hash(model.generation * 100 + 4),
-        port_token: AuthToken { policy_id: hash(7), name: "transfer" },
-        module_token: AuthToken { policy_id: hash(8), name: "module" },
+    phase: Proposed {
+      proposal: Replace {
+        source_generation: model.generation,
+        nonce: model.generation,
+        target: implementation(model.generation + 1),
       },
-      escrow_remaining: bytearray.from_int_big_endian(0, 32),
-      module_moved: True,
+      ready_at: 1000,
+      expires_at: 2000,
     },
   }
 }
@@ -429,50 +427,60 @@ fn registry_output(state: Registry) -> Output {
 
 fn channel_handover(model: Model, next_datum: ChannelDatum) -> Bool {
   let datum = projection(model)
-  let old = registry(model, 0)
-  let action = MoveCore { role: 3 }
-  let action_data: Data = action
-  let raw = builtin.constr_data(100, [])
+  let old = registry(model)
+  let target = implementation(model.generation + 1)
+  let next = Registry { ..old, current: target, phase: Ready }
+  let action: Data = Activate
+  // A malicious attempt to rewrite any channel claim needs to spend the
+  // channel. Activation cannot include that input, even with a valid approval.
+  let rewrite = datum != next_datum
   let tx =
     Transaction {
       ..placeholder,
       inputs: [
         Input { output_reference: reference(1), output: registry_output(old) },
-        Input {
-          output_reference: reference(2),
-          output: output(model.generation, datum),
-        },
+        ..if rewrite {
+          [
+            Input {
+              output_reference: reference(2),
+              output: output(model.generation, datum),
+            },
+          ]
+        } else {
+          []
+        }
       ],
       outputs: [
-        registry_output(registry(model, 1)),
-        output(model.generation + 1, next_datum),
+        registry_output(next),
+        ..if rewrite {
+          [output(model.generation, next_datum)]
+        } else {
+          []
+        }
       ],
-      redeemers: [
-        Pair(Spend(reference(1)), action_data),
-        Pair(Spend(reference(2)), raw),
-      ],
-      validity_range: interval.between(1_000, 2_000),
+      reference_inputs: list.indexed_map(
+        target.implementations,
+        fn(i, hash) {
+          Input {
+            output_reference: reference(i + 3),
+            output: Output {
+              ..registry_output(old),
+              value: assets.from_lovelace(2000000),
+              address: old.identity.reference_holder,
+              reference_script: Some(hash),
+            },
+          }
+        },
+      ),
+      redeemers: [Pair(Spend(reference(1)), action)],
+      validity_range: interval.between(1000, 2000),
     }
-  expect
-    implementation_registry.implementation_registry.spend(
-      Some(old),
-      action,
-      reference(1),
-      tx,
-    )
-  expect
-    wrapper.channel.spend(
-      hash(1),
-      model.generation,
-      hash(2),
-      [],
-      hash(3),
-      Some(datum),
-      raw,
-      reference(2),
-      tx,
-    )
-  True
+  implementation_registry.implementation_registry.spend(
+    Some(old),
+    Activate,
+    reference(1),
+    tx,
+  )
 }
 
 fn migrate(model: Model) -> Model {

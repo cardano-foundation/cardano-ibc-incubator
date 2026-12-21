@@ -78,15 +78,11 @@ if (!registration) {
 const current = registry.current.addresses.map((a) =>
   bech32Address("Custom", a)
 );
-const moving = typeof registry.phase === "object" && "Moving" in registry.phase
-  ? registry.phase.Moving
-  : undefined;
-const target = moving?.target.addresses.map((a) => bech32Address("Custom", a));
 const objects: Array<{ role: string; unit: string; utxo: UTxO }> = [];
 function record(role: string, unit: string, utxo: UTxO, roleIndex: number) {
   if (
     utxo.assets[unit] !== 1n || !utxo.datum ||
-    ![current[roleIndex], target?.[roleIndex]].includes(utxo.address)
+    current[roleIndex] !== utxo.address
   ) {
     throw new Error(`Wrong state identity/custody for ${role}/${unit}`);
   }
@@ -133,7 +129,8 @@ const moduleUnit = registration.module_token.policy_id +
 const module = await lucid.utxoByUnit(moduleUnit);
 record("transfer-root", moduleUnit, module, 4);
 const tree = new DeploymentIbcTree();
-for (const address of new Set([current[4], ...(target ? [target[4]] : [])])) {
+{
+  const address = current[4];
   for (const candidate of await lucid.utxosAt(address)) {
     const units = Object.keys(candidate.assets).filter((unit) =>
       unit.startsWith(registry.identity.escrow_policy)

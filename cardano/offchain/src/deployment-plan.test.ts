@@ -37,7 +37,7 @@ Deno.test("mainnet uses the same explicit governance model", async () => {
     { config: () => ({ network: "Mainnet" }) } as unknown as LucidEvolution,
     inputs,
   );
-  assertEquals(plan.hostState.title, "upgradeable/host_state.host_state.spend");
+  assertEquals(plan.hostState.title, "forwarding/guard.host_guard.spend");
   assertEquals(plan.registry.governance, inputs.migration.governance);
 });
 
@@ -118,7 +118,7 @@ Deno.test("the standard client publishes direct verification and staged fallback
   assertEquals(plan.cachedUpdateClient.hash, cached.update[1]);
   assertEquals(
     plan.spendClient.title,
-    "upgradeable/cached_client.cached_client.spend",
+    "forwarding/guard.client.spend",
   );
   for (
     const validator of [
@@ -169,6 +169,10 @@ Deno.test("the plan carries nonce changes through the full applied dependency gr
   });
   assertNotEquals(transferChanged.mintVoucher.hash, original.mintVoucher.hash);
   assertNotEquals(
+    transferChanged.implementations[4].hash,
+    original.implementations[4].hash,
+  );
+  assertEquals(
     transferChanged.spendTransferModule.hash,
     original.spendTransferModule.hash,
   );
@@ -269,6 +273,8 @@ Deno.test("channel upgrade deployment fixture pins its applied validators", asyn
   const plan = await loadDeploymentPlan(lucidLoader, inputs);
   const validators = [
     plan.spendingChannel.base,
+    plan.implementations[3],
+    plan.implementations[0],
     ...Object.values(plan.spendingChannel.referredScripts).filter(({ title }) =>
       title.includes("chan_upgrade")
     ),

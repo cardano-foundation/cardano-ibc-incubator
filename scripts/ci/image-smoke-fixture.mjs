@@ -48,7 +48,7 @@ export function smokeManifest() {
   return {
     schema_version: 6,
     consensus_history_format: 'proof-backed-v1',
-    migration: { profile: 'cardano-ibc-compatible-v6', registryUnit: 'ab'.repeat(28) + Buffer.from('ibc_implementation_registry').toString('hex'), registryAddress: 'addr_test1wz46h2at4w46h2at4w46h2at4w46h2at4w46h2at4w46h2c8u0yty', generation: '1', compatibility: 'cd'.repeat(32), originalAddresses: ['host_state_stt', 'spend_client', 'spend_connection', 'spend_channel', 'spend_transfer_module'].map(name => validators[name].address) },
+    migration: { profile: 'cardano-ibc-forwarding-v1', registryUnit: 'ab'.repeat(28) + Buffer.from('ibc_implementation_registry').toString('hex'), registryAddress: 'addr_test1wz46h2at4w46h2at4w46h2at4w46h2at4w46h2at4w46h2c8u0yty', generation: '1', compatibility: 'cd'.repeat(32), originalAddresses: ['host_state_stt', 'spend_client', 'spend_connection', 'spend_channel', 'spend_transfer_module'].map(name => validators[name].address) },
     deployment_id: 'cardano-devnet:' + host_state_nft.policy_id + '.' + host_state_nft.token_name,
     deployed_at: '2026-01-01T00:00:00.000Z',
     cardano: { chain_id: 'cardano-devnet', network_magic: 42, network: 'Custom' },
@@ -75,7 +75,7 @@ export function smokeRegistryDatum(manifest, { Constr, Data, getAddressDetails }
       .map(name => manifest.validators[name].script_hash), address(manifest.migration.registryAddress)),
     governance,
     0n,
-    record(BigInt(manifest.migration.generation), manifest.migration.originalAddresses.map(address), manifest.migration.compatibility),
+    record(BigInt(manifest.migration.generation), manifest.migration.originalAddresses.map(address), manifest.migration.compatibility, ['a1','a2','a3','a4','a5'].map(byte=>byte.repeat(28))),
     record(), // Ready
     emergency,
     '68'.repeat(28),

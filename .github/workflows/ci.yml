@@ -1005,21 +1005,25 @@ jobs:
           python3 scripts/ci/aiken-contract-migration/build-migration-successor.py --out "$RUNNER_TEMP/migration-v2" --window-ms 600000
           python3 scripts/ci/aiken-contract-migration/build-migration-successor.py --out "$RUNNER_TEMP/migration-v3" --window-ms 900000
 
-      - name: Evaluate repeated authorized migration and adversarial accounting
+      - name: Evaluate repeated upgrades and adversarial accounting
         working-directory: cardano/offchain
         env:
           MIGRATION_SUCCESSOR_V2_BLUEPRINT: ${{ runner.temp }}/migration-v2/plutus.json
           MIGRATION_SUCCESSOR_V3_BLUEPRINT: ${{ runner.temp }}/migration-v3/plutus.json
         run: deno task test:migration
 
-      - name: Measure compiled migration steps at retained protocol-11 parameters
+      - name: Measure approval and activation at retained protocol-11 parameters
+        env:
+          MIGRATION_SUCCESSOR_V2_BLUEPRINT: ${{ runner.temp }}/migration-v2/plutus.json
         run: >-
           deno run --allow-read --allow-env --allow-write
           --config cardano/offchain/deno.json scripts/ci/aiken-contract-migration/measure-migration-scaling.ts
           chains/cardano/config/protocol-parameters.json
           migration-scaling.json
 
-      - name: Measure complete serialized operator recovery and authenticated cache scaling
+      - name: Check interrupted activation and unchanged outputs as populations grow
+        env:
+          MIGRATION_SUCCESSOR_V2_BLUEPRINT: ${{ runner.temp }}/migration-v2/plutus.json
         run: >-
           deno run --allow-read --allow-env --allow-write
           --config cardano/offchain/deno.json scripts/ci/aiken-contract-migration/measure-migration-operator.ts

@@ -22,11 +22,7 @@ import {
 } from "../scalus-evaluator.ts";
 import { loadDeploymentPlan } from "../deployment-plan.ts";
 import { DeploymentIbcTree } from "../deployment.ts";
-import { loadSuccessorImplementation } from "../migration-plan.ts";
-import {
-  buildMigrationTransaction,
-  escrowShardName,
-} from "../migration-transactions.ts";
+import { escrowShardName } from "../migration-transactions.ts";
 import {
   generateIdentifierTokenName,
   generatePortTokenName,
@@ -36,11 +32,7 @@ import {
   HostStateDatum,
   ModuleRegistration,
 } from "../../types/plutus/HostState.ts";
-import {
-  bech32Address,
-  Registry,
-  type RegistryRedeemer,
-} from "../../types/plutus/Migration.ts";
+import { Registry } from "../../types/plutus/Migration.ts";
 import { TransferModuleDatum } from "../../types/plutus/TransferModuleDatum.ts";
 
 export const EMPTY = "00".repeat(32);
@@ -97,12 +89,7 @@ export class AccountingOracle {
   cardanoForeignVouchers = 0n;
   pending = new Map<string, Pending>();
   seen = new Set<string>();
-  moving = false;
-  remaining = new Set<string>();
-
-  private active() {
-    if (this.moving) throw new Error("accounting is frozen");
-  }
+  generation = 1;
   private put(id: string, packet: Pending) {
     if (this.seen.has(id)) throw new Error("duplicate packet identity");
     if (packet.amount <= 0n) throw new Error("positive amount required");
@@ -110,7 +97,6 @@ export class AccountingOracle {
     this.pending.set(id, packet);
   }
   sendNative(id: string, amount: bigint) {
-    this.active();
     if (amount > this.nativeAvailable) {
       throw new Error("insufficient native funds");
     }
@@ -120,7 +106,6 @@ export class AccountingOracle {
     this.check();
   }
   burnRemoteNative(id: string, amount: bigint) {
-    this.active();
     if (amount > this.remoteNativeVouchers) {
       throw new Error("insufficient remote vouchers");
     }
@@ -129,7 +114,6 @@ export class AccountingOracle {
     this.check();
   }
   receiveForeign(id: string, amount: bigint) {
-    this.active();
     this.put(id, { kind: "foreign-return", amount });
     this.pending.delete(id);
     this.foreignBacking += amount;
@@ -137,7 +121,6 @@ export class AccountingOracle {
     this.check();
   }
   burnForeign(id: string, amount: bigint) {
-    this.active();
     if (amount > this.cardanoForeignVouchers) {
       throw new Error("insufficient local vouchers");
     }
@@ -146,7 +129,6 @@ export class AccountingOracle {
     this.check();
   }
   settle(id: string, success: boolean) {
-    this.active();
     const packet = this.pending.get(id);
     if (!packet) throw new Error("packet already settled or unknown");
     const { kind, amount } = packet;
@@ -166,24 +148,8 @@ export class AccountingOracle {
     this.pending.delete(id);
     this.check();
   }
-  begin(objects: string[]) {
-    if (this.moving || new Set(objects).size !== objects.length) {
-      throw new Error("invalid migration inventory");
-    }
-    this.moving = true;
-    this.remaining = new Set(objects);
-  }
-  move(id: string) {
-    if (!this.moving || !this.remaining.delete(id)) {
-      throw new Error("object already migrated or absent");
-    }
-    this.check();
-  }
   activate() {
-    if (!this.moving || this.remaining.size) {
-      throw new Error("unfinished inventory");
-    }
-    this.moving = false;
+    this.generation++;
     this.check();
   }
   economicSnapshot() {
@@ -226,7 +192,7 @@ export class AccountingOracle {
 
 /** Seeded isolated branch fixture. Authenticated tokens are placed directly in
  * the emulator; this does NOT demonstrate creation/handshake/packet acceptance.
- * Every move is nevertheless balanced and evaluated against compiled production scripts.
+ * The operator checks every seeded output before and after activation.
  */
 export async function accountingFixture(seedNumber = 462, options: {
   protocolParameters?: ProtocolParameters;
@@ -307,12 +273,6 @@ export async function accountingFixture(seedNumber = 462, options: {
     port_token: portToken,
     module_token: moduleToken,
   };
-  const successor = await loadSuccessorImplementation(
-    lucid,
-    plan,
-    2n,
-    moduleToken,
-  );
   let index = 0;
   const seed = (
     destination: string,
@@ -354,7 +314,6 @@ export async function accountingFixture(seedNumber = 462, options: {
     };
   const transferReference = reference(plan.spendTransferModule.script);
   const channelReference = reference(plan.spendingChannel.base.script);
-  const successorHostReference = reference(successor.validators[0].script);
   const nativeUnit = plan.mockToken.hash + fromText("native");
   const sideUnit = plan.mockToken.hash + fromText("side-effect");
   const voucherUnit = plan.mintVoucher.hash + "0014df10" +
@@ -525,55 +484,26 @@ export async function accountingFixture(seedNumber = 462, options: {
     },
   };
   const hostUnit = plan.hostNft.hash + fromText("ibc_host_state");
-  const host = seed(successor.validators[0].address, {
+  const host = seed(plan.hostState.address, {
     lovelace: 12_000_000n,
     [hostUnit]: 1n,
   }, Data.to(hostDatum, HostStateDatum));
-  const registryDatum: Registry = {
-    ...plan.registry,
-    nonce: 1n,
-    phase: {
-      Moving: {
-        target: successor.implementation,
-        limits: { clients: 0n, connections: 0n, channels: channelCount },
-        next: { clients: 0n, connections: 0n, channels: channelIndex },
-        registration,
-        escrow_remaining: escrowRoot,
-        module_moved: false,
-      },
-    },
-  };
+  const registryDatum: Registry = plan.registry;
   const registryUnit = registryDatum.token.policy_id + registryDatum.token.name;
   const registry = seed(plan.implementationRegistry.address, {
     lovelace: 25_000_000n,
     [registryUnit]: 1n,
   }, Data.to(registryDatum, Registry));
-  const build = (
-    object: UTxO,
-    objectReference: UTxO,
-    action: RegistryRedeemer,
-    registryInput = registry,
-  ) =>
-    buildMigrationTransaction(lucid, registryUnit, {
-      registry: registryInput,
-      registryReference,
-      object,
-      objectReference,
-      validFrom: emulator.now(),
-      validTo: emulator.now() + 60_000,
-    }, action);
   return {
     lucid,
     emulator,
     address,
     plan,
-    successor,
     seed,
     reference,
     registryReference,
     transferReference,
     channelReference,
-    successorHostReference,
     shards,
     inventoryTree,
     inventory,
@@ -594,11 +524,6 @@ export async function accountingFixture(seedNumber = 462, options: {
     sideUnit,
     voucherUnit,
     supply,
-    build,
-    targetTransfer: bech32Address(
-      "Custom",
-      successor.implementation.addresses[4],
-    ),
   };
 }
 

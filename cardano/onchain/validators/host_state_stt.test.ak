@@ -79,9 +79,8 @@ use ibc/core/ics_025_handler_interface/ibc_state_commitment
 use ibc/implementation/host_state_stt as host_roots
 use ibc/migration/auth as fixture_migration
 use ibc/migration/types.{
-  Authority, Counts, Emergency, FixedIdentity, Governance, Implementation,
-  Moving, Proposed, Ready, Registry, Replace, Rotate, minimum_delay_ms,
-  registry_token_name,
+  Authority, Emergency, FixedIdentity, Governance, Implementation, Proposed,
+  Ready, Registry, Replace, Rotate, minimum_delay_ms, registry_token_name,
 }
 use ibc/testing/client_registry_fixtures.{RegistryCase}
 use ibc/testing/fuzz_dsl
@@ -5367,6 +5366,7 @@ fn containment_registry(phase: Int) -> Registry {
         fn(hash) { Address(Script(hash), None) },
       ),
       compatibility: bytearray.from_int_big_endian(462, 32),
+      implementations: [],
     }
   let target =
     Implementation {
@@ -5383,15 +5383,7 @@ fn containment_registry(phase: Int) -> Registry {
       quorum: 1,
       delay_ms: minimum_delay_ms,
     }
-  let counts = Counts { clients: 10, connections: 10, channels: 10 }
-  let proposal =
-    Replace {
-      source_generation: 1,
-      nonce: 1,
-      target,
-      maximum: counts,
-      escrow_inventory: ibc_state_commitment.empty_hash,
-    }
+  let proposal = Replace { source_generation: 1, nonce: 1, target }
   Registry {
     emergency: Emergency {
       authority: Authority {
@@ -5432,15 +5424,6 @@ fn containment_registry(phase: Int) -> Registry {
           proposal,
           ready_at: minimum_delay_ms + 2_000,
           expires_at: minimum_delay_ms * 2,
-        }
-      2 ->
-        Moving {
-          target,
-          limits: counts,
-          next: Counts { clients: 0, connections: 0, channels: 0 },
-          registration: test_module_registration(test_module_script_hash()),
-          escrow_remaining: ibc_state_commitment.empty_hash,
-          module_moved: False,
         }
       3 ->
         Proposed {
@@ -5637,14 +5620,6 @@ test containment_current_expired_proposal_permits_send() {
   containment_execute(0, 4, False)
 }
 
-test containment_current_moving_rejects_source_send() fail {
-  containment_execute(0, 2, False)
-}
-
-test containment_current_moving_rejects_successor_send() fail {
-  containment_execute(0, 2, True)
-}
-
 test containment_current_ready_permits_receive() {
   containment_execute(1, 0, False)
 }
@@ -5659,14 +5634,6 @@ test containment_current_rotation_delay_permits_receive() {
 
 test containment_current_expired_proposal_permits_receive() {
   containment_execute(1, 4, False)
-}
-
-test containment_current_moving_rejects_source_receive() fail {
-  containment_execute(1, 2, False)
-}
-
-test containment_current_moving_rejects_successor_receive() fail {
-  containment_execute(1, 2, True)
 }
 
 test containment_current_ready_permits_acknowledge() {
@@ -5685,14 +5652,6 @@ test containment_current_expired_proposal_permits_acknowledge() {
   containment_execute(2, 4, False)
 }
 
-test containment_current_moving_rejects_source_acknowledge() fail {
-  containment_execute(2, 2, False)
-}
-
-test containment_current_moving_rejects_successor_acknowledge() fail {
-  containment_execute(2, 2, True)
-}
-
 test containment_current_ready_permits_timeout() {
   containment_execute(3, 0, False)
 }
@@ -5707,14 +5666,6 @@ test containment_current_rotation_delay_permits_timeout() {
 
 test containment_current_expired_proposal_permits_timeout() {
   containment_execute(3, 4, False)
-}
-
-test containment_current_moving_rejects_source_timeout() fail {
-  containment_execute(3, 2, False)
-}
-
-test containment_current_moving_rejects_successor_timeout() fail {
-  containment_execute(3, 2, True)
 }
 
 test containment_current_ready_permits_prune() {
@@ -5733,14 +5684,6 @@ test containment_current_expired_proposal_permits_prune() {
   containment_execute(4, 4, False)
 }
 
-test containment_current_moving_rejects_source_prune() fail {
-  containment_execute(4, 2, False)
-}
-
-test containment_current_moving_rejects_successor_prune() fail {
-  containment_execute(4, 2, True)
-}
-
 test containment_current_ready_permits_client_update() {
   containment_execute(5, 0, False)
 }
@@ -5757,14 +5700,6 @@ test containment_current_expired_proposal_permits_client_update() {
   containment_execute(5, 4, False)
 }
 
-test containment_current_moving_rejects_source_client_update() fail {
-  containment_execute(5, 2, False)
-}
-
-test containment_current_moving_rejects_successor_client_update() fail {
-  containment_execute(5, 2, True)
-}
-
 test containment_current_ready_permits_heartbeat() {
   containment_execute(6, 0, False)
 }
@@ -5779,14 +5714,6 @@ test containment_current_rotation_delay_permits_heartbeat() {
 
 test containment_current_expired_proposal_permits_heartbeat() {
   containment_execute(6, 4, False)
-}
-
-test containment_current_moving_rejects_source_heartbeat() fail {
-  containment_execute(6, 2, False)
-}
-
-test containment_current_moving_rejects_successor_heartbeat() fail {
-  containment_execute(6, 2, True)
 }
 
 test emergency_traffic_mask_phase_0_send() fail {

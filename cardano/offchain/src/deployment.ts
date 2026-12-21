@@ -826,6 +826,7 @@ const createDeploymentInner = async (
   const mintChannelSttPolicyId = plan.mintChannel.hash;
 
   const clientWithdrawalScripts = [
+    ...plan.implementations,
     plan.recoverClient,
     plan.updateClient,
     plan.cachedUpdateClient,
@@ -1137,6 +1138,7 @@ const createDeploymentInner = async (
           plan.registry.token.name,
         registryAddress: plan.implementationRegistry.address,
         registryReference: refUtxosInfo[plan.implementationRegistry.hash],
+        implementations: plan.implementations.map(cachedScript),
         governanceAuthority: plan.governanceAuthority
           ? cachedScript(plan.governanceAuthority)
           : undefined,

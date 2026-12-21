@@ -7,23 +7,19 @@ use aiken/collection/list
 use aiken/interval
 use aiken/primitive/bytearray
 use cardano/address as fixture_address
-use cardano/address.{Address, Inline, Script, VerificationKey, from_script}
+use cardano/address.{Address, Script, VerificationKey, from_script}
 use cardano/assets
 use cardano/transaction as fixture_transaction
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Spend, Transaction, Withdraw,
   placeholder,
 }
+use forwarding/guard as forwarded
 use governance_authority as fixture_authority_entry
 use governance_authority
 use host_state_nft as fixture_nft_entry
-use ibc/apps/transfer/transfer_escrow_shard
-use ibc/apps/transfer/types/escrow_datum.{TransferEscrowDatum}
 use ibc/apps/transfer/types/transfer_module_datum.{TransferModuleDatum}
 use ibc/auth.{AuthToken}
-use ibc/client/ics_007_tendermint_client/cached/identity as cache_identity
-use ibc/client/ics_007_tendermint_client/cached/types.{CacheDatum,
-  Record} as cache_types
 use ibc/client/ics_007_tendermint_client/client_datum.{
   ClientDatum, ClientDatumState,
 }
@@ -56,15 +52,13 @@ use ibc/implementation/spending_transfer_module as transfer_dispatch
 use ibc/migration/auth as fixture_migration
 use ibc/migration/auth as migration
 use ibc/migration/types.{
-  Activate, Authority, Begin, Cancel, CancelRestoration, Counts, Emergency,
+  Activate, Authority, Cancel, CancelRestoration, Emergency,
   ExecuteClientRecovery, FixedIdentity, Governance, GraduateDeployer,
-  Implementation, MoveCore, MoveEscrow, MoveTransferRoot, Moving,
-  NominateDeployer, Proposal, Propose, ProposeEmergencyRotation,
+  Implementation, NominateDeployer, Proposal, Propose, ProposeEmergencyRotation,
   ProposeRestoration, Proposed, Ready, RecoverClient, Registry, RegistryRedeemer,
   Replace, Restoration, Restore, Restrict, Rotate, RotateAuthority,
   minimum_delay_ms, registry_token_name,
 }
-use ibc/utils/text_bytes
 use implementation_registry
 use minting_implementation_registry
 use testing/host as governed_host
@@ -111,9 +105,13 @@ fn implementation(generation: Int) -> Implementation {
     generation,
     addresses: list.map(
       [0, 1, 2, 3, 4],
-      fn(role) { from_script(hash(generation * 100 + role)) },
+      fn(role) { from_script(hash(100 + role)) },
     ),
     compatibility: bytearray.from_int_big_endian(777, 32),
+    implementations: list.map(
+      [0, 1, 2, 3, 4],
+      fn(role) { hash(generation * 1000 + role) },
+    ),
   }
 }
 
@@ -145,26 +143,12 @@ fn initial() -> Registry {
   }
 }
 
-fn counts() -> Counts {
-  Counts { clients: 2, connections: 1, channels: 1 }
-}
-
-fn zeros() -> Counts {
-  Counts { clients: 0, connections: 0, channels: 0 }
-}
-
 fn siblings() -> List<ByteArray> {
   list.repeat(tree.empty_hash, 64)
 }
 
 fn proposal() -> Proposal {
-  Replace {
-    source_generation: 1,
-    nonce: 1,
-    target: implementation(2),
-    maximum: counts(),
-    escrow_inventory: tree.empty_hash,
-  }
+  Replace { source_generation: 1, nonce: 1, target: implementation(2) }
 }
 
 fn approved(plan: Proposal) -> Registry {
@@ -404,59 +388,22 @@ fn propose(plan: Proposal) -> Case {
   )
 }
 
-fn moving(next: Counts, remaining: ByteArray, moved: Bool) -> Registry {
-  Registry {
-    ..initial(),
-    nonce: 1,
-    phase: Moving {
-      target: implementation(2),
-      limits: counts(),
-      next,
-      registration: registration(),
-      escrow_remaining: remaining,
-      module_moved: moved,
-    },
-  }
-}
-
-fn begin() -> Case {
-  begin_with_host(host())
-}
-
-fn begin_with_host(old_host: HostStateDatum) -> Case {
-  let updated =
-    HostStateDatum {
-      ..old_host,
-      state: HostState {
-        ..old_host.state,
-        version: 8,
-        last_update_time: execution_upper,
-      },
-    }
-  let case =
-    transition(
-      approved(proposal()),
-      moving(zeros(), tree.empty_hash, False),
-      Begin,
-      [input(2, host_output(old_host, 1))],
-      [host_output(updated, 2)],
-      ready_at,
-      execution_upper,
-      [],
-    )
-  let published =
-    list.map(
-      [0, 1, 2, 3, 4],
-      fn(role) {
+fn activation() -> Case {
+  let old = approved(proposal())
+  let target = implementation(2)
+  let next = Registry { ..old, phase: Ready, current: target }
+  let case = transition(old, next, Activate, [], [], ready_at, expires_at, [])
+  let references =
+    list.indexed_map(
+      target.implementations,
+      fn(index, hash) {
         input(
-          20 + role,
+          index + 2,
           Output {
-            ..object_output(
-              from_script(hash(901)),
-              AuthToken { policy_id: hash(50), name: "publication" },
-              builtin.constr_data(0, []),
-            ),
-            reference_script: Some(hash(200 + role)),
+            address: old.identity.reference_holder,
+            value: assets.from_lovelace(2000000),
+            reference_script: Some(hash),
+            datum: fixture_transaction.NoDatum,
           },
         )
       },
@@ -465,157 +412,9 @@ fn begin_with_host(old_host: HostStateDatum) -> Case {
     ..case,
     transaction: Transaction {
       ..case.transaction,
-      reference_inputs: [
-        input(3, module_output(tree.empty_hash, 1)),
-        ..published
-      ],
+      reference_inputs: references,
     },
   }
-}
-
-fn core_token(role: Int, sequence: Int) -> AuthToken {
-  let prefix =
-    when role is {
-      1 -> "ibc_client"
-      2 -> "connection"
-      3 -> "channel"
-      _ -> fail
-    }
-  AuthToken {
-    policy_id: hash(role + 2),
-    name: auth.generate_token_name(
-      AuthToken { policy_id: hash(2), name: host_state_token_name },
-      prefix,
-      text_bytes.int_to_decimal_bytes(sequence),
-    ),
-  }
-}
-
-fn core(role: Int) -> Case {
-  let next =
-    when role is {
-      1 -> Counts { ..zeros(), clients: 1 }
-      2 -> Counts { ..zeros(), connections: 1 }
-      3 -> Counts { ..zeros(), channels: 1 }
-      _ -> fail
-    }
-  let old_output =
-    object_output(
-      from_script(hash(100 + role)),
-      core_token(role, 0),
-      builtin.constr_data(7, [builtin.b_data("opaque preserved state")]),
-    )
-  let output = Output { ..old_output, address: from_script(hash(200 + role)) }
-  transition(
-    moving(zeros(), tree.empty_hash, False),
-    moving(next, tree.empty_hash, False),
-    MoveCore { role },
-    [input(2, old_output)],
-    [output],
-    ready_at,
-    execution_upper,
-    [],
-  )
-}
-
-fn module_move() -> Case {
-  transition(
-    moving(zeros(), tree.empty_hash, False),
-    moving(zeros(), tree.empty_hash, True),
-    MoveTransferRoot,
-    [input(2, module_output(tree.empty_hash, 1))],
-    [module_output(tree.empty_hash, 2)],
-    ready_at,
-    execution_upper,
-    [],
-  )
-}
-
-fn escrow() -> Case {
-  let datum =
-    TransferEscrowDatum {
-      channel_id: "channel-0",
-      denom: "native-asset",
-      escrowed_amount: 100,
-    }
-  let token =
-    AuthToken {
-      policy_id: hash(6),
-      name: transfer_escrow_shard.shard_token_name(
-        datum.channel_id,
-        datum.denom,
-      ),
-    }
-  let root =
-    tree.apply_update(
-      tree.empty_hash,
-      transfer_escrow_shard.shard_registry_key(datum.channel_id, datum.denom),
-      "",
-      #"01",
-      siblings(),
-    )
-  let output = object_output(from_script(hash(104)), token, datum)
-  let output =
-    Output {
-      ..output,
-      value: assets.add(output.value, hash(77), "real-escrow-asset", 100),
-    }
-  transition(
-    moving(zeros(), root, False),
-    moving(zeros(), tree.empty_hash, False),
-    MoveEscrow { siblings: siblings() },
-    [input(2, output)],
-    [Output { ..output, address: from_script(hash(204)) }],
-    ready_at,
-    execution_upper,
-    [],
-  )
-}
-
-fn activation() -> Case {
-  activate_with_host(host())
-}
-
-fn activate_with_host(original: HostStateDatum) -> Case {
-  let old_host =
-    HostStateDatum {
-      ..original,
-      state: HostState { ..original.state, version: 8 },
-    }
-  let old_registration = registration()
-  let updated_registration =
-    ModuleRegistration { ..old_registration, module_script_hash: hash(204) }
-  let updated =
-    HostStateDatum {
-      ..old_host,
-      state: HostState {
-        ..old_host.state,
-        version: 9,
-        last_update_time: execution_upper,
-        ibc_state_root: tree.apply_update(
-          old_host.state.ibc_state_root,
-          "ports/transfer",
-          cbor.serialise(old_registration),
-          cbor.serialise(updated_registration),
-          siblings(),
-        ),
-      },
-      control: HostStateControl {
-        ..old_host.control,
-        port_registry: [Pair("transfer", updated_registration)],
-      },
-    }
-  let old = moving(counts(), tree.empty_hash, True)
-  transition(
-    old,
-    Registry { ..old, current: implementation(2), phase: Ready },
-    Activate { port_siblings: siblings() },
-    [input(2, host_output(old_host, 2))],
-    [host_output(updated, 2)],
-    ready_at,
-    execution_upper,
-    [],
-  )
 }
 
 fn bootstrap(
@@ -685,12 +484,7 @@ test migration_adversarial_bootstrap_rejects_duplicate_identity_policy() fail {
 }
 
 test migration_adversarial_bootstrap_rejects_premigrated_state() fail {
-  expect
-    bootstrap(
-      moving(zeros(), tree.empty_hash, False),
-      [hash(11), hash(12)],
-      True,
-    )
+  expect bootstrap(approved(proposal()), [hash(11), hash(12)], True)
   True
 }
 
@@ -698,13 +492,10 @@ test migration_adversarial_valid_approval() {
   run(propose(proposal()))
 }
 
-// No emergency transition exists in this ABI. Even the complete governance
-// quorum cannot turn a Ready registry into Moving through a control-only
-// proposal, or waive the remaining delay by signing Begin.
-test containment_current_approval_cannot_directly_enter_moving() {
+test approval_cannot_skip_delay() {
   let case = propose(proposal())
   expect run(case)
-  !run(with_registry_output(case, moving(zeros(), tree.empty_hash, False)))
+  !run(with_registry_output(case, new_registry(activation())))
 }
 
 test migration_adversarial_approval_rejects_missing_quorum() fail {
@@ -738,61 +529,28 @@ test migration_adversarial_duplicate_signature_does_not_create_quorum() fail {
 }
 
 test migration_adversarial_approval_rejects_stale_nonce() fail {
-  expect Replace { source_generation, target, maximum, escrow_inventory, .. } =
-    proposal()
-  expect
-    run(
-      propose(
-        Replace {
-          source_generation,
-          nonce: 0,
-          target,
-          maximum,
-          escrow_inventory,
-        },
-      ),
-    )
+  expect Replace { source_generation, target, .. } = proposal()
+  expect run(propose(Replace { source_generation, nonce: 0, target }))
   True
 }
 
 test migration_adversarial_approval_rejects_wrong_source() fail {
-  expect Replace { nonce, target, maximum, escrow_inventory, .. } = proposal()
-  expect
-    run(
-      propose(
-        Replace {
-          source_generation: 2,
-          nonce,
-          target,
-          maximum,
-          escrow_inventory,
-        },
-      ),
-    )
+  expect Replace { nonce, target, .. } = proposal()
+  expect run(propose(Replace { source_generation: 2, nonce, target }))
   True
 }
 
 test migration_adversarial_approval_rejects_generation_skip() fail {
-  expect Replace { source_generation, nonce, maximum, escrow_inventory, .. } =
-    proposal()
+  expect Replace { source_generation, nonce, .. } = proposal()
   expect
     run(
-      propose(
-        Replace {
-          source_generation,
-          nonce,
-          target: implementation(3),
-          maximum,
-          escrow_inventory,
-        },
-      ),
+      propose(Replace { source_generation, nonce, target: implementation(3) }),
     )
   True
 }
 
 test migration_adversarial_approval_rejects_dependency_digest_substitution() fail {
-  expect Replace { source_generation, nonce, target, maximum, escrow_inventory } =
-    proposal()
+  expect Replace { source_generation, nonce, target } = proposal()
   expect
     run(
       propose(
@@ -800,17 +558,14 @@ test migration_adversarial_approval_rejects_dependency_digest_substitution() fai
           source_generation,
           nonce,
           target: Implementation { ..target, compatibility: tree.empty_hash },
-          maximum,
-          escrow_inventory,
         },
       ),
     )
   True
 }
 
-test migration_adversarial_approval_rejects_source_role_reuse() fail {
-  expect Replace { source_generation, nonce, target, maximum, escrow_inventory } =
-    proposal()
+test migration_adversarial_approval_rejects_changed_role_address() fail {
+  expect Replace { source_generation, nonce, target } = proposal()
   expect [_, ..rest] = target.addresses
   expect
     run(
@@ -820,10 +575,8 @@ test migration_adversarial_approval_rejects_source_role_reuse() fail {
           nonce,
           target: Implementation {
             ..target,
-            addresses: [from_script(hash(100)), ..rest],
+            addresses: [from_script(hash(999)), ..rest],
           },
-          maximum,
-          escrow_inventory,
         },
       ),
     )
@@ -900,24 +653,6 @@ test migration_adversarial_cancellation_at_exact_expiry_requires_authority() fai
         expires_at,
         expires_at + 1,
         [],
-      ),
-    )
-  True
-}
-
-test migration_adversarial_cancellation_cannot_rewind_partial_migration() fail {
-  let old = moving(zeros(), tree.empty_hash, False)
-  expect
-    run(
-      transition(
-        old,
-        Registry { ..old, phase: Ready },
-        Cancel,
-        [],
-        [],
-        expires_at + 1,
-        expires_at + 2,
-        [hash(11), hash(12)],
       ),
     )
   True
@@ -1027,508 +762,65 @@ test migration_adversarial_rotation_rejects_short_future_delay() fail {
   True
 }
 
-test migration_adversarial_valid_begin() {
-  run(begin())
+test activation_spends_only_registry() {
+  run(activation())
 }
 
-test migration_adversarial_begin_rejects_counter_above_approved_maximum() fail {
-  expect Replace { source_generation, nonce, target, maximum, escrow_inventory } =
-    proposal()
-  let narrowed =
-    Replace {
-      source_generation,
-      nonce,
-      target,
-      maximum: Counts { ..maximum, clients: 1 },
-      escrow_inventory,
-    }
-  expect run(with_registry_input(begin(), approved(narrowed)))
-  True
+test activation_rejects_unpublished_logic() fail {
+  let case = activation()
+  run(
+    Case {
+      ..case,
+      transaction: Transaction { ..case.transaction, reference_inputs: [] },
+    },
+  )
 }
 
-test migration_adversarial_begin_rejects_changed_escrow_inventory() fail {
-  expect Replace { source_generation, nonce, target, maximum, .. } = proposal()
-  let stale =
-    Replace {
-      source_generation,
-      nonce,
-      target,
-      maximum,
-      escrow_inventory: bytearray.from_int_big_endian(1, 32),
-    }
-  expect run(with_registry_input(begin(), approved(stale)))
-  True
-}
-
-test migration_adversarial_begin_rejects_ordinary_script_piggyback() fail {
-  expect run(extra_script(begin()))
-  True
-}
-
-test migration_adversarial_begin_rejects_unpublished_successors() fail {
-  let case = begin()
-  expect [module, ..] = case.transaction.reference_inputs
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          reference_inputs: [module],
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_begin_rejects_early_execution() fail {
-  let case = begin()
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          validity_range: interval.between(ready_at - 1, execution_upper),
-        },
-      },
-    )
-  True
-}
-
-test containment_current_begin_with_full_authority_still_rejects_delay_bypass() fail {
-  let case = begin()
-  expect run(case)
+test activation_rejects_early_execution() fail {
+  let case = activation()
   run(
     Case {
       ..case,
       transaction: Transaction {
         ..case.transaction,
-        extra_signatories: governance().signers,
-        validity_range: interval.between(ready_at - 1, execution_upper),
+        validity_range: interval.between(0, ready_at),
       },
     },
   )
 }
 
-test migration_adversarial_begin_rejects_expired_approval() fail {
-  let case = begin()
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          validity_range: interval.between(expires_at + 1, expires_at + 2),
-        },
+test activation_rejects_expired_execution() fail {
+  let case = activation()
+  run(
+    Case {
+      ..case,
+      transaction: Transaction {
+        ..case.transaction,
+        validity_range: interval.between(ready_at, expires_at + 1),
       },
-    )
-  True
+    },
+  )
 }
 
-test migration_adversarial_begin_rejects_unrelated_mint() fail {
-  let case = begin()
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          mint: assets.from_asset(hash(70), "marker", 1),
-        },
-      },
-    )
-  True
+test activation_rejects_script_spend() fail {
+  run(extra_script(activation()))
 }
 
-test migration_adversarial_begin_rejects_withdrawal_side_effect() fail {
-  let case = begin()
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          withdrawals: [Pair(Script(hash(71)), 0)],
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_begin_rejects_commitment_mutation() fail {
-  let case = begin()
-  let output = output_object(case)
-  expect InlineDatum(raw) = output.datum
-  expect datum: HostStateDatum = raw
-  expect
-    run(
-      with_object_output(
-        case,
-        Output {
-          ..output,
-          datum: InlineDatum(
-            HostStateDatum {
-              ..datum,
-              state: HostState {
-                ..datum.state,
-                ibc_state_root: tree.empty_hash,
-              },
-            },
-          ),
-        },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_begin_rejects_stake_credential_substitution() fail {
-  let case = begin()
-  let output = output_object(case)
-  expect
-    run(
-      with_object_output(
-        case,
-        Output {
-          ..output,
-          address: Address(
-            output.address.payment_credential,
-            Some(Inline(VerificationKey(hash(66)))),
-          ),
-        },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_valid_client_move() {
-  run(core(1))
-}
-
-test migration_adversarial_core_rejects_replay_after_cursor_advance() fail {
-  let old = moving(Counts { ..zeros(), clients: 1 }, tree.empty_hash, False)
-  let updated = moving(Counts { ..zeros(), clients: 2 }, tree.empty_hash, False)
-  let replay = with_registry_input(core(1), old)
-  expect run(with_registry_output(replay, updated))
-  True
-}
-
-test migration_adversarial_valid_connection_move() {
-  run(core(2))
-}
-
-test migration_adversarial_valid_channel_move() {
-  run(core(3))
-}
-
-test migration_adversarial_core_move_rejects_omitted_cursor() fail {
-  let case = core(1)
+test activation_rejects_changed_target() fail {
+  let case = activation()
   expect
     run(
       with_registry_output(
         case,
-        moving(Counts { ..zeros(), clients: 2 }, tree.empty_hash, False),
+        Registry { ..new_registry(case), current: implementation(3) },
       ),
     )
   True
 }
 
-test migration_adversarial_core_move_rejects_double_script_satisfaction() fail {
-  expect run(extra_script(core(1)))
-  True
-}
-
-test migration_adversarial_core_move_rejects_datum_mutation() fail {
-  let case = core(1)
-  let output = output_object(case)
-  expect
-    run(
-      with_object_output(
-        case,
-        Output { ..output, datum: InlineDatum(builtin.constr_data(0, [])) },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_core_move_rejects_ada_sweep() fail {
-  let case = core(1)
-  let output = output_object(case)
-  expect
-    run(
-      with_object_output(
-        case,
-        Output { ..output, value: assets.add(output.value, "", "", -1) },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_core_move_rejects_wrong_destination_role() fail {
-  let case = core(1)
-  let output = output_object(case)
-  expect
-    run(
-      with_object_output(
-        case,
-        Output { ..output, address: from_script(hash(202)) },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_core_move_rejects_reference_script_loss() fail {
-  let case = core(1)
-  expect [registry, object] = case.transaction.inputs
-  let changed =
-    Input {
-      ..object,
-      output: Output { ..object.output, reference_script: Some(hash(81)) },
-    }
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          inputs: [registry, changed],
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_valid_transfer_root_move() {
-  run(module_move())
-}
-
-test migration_adversarial_root_move_rejects_missing_port_capability() fail {
-  let case = module_move()
-  expect [registry, object] = case.transaction.inputs
-  let token = registration().port_token
-  let changed =
-    Input {
-      ..object,
-      output: Output {
-        ..object.output,
-        value: assets.add(object.output.value, token.policy_id, token.name, -1),
-      },
-    }
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction {
-          ..case.transaction,
-          inputs: [registry, changed],
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_valid_real_escrow_move_and_inventory_deletion() {
-  run(escrow())
-}
-
-test migration_adversarial_escrow_move_rejects_value_diversion() fail {
-  let case = escrow()
-  let output = output_object(case)
-  expect
-    run(
-      with_object_output(
-        case,
-        Output {
-          ..output,
-          value: assets.add(output.value, hash(77), "real-escrow-asset", -1),
-        },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_escrow_move_rejects_obligation_mutation() fail {
-  let case = escrow()
-  let output = output_object(case)
-  expect InlineDatum(raw) = output.datum
-  expect datum: TransferEscrowDatum = raw
-  expect
-    run(
-      with_object_output(
-        case,
-        Output {
-          ..output,
-          datum: InlineDatum(
-            TransferEscrowDatum { ..datum, escrowed_amount: 0 },
-          ),
-        },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_escrow_move_rejects_fake_inventory_proof() fail {
-  let case = escrow()
-  expect
-    run(
-      Case {
-        ..case,
-        action: MoveEscrow {
-          siblings: list.repeat(bytearray.from_int_big_endian(1, 32), 64),
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_escrow_move_rejects_phantom_object() fail {
-  let case = escrow()
-  expect [registry, _] = case.transaction.inputs
-  expect
-    run(
-      Case {
-        ..case,
-        transaction: Transaction { ..case.transaction, inputs: [registry] },
-      },
-    )
-  True
-}
-
-test migration_adversarial_valid_activation() {
-  run(activation())
-}
-
-test migration_adversarial_activation_rejects_ordinary_script_piggyback() fail {
-  expect run(extra_script(activation()))
-  True
-}
-
-fn incomplete_activation() -> Case {
+test activation_is_not_replayable() fail {
   let case = activation()
-  let old = moving(Counts { ..counts(), clients: 1 }, tree.empty_hash, True)
-  expect [_, object] = case.transaction.inputs
-  Case {
-    ..case,
-    old,
-    transaction: Transaction {
-      ..case.transaction,
-      inputs: [input(1, registry_output(old)), object],
-    },
-  }
-}
-
-test migration_adversarial_activation_rejects_omitted_core_state() fail {
-  expect run(incomplete_activation())
-  True
-}
-
-test migration_adversarial_activation_rejects_unmoved_transfer_root() fail {
-  let case = activation()
-  let old = moving(counts(), tree.empty_hash, False)
-  expect [_, object] = case.transaction.inputs
-  expect
-    run(
-      Case {
-        ..case,
-        old,
-        transaction: Transaction {
-          ..case.transaction,
-          inputs: [input(1, registry_output(old)), object],
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_activation_rejects_remaining_escrow_obligations() fail {
-  let case = activation()
-  let escrow = escrow()
-  expect Moving { escrow_remaining, .. } = escrow.old.phase
-  let old = moving(counts(), escrow_remaining, True)
-  expect [_, object] = case.transaction.inputs
-  expect
-    run(
-      Case {
-        ..case,
-        old,
-        transaction: Transaction {
-          ..case.transaction,
-          inputs: [input(1, registry_output(old)), object],
-        },
-      },
-    )
-  True
-}
-
-test migration_adversarial_activation_rejects_unproved_root_replacement() fail {
-  let case = activation()
-  let output = output_object(case)
-  expect InlineDatum(raw) = output.datum
-  expect datum: HostStateDatum = raw
-  expect
-    run(
-      with_object_output(
-        case,
-        Output {
-          ..output,
-          datum: InlineDatum(
-            HostStateDatum {
-              ..datum,
-              state: HostState {
-                ..datum.state,
-                ibc_state_root: tree.empty_hash,
-              },
-            },
-          ),
-        },
-      ),
-    )
-  True
-}
-
-test migration_adversarial_activation_rejects_wrong_port_witness() fail {
-  let case = activation()
-  expect
-    run(
-      Case {
-        ..case,
-        action: Activate {
-          port_siblings: list.repeat(bytearray.from_int_big_endian(1, 32), 64),
-        },
-      },
-    )
-  True
-}
-
-// Deliberately reduced predicates show these attack fixtures are accepted when
-// the named guard is omitted. These are negative controls, not a second kernel.
-test migration_adversarial_negative_control_target_only_completion_accepts_omission() {
-  let case = incomplete_activation()
-  let updated = new_registry(case)
-  expect Moving { target, .. } = case.old.phase
-  updated.current == target && updated.phase == Ready
-}
-
-test migration_adversarial_negative_control_token_only_custody_accepts_escrow_diversion() {
-  let case = escrow()
-  expect [_, object] = case.transaction.inputs
-  let output = output_object(case)
-  let diverted =
-    Output {
-      ..output,
-      value: assets.add(output.value, hash(77), "real-escrow-asset", -1),
-    }
-  expect InlineDatum(raw) = object.output.datum
-  expect datum: TransferEscrowDatum = raw
-  let token =
-    AuthToken {
-      policy_id: hash(6),
-      name: transfer_escrow_shard.shard_token_name(
-        datum.channel_id,
-        datum.denom,
-      ),
-    }
-  migration.contains(diverted, token) && diverted.datum == object.output.datum
+  run(with_registry_input(case, new_registry(case)))
 }
 
 test migration_adversarial_approved_registry_keeps_updates_active() {
@@ -1539,10 +831,10 @@ test migration_adversarial_approved_registry_keeps_updates_active() {
       reference_inputs: [input(1, registry_output(registry))],
     }
   let active = migration.active_registry(transaction, registry.token.policy_id)
-  active.preparing && active.current.generation == 1
+  active.current.generation == 1
 }
 
-test migration_adversarial_channel_creation_rejects_approved_phase() fail {
+test migration_adversarial_channel_creation_accepts_approved_phase() {
   let registry = approved(proposal())
   let transaction =
     Transaction {
@@ -1552,17 +844,6 @@ test migration_adversarial_channel_creation_rejects_approved_phase() fail {
   let (host_policy, _, _, _, _) =
     migration.channel_creation_context(transaction, registry.token.policy_id)
   host_policy == registry.host_policy
-}
-
-test migration_adversarial_partial_decoder_rejects_moving_phase() fail {
-  let registry = moving(zeros(), tree.empty_hash, False)
-  let transaction =
-    Transaction {
-      ..placeholder,
-      reference_inputs: [input(1, registry_output(registry))],
-    }
-  let active = migration.active_registry(transaction, registry.token.policy_id)
-  active.current.generation == 1
 }
 
 fn legacy_shutdown_attempt(registry: Registry) -> Transaction {
@@ -1709,10 +990,6 @@ test emergency_immediate_during_delay() {
   run(restrict_case(approved(proposal()), 9, [hash(999)]))
 }
 
-test emergency_immediate_during_migration() {
-  run(restrict_case(moving(zeros(), tree.empty_hash, False), 9, [hash(999)]))
-}
-
 test emergency_rejects_code_authority_without_emergency_key() fail {
   run(restrict_case(initial(), 9, [hash(11), hash(12), hash(13)]))
 }
@@ -1740,20 +1017,12 @@ test emergency_rejects_code_substitution() fail {
   )
 }
 
-test emergency_hold_rejects_previously_approved_begin() fail {
-  run(held(begin(), 8))
-}
-
 test emergency_hold_rejects_previously_approved_activation() fail {
   run(held(activation(), 8))
 }
 
 test emergency_traffic_restriction_survives_activation() {
   run(held(activation(), 1))
-}
-
-test emergency_traffic_restriction_permits_authorized_begin() {
-  run(held(begin(), 1))
 }
 
 fn restoration_proposal() -> Case {
@@ -1881,14 +1150,6 @@ test emergency_cancel_restoration_preserves_restrictions() {
       [hash(11), hash(12)],
     ),
   )
-}
-
-test emergency_hold_rejects_escrow_move() fail {
-  run(held(escrow(), 8))
-}
-
-test emergency_traffic_restriction_permits_escrow_move() {
-  run(held(escrow(), 1))
 }
 
 test emergency_stale_restoration_generation_rejected() fail {
@@ -2052,14 +1313,6 @@ test emergency_authority_removal_survives_restrictions_during_delay() {
   run(emergency_rotation_after_repeated_restrictions(approved(proposal())))
 }
 
-test emergency_authority_removal_survives_restrictions_moving() {
-  run(
-    emergency_rotation_after_repeated_restrictions(
-      moving(zeros(), tree.empty_hash, False),
-    ),
-  )
-}
-
 test emergency_removed_authority_cannot_restrict() fail {
   let case = emergency_rotation_after_repeated_restrictions(initial())
   expect run(case)
@@ -2089,9 +1342,7 @@ test emergency_authority_only_rotation_cannot_loosen() fail {
 
 test emergency_authority_only_rotation_cannot_change_phase() fail {
   let case =
-    emergency_rotation_after_repeated_restrictions(
-      moving(zeros(), tree.empty_hash, False),
-    )
+    emergency_rotation_after_repeated_restrictions(approved(proposal()))
   expect run(case)
   run(
     with_registry_output(case, Registry { ..new_registry(case), phase: Ready }),
@@ -2146,7 +1397,7 @@ fn old_operation_gate(tx: Transaction, generation: Int, bit: Int) -> Bool {
   expect InlineDatum(raw) = found.output.datum
   expect [_,
     _, _, _, _, current, phase, emergency, _] = builtin.un_constr_data(raw).2nd
-  expect [current_generation, _, _] = builtin.un_constr_data(current).2nd
+  expect [current_generation, _, _, _] = builtin.un_constr_data(current).2nd
   expect [_, _, mask, _] = builtin.un_constr_data(emergency).2nd
   and {
     builtin.un_constr_data(phase).1st <= 1,
@@ -2188,7 +1439,7 @@ test migration_budget_new_gate_cost() {
 
 test migration_budget_gate_all_phases_masks_and_generations() {
   list.all(
-    [initial(), approved(proposal()), moving(zeros(), tree.empty_hash, False)],
+    [initial(), approved(proposal())],
     fn(source) {
       list.all(
         list.range(0, 15),
@@ -2947,7 +2198,11 @@ fn registry_recovery() -> Case {
     ..case,
     transaction: Transaction {
       ..case.transaction,
-      withdrawals: [Pair(Script(hash(951)), 0)],
+      withdrawals: [
+        Pair(Script(hash(951)), 0),
+        Pair(Script(hash(1000)), 0),
+        Pair(Script(hash(1001)), 0),
+      ],
       redeemers: [
         Pair(Spend(ref(1)), registry_raw),
         Pair(Spend(ref(2)), host_raw),
@@ -3381,11 +2636,6 @@ test mint_lock_changed_emergency_epoch_invalidates_vote() fail {
   )
 }
 
-test mint_lock_migration_preserves_lock_through_activation() {
-  let locked = host_in_mode(MintLocked)
-  run(begin_with_host(locked)) && run(activate_with_host(locked))
-}
-
 test mint_lock_cannot_reopen_shutdown() fail {
   let stopped = ShuttingDown { initiated_at: 1000, grace_period_end: ready_at }
   mint_transition(
@@ -3408,13 +2658,6 @@ test governed_shutdown_rejects_missing_deployer() fail {
 
 test governed_shutdown_rejects_pending_migration_even_with_quorum() fail {
   governed_shutdown_attempt(approved(proposal()), [hash(11), hash(12)])
-}
-
-test governed_shutdown_rejects_active_migration_even_with_quorum() fail {
-  governed_shutdown_attempt(
-    moving(zeros(), tree.empty_hash, True),
-    [hash(11), hash(12)],
-  )
 }
 
 test governed_shutdown_rejects_grace_shorter_than_governance_delay() fail {
@@ -3493,73 +2736,61 @@ fn spend_governed_host(
   }
 }
 
-fn cached_core(role: Int, alter_records: Bool, steal_value: Bool) -> Case {
-  let case = core(role)
-  let client_token = core_token(role, 0)
-  let token =
-    AuthToken {
-      policy_id: hash(90),
-      name: cache_identity.token_name(client_token),
-    }
-  let datum =
-    CacheDatum {
-      token,
-      client_token,
-      client_address: from_script(hash(100 + role)),
-      records: [],
-    }
-  let source = object_output(from_script(hash(91)), token, datum)
-  let next =
-    CacheDatum {
-      ..datum,
-      client_address: from_script(hash(200 + role)),
-      records: if alter_records {
-        [
-          Record {
-            root: #"0101010101010101010101010101010101010101010101010101010101010101",
-            count: 1,
-            total_power: 1,
-          },
-        ]
-      } else {
-        []
-      },
-    }
-  let output =
-    Output {
-      ..source,
-      datum: InlineDatum(next),
-      value: if steal_value {
-        assets.add(source.value, "", "", -1)
-      } else {
-        source.value
-      },
-    }
-  Case {
-    ..case,
-    transaction: Transaction {
-      ..case.transaction,
-      inputs: [input(90, source), ..case.transaction.inputs],
-      outputs: [output, ..case.transaction.outputs],
-    },
+fn forwarded_client(
+  registry: Registry,
+  script: ByteArray,
+  amount: Int,
+  witness: OutputReference,
+) -> Transaction {
+  let encoded: Data = witness
+  Transaction {
+    ..operation_gate_context(registry),
+    withdrawals: [Pair(Script(script), amount)],
+    redeemers: [Pair(Withdraw(Script(script)), encoded)],
   }
 }
 
-test migration_adversarial_cached_client_move() {
-  run(cached_core(1, False, False))
+test forwarding_selects_the_current_implementation() {
+  let tx = forwarded_client(initial(), hash(1001), 0, ref(8))
+  forwarded.client.spend(hash(1), None, Void, ref(8), tx)
 }
 
-test migration_adversarial_cache_rejects_record_mutation() fail {
-  expect run(cached_core(1, True, False))
-  True
+test forwarding_rejects_a_second_spend_using_the_same_witness() fail {
+  let tx = forwarded_client(initial(), hash(1001), 0, ref(8))
+  expect forwarded.client.spend(hash(1), None, Void, ref(8), tx)
+  forwarded.client.spend(hash(1), None, Void, ref(9), tx)
 }
 
-test migration_adversarial_cache_rejects_value_loss() fail {
-  expect run(cached_core(1, False, True))
-  True
+test forwarding_rejects_an_old_credential_after_activation() fail {
+  let tx =
+    forwarded_client(
+      Registry { ..initial(), current: implementation(2) },
+      hash(1001),
+      0,
+      ref(8),
+    )
+  forwarded.client.spend(hash(1), None, Void, ref(8), tx)
 }
 
-test migration_adversarial_cache_rejects_non_client_role() fail {
-  expect run(cached_core(2, False, False))
-  True
+test forwarding_rejects_another_role() fail {
+  let tx = forwarded_client(initial(), hash(1000), 0, ref(8))
+  forwarded.client.spend(hash(1), None, Void, ref(8), tx)
+}
+
+test forwarding_rejects_nonzero_withdrawal() fail {
+  let tx = forwarded_client(initial(), hash(1001), 1, ref(8))
+  forwarded.client.spend(hash(1), None, Void, ref(8), tx)
+}
+
+test forwarding_rejects_a_different_registry_nft() fail {
+  let tx = forwarded_client(initial(), hash(1001), 0, ref(8))
+  forwarded.client.spend(hash(99), None, Void, ref(8), tx)
+}
+
+test forwarding_rejects_a_restricted_client() fail {
+  let state = initial()
+  let paused =
+    Registry { ..state, emergency: Emergency { ..state.emergency, mask: 2 } }
+  let tx = forwarded_client(paused, hash(1001), 0, ref(8))
+  forwarded.client.spend(hash(1), None, Void, ref(8), tx)
 }

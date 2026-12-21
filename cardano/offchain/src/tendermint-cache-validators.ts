@@ -1,5 +1,4 @@
 import {
-  Constr,
   Data,
   type LucidEvolution,
   type Script,
@@ -47,7 +46,6 @@ export function loadCachedTendermintValidators(
     "upgradeable/validator_cache.validator_cache.spend",
     lucid,
     [
-      registryPolicy,
       staged.sessionMint.policyId,
       update[1],
       staged.updateClient.scriptHash,
@@ -59,19 +57,9 @@ export function loadCachedTendermintValidators(
     [hostPolicy, cacheSpend[1]],
     Data.Tuple([Data.Bytes(), Data.Bytes()]) as unknown as [string, string],
   );
-  const clientSpend = readValidator(
-    "upgradeable/cached_client.cached_client.spend",
-    lucid,
-    [
-      registryPolicy,
-      1n,
-      hostPolicy,
-      staged.updateClient.scriptHash,
-      update[1],
-      cacheMint[1],
-      new Constr(1, [recoveryHash]),
-    ],
-  );
+  const clientSpend = readValidator("forwarding/guard.client.spend", lucid, [
+    registryPolicy,
+  ]);
   const clientMint = readValidator(
     "upgradeable/mint_cached_client.mint_cached_client.mint",
     lucid,

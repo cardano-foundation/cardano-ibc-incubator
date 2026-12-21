@@ -5,7 +5,6 @@ import {
   normalizeBridgeManifestConfig,
 } from "../../../packages/cardano-ibc-tx-builder-runtime/src/bridgeManifest.ts";
 import { HostStateDatum } from "../types/plutus/HostState.ts";
-import { MigrationInventory } from "../src/migration-inventory.ts";
 import { Data, fromText, type TxBuilder } from "@lucid-evolution/lucid";
 import { buildOperationalLucid } from "./shutdown-deployment.ts";
 import {
@@ -46,8 +45,7 @@ const commands = [
   "nominate-deployer",
   "nominate-client-recovery",
   "graduate-deployer",
-  "execute",
-  "resume",
+  "activate",
   "verify",
 ];
 export function parseMigrationArgs(args: string[]) {
@@ -64,7 +62,6 @@ export function parseMigrationArgs(args: string[]) {
     "blueprint",
     "out",
     "outbox",
-    "port-witness",
     "governance",
     "signers",
     "successor",
@@ -72,7 +69,6 @@ export function parseMigrationArgs(args: string[]) {
     "substitute-client-unit",
     "wallet-address",
     "expires-at",
-    "max-steps",
     "submit",
   ]);
   for (let index = 0; index < rest.length; index++) {
@@ -119,7 +115,7 @@ export function parseMigrationArgs(args: string[]) {
     );
   }
   if (
-    ["publish", "authorize", "execute", "resume", "verify"].includes(command) &&
+    ["publish", "authorize", "activate", "verify"].includes(command) &&
     !flags.plan
   ) {
     throw new Error(
@@ -140,8 +136,7 @@ export function parseMigrationArgs(args: string[]) {
       "nominate-deployer",
       "nominate-client-recovery",
       "graduate-deployer",
-      "execute",
-      "resume",
+      "activate",
       "restrict",
       "propose-restoration",
       "rotate-emergency",
@@ -163,16 +158,7 @@ export function parseMigrationArgs(args: string[]) {
     );
   }
 
-  const maxSteps = Number(flags["max-steps"] ?? "1");
-  if (
-    !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1000 ||
-    (!flags.submit && maxSteps !== 1)
-  ) {
-    throw new Error(
-      "--max-steps must be 1–1000 (unsigned export builds one canonical step)",
-    );
-  }
-  return { command, flags, maxSteps };
+  return { command, flags };
 }
 
 async function readJson<T>(path: string): Promise<T> {
@@ -186,7 +172,7 @@ async function writeJson(path: string, value: unknown) {
 }
 
 export async function main(args = Deno.args) {
-  const { command, flags, maxSteps } = parseMigrationArgs(args);
+  const { command, flags } = parseMigrationArgs(args);
   const manifest = await readJson<BridgeManifest>(flags.manifest);
   const deployment = normalizeBridgeManifestConfig(manifest)
     .deployment as unknown as DeploymentTemplate;
@@ -498,35 +484,17 @@ export async function main(args = Deno.args) {
     console.log(canonicalMigrationJson(verified.evidence));
     return;
   }
-  const witness = flags["port-witness"]
-    ? await readJson<{ siblings: string[] }>(flags["port-witness"])
-    : undefined;
-  const inventory = new MigrationInventory();
-  for (let index = 0; index < maxSteps; index++) {
-    const step = await nextMigrationStep(
-      lucid,
-      deployment,
-      artifact,
-      await timing(),
-      witness?.siblings,
-      inventory,
-    );
-    if (step.complete) {
-      console.log(
-        "Migration is canonically activated; run verify to export its operational manifest.",
-      );
-      return;
-    }
-    await emit(
-      step.tx,
-      typeof step.action === "string"
-        ? step.action
-        : Object.keys(step.action)[0],
-    );
-  }
-  console.log(
-    "Step limit reached; inspect or resume from canonical state. No local progress checkpoint is authoritative.",
+  const step = await nextMigrationStep(
+    lucid,
+    deployment,
+    artifact,
+    await timing(),
   );
+  if (step.complete) {
+    console.log("Already activated. Run verify to export the manifest.");
+    return;
+  }
+  await emit(step.tx, "activate");
 }
 
 if (import.meta.main) {
