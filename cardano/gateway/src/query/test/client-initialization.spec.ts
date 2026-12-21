@@ -1,5 +1,6 @@
 import { ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { encodeCanonical } from 'cbor';
 import { bech32 } from 'bech32';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,8 @@ import {
 } from '@cardano-ibc/proto-types/ibc/lightclients/probabilistic/v1/probabilistic';
 import { QueryNewClientRequest, QueryNewClientResponse } from '@cardano-ibc/proto-types/ibc/core/client/v1/query';
 import { MAX_STAKE_ENTRIES, QueryService } from '../services/query.service';
+import { ICS23MerkleTree } from '../../shared/helpers/ics23-merkle-tree';
+import { serializeExistenceProof } from '../../shared/helpers/ics23-proof-serialization';
 import { queryPraosNoncesAtPoint } from '../../shared/helpers/ogmios';
 
 // These integration cases start a real Mithril aggregator and Go preparer.
@@ -58,6 +61,14 @@ function localAggregator(epoch: bigint, table: { pool_id: string; stake: bigint 
     child.stdout!.once('data', (data) => accept(String(data).trim()));
     child.once('exit', (code) => reject(new Error(`The test Mithril aggregator exited with ${code}`)));
   });
+}
+
+function blockHeader(block: { height: number; slotNo: bigint }, previousHash: Uint8Array) {
+  return Cbor.encode(
+    new CborArray([
+      new CborArray([new CborUInt(BigInt(block.height)), new CborUInt(block.slotNo), new CborBytes(previousHash)]),
+    ]),
+  ).toBuffer();
 }
 
 async function setup(network = 'Preview', stakeRows = 13, { mithril = true, fullTurnover = false, poolPrefix = '' } = {}) {
@@ -166,15 +177,6 @@ async function setup(network = 'Preview', stakeRows = 13, { mithril = true, full
   };
   const nonce = client.latest_checkpoint_nonce_state!;
   jest.mocked(queryPraosNoncesAtPoint).mockResolvedValue(nonce as never);
-  const header = Cbor.encode(
-    new CborArray([
-      new CborArray([
-        new CborUInt(BigInt(block.height)),
-        new CborUInt(block.slotNo),
-        new CborBytes(nonce.last_applied_block_nonce),
-      ]),
-    ]),
-  ).toBuffer();
   const lucid = {
     decodeDatum: jest
       .fn()
@@ -190,7 +192,7 @@ async function setup(network = 'Preview', stakeRows = 13, { mithril = true, full
   };
   const mini = {
     fetchBlockCbor: jest.fn().mockResolvedValue(Buffer.alloc(0)),
-    extractBlockHeaderCbor: jest.fn().mockReturnValue(header),
+    extractBlockHeaderCbor: jest.fn().mockReturnValue(blockHeader(block, nonce.last_applied_block_nonce)),
   };
   const packet = { snapshot: jest.fn().mockResolvedValue(consensus.packet_state_snapshot) };
   const create = () =>
@@ -211,7 +213,7 @@ async function setup(network = 'Preview', stakeRows = 13, { mithril = true, full
         return response.status === 404 ? undefined : response.json();
       } } as never,
     );
-  return { service: create(), create, history, block };
+  return { service: create(), create, history, block, nonce, lucid, mini, packet };
 }
 
 it.each(['Custom', 'Preview'])(
@@ -362,6 +364,79 @@ it('reloads the initial point from disk after the Gateway process loses its memo
   });
 });
 
+it('creates a fresh client after losing the Gateway volume and the original ledger point', async () => {
+  const { service, create, history, block, nonce, lucid, mini, packet } = await setup('Preview', 256);
+  const request = (height: number, sequence = 0) =>
+    QueryNewClientRequest.fromPartial({ height: BigInt(height), initialization_sequence: sequence });
+  const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+  const start = async (gateway: QueryService) => {
+    const reply = await gateway.queryNewClient(request(0));
+    return { client: base64(reply.client_state!.value), consensus: base64(reply.consensus_state!.value) };
+  };
+  const abandoned = await start(service);
+  const firstImport = (await service.queryNewClient(request(block.height, 1))).initialization_message!.value;
+  expect(ProbabilisticHeader.decode(firstImport).observation_chunk!.operation).toBe(10);
+
+  // A new empty mount also prevents a hit in the process cache keyed by directory.
+  rmSync(directory, { recursive: true });
+  directory = mkdtempSync(join(tmpdir(), 'replacement-gateway-'));
+  process.env.CONSENSUS_HISTORY_CACHE_DIR = directory;
+  const fresh = create();
+  jest.mocked(queryPraosNoncesAtPoint).mockImplementation(async (_, point) => {
+    if (point.hash === block.hash) throw new Error('The original ledger point has been pruned');
+    return nonce as never;
+  });
+  await expect(fresh.queryNewClient(request(block.height, 2))).rejects.toThrow('original ledger point has been pruned');
+
+  // Give the next checkpoint a real membership proof for the SDK replay.
+  const next = {
+    ...block,
+    height: block.height + 1,
+    slotNo: block.slotNo + 20n,
+    timestampUnixNs: block.timestampUnixNs + 20_000_000_000n,
+    hash: 'ab'.repeat(32),
+  };
+  history.findLatestBlock.mockResolvedValue(next);
+  history.findBlockByHeight.mockImplementation(async (height) => (height === BigInt(block.height) ? block : next));
+  history.findHostStateUtxoAtOrBeforeBlockNo.mockResolvedValue({ datum: 'host-state', blockNo: next.height });
+  mini.extractBlockHeaderCbor.mockReturnValue(blockHeader(next, Buffer.from(block.hash, 'hex')));
+  const key = 'nextSequenceRecv/ports/transfer/channels/channel-0';
+  const tree = new ICS23MerkleTree();
+  tree.set(key, '07');
+  lucid.decodeDatum.mockResolvedValue({ state: { ibc_state_root: tree.getRoot() } });
+  packet.snapshot.mockResolvedValue(
+    encodeCanonical({
+      Height: next.height,
+      BlockHash: next.hash,
+      HostTxHash: '33'.repeat(32),
+      HostOutputIndex: 0,
+      HostRoot: Buffer.from(tree.getRoot(), 'hex'),
+      Lanes: {},
+    }),
+  );
+  const replacement = await start(fresh);
+  const imports: string[] = [];
+  let complete = false;
+  for (let sequence = 1; sequence <= 4096; sequence++) {
+    const reply = await fresh.queryNewClient(request(next.height, sequence));
+    const message = reply.initialization_message!.value;
+    imports.push(base64(message));
+    complete = ProbabilisticHeader.decode(message).observation_chunk!.operation === 11;
+    if (complete) break;
+  }
+  expect(complete).toBe(true);
+  if (process.env.CLIENT_REPLACEMENT_FIXTURE) {
+    writeFileSync(
+      process.env.CLIENT_REPLACEMENT_FIXTURE,
+      JSON.stringify({
+        abandoned: { ...abandoned, imports: [base64(firstImport)] },
+        replacement: { ...replacement, imports },
+        key,
+        proof: base64(serializeExistenceProof(tree.generateProof(key))),
+      }),
+    );
+  }
+});
 
 it('preserves pending initialization data when the automatic cache reaches capacity', async () => {
   const { service } = await setup();

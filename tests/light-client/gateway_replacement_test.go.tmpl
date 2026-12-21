@@ -1,0 +1,145 @@
+package probabilistic
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"testing"
+
+	storetypes "cosmossdk.io/store/types"
+	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	clienttypes "github.com/cosmos/ibc-go/ADAPTER/modules/core/02-client/types"
+	"github.com/stretchr/testify/require"
+)
+
+// Replay only the messages available to the operator on either side of the volume loss.
+func TestGatewayClientReplacement(t *testing.T) {
+	type plan struct {
+		Client, Consensus []byte
+		Imports           [][]byte
+	}
+	var fixture struct {
+		Abandoned, Replacement plan
+		Key                    string
+		Proof                  []byte
+	}
+	data, err := os.ReadFile(os.Getenv("CLIENT_REPLACEMENT_FIXTURE"))
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	require.Len(t, fixture.Abandoned.Imports, 1)
+	var first ConsensusState
+	require.NoError(t, first.Unmarshal(fixture.Abandoned.Consensus))
+	app, ctx, _ := newBoundaryTestApp(t, first.GetTime())
+	cdc := app.AppCodec()
+	keeper := app.IBCKeeper.ClientKeeper
+	server := storageServer{cdc, keeper}
+	RegisterMsgServer(app.MsgServiceRouter(), server)
+	signer := sdk.AccAddress(bytes.Repeat([]byte{9}, 20)).String()
+	send := func(msg sdk.Msg) {
+		t.Helper()
+		tx, commit := ctx.CacheContext()
+		tx = tx.WithGasMeter(storetypes.NewGasMeter(state.MaxOperationGas))
+		_, err := app.MsgServiceRouter().Handler(msg)(tx, msg)
+		require.NoError(t, err)
+		commit()
+	}
+	install := func(id string, p plan) *ClientState {
+		t.Helper()
+		var client ClientState
+		var consensus ConsensusState
+		require.NoError(t, client.Unmarshal(p.Client))
+		require.NoError(t, consensus.Unmarshal(p.Consensus))
+		ctx = ctx.WithBlockTime(consensus.GetTime())
+		create, err := clienttypes.NewMsgCreateClient(&client, &consensus, signer)
+		require.NoError(t, err)
+		send(create)
+		for _, raw := range p.Imports {
+			var header ProbabilisticHeader
+			require.NoError(t, header.Unmarshal(raw))
+			msg, err := clienttypes.NewMsgUpdateClient(id, &header, signer)
+			require.NoError(t, err)
+			send(msg)
+		}
+		installed, found := getClientState(keeper.ClientStore(ctx, id), cdc)
+		require.True(t, found)
+		return installed
+	}
+
+	const oldID, newID = ModuleName + "-0", ModuleName + "-1"
+	old := install(oldID, fixture.Abandoned)
+	require.True(t, old.BootstrapPending)
+	require.ErrorIs(t, old.VerifyMembership(ctx, keeper.ClientStore(ctx, oldID), cdc, old.LatestHeight,
+		0, 0, fixture.Proof, proofTestPath("ibc", fixture.Key), sdk.Uint64ToBigEndian(7)), ErrEpochContextPending)
+	progress := &QueryVerificationRequest{
+		Namespace: old.StorageNamespace, Generation: old.VerificationGeneration, Kind: uint32(QueryBootstrapProgress),
+	}
+	cursor, err := server.Verification(ctx, progress)
+	require.NoError(t, err)
+	var saved struct{ Sequence uint32 }
+	require.NoError(t, json.Unmarshal(cursor.Data, &saved))
+	require.Equal(t, uint32(1), saved.Sequence)
+
+	// Only the abandoned client owns pins at this point. Some of its pages
+	// will also be needed by the replacement.
+	shared := ctx.KVStore(SharedStoreKey)
+	keys := func(prefix string) [][]byte {
+		t.Helper()
+		var result [][]byte
+		it := storetypes.KVStorePrefixIterator(shared, []byte("snapshots/v2/"+prefix+"/"))
+		for ; it.Valid(); it.Next() {
+			result = append(result, bytes.Clone(it.Key()))
+		}
+		require.NoError(t, it.Close())
+		return result
+	}
+	pins := keys("pins")
+	require.NotEmpty(t, pins)
+
+	replacement := install(newID, fixture.Replacement)
+	require.False(t, replacement.BootstrapPending)
+	require.Equal(t, replacement.CurrentEpoch, replacement.MithrilEpoch)
+	require.Greater(t, replacement.LatestHeight.RevisionHeight, old.LatestHeight.RevisionHeight)
+	require.NotEqual(t, old.StorageNamespace, replacement.StorageNamespace)
+	require.Greater(t, replacement.LatestCheckpointTimestamp, old.LatestCheckpointTimestamp)
+	verify := func() []byte {
+		t.Helper()
+		store := keeper.ClientStore(ctx, newID)
+		client, found := getClientState(store, cdc)
+		require.True(t, found)
+		require.Equal(t, "Active", string(client.Status(ctx, store, cdc)))
+		path := proofTestPath("ibc", fixture.Key)
+		require.NoError(t, client.VerifyMembership(ctx, store, cdc, client.LatestHeight, 0, 0, fixture.Proof, path, sdk.Uint64ToBigEndian(7)))
+		require.Error(t, client.VerifyMembership(ctx, store, cdc, client.LatestHeight, 0, 0, fixture.Proof, path, sdk.Uint64ToBigEndian(8)))
+		// Membership alone does not read the stake pages shared by the two imports.
+		page, err := server.Verification(ctx, &QueryVerificationRequest{
+			Namespace: client.StorageNamespace, Generation: client.VerificationGeneration, Kind: uint32(QueryStake), Limit: 1,
+		})
+		require.NoError(t, err)
+		return page.Data
+	}
+	stake := verify()
+
+	for _, pin := range pins {
+		require.True(t, shared.Has(pin))
+	}
+	ctx = ctx.WithBlockTime(first.GetTime().Add(old.TrustingPeriod))
+	require.Equal(t, "Expired", string(old.Status(ctx, keeper.ClientStore(ctx, oldID), cdc)))
+	cleanup := &MsgContinueClient{Signer: signer, ClientId: oldID, Operation: state.ObservationCleanup}
+	send(cleanup)
+	_, err = server.Verification(ctx, progress)
+	require.ErrorContains(t, err, "bootstrap continuation does not exist")
+	for _, pin := range pins {
+		require.False(t, shared.Has(pin))
+	}
+	// Each bounded cleanup can enqueue children of a released page. With no
+	// new imports, each recorded reference can reach zero at most once.
+	for range len(keys("garbage")) + len(keys("references")) {
+		if len(keys("garbage")) == 0 {
+			break
+		}
+		send(cleanup)
+	}
+	require.Empty(t, keys("garbage"))
+	require.Equal(t, stake, verify())
+}

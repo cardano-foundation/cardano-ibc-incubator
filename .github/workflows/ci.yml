@@ -699,13 +699,16 @@ jobs:
         env:
           BRIDGE_HISTORY_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/gateway_history_test
           CLIENT_INITIALIZATION_FIXTURE: ${{ runner.temp }}/client-initialization.pb.json
+          CLIENT_REPLACEMENT_FIXTURE: ${{ runner.temp }}/client-replacement.json
         run: npm run --prefix cardano/gateway test:cov:ci
 
       - name: Save client creation responses
         uses: actions/upload-artifact@v7
         with:
           name: client-initialization-responses
-          path: ${{ runner.temp }}/client-initialization.pb.json
+          path: |
+            ${{ runner.temp }}/client-initialization.pb.json
+            ${{ runner.temp }}/client-replacement.json
           if-no-files-found: error
 
   client-initialization:
@@ -728,12 +731,12 @@ jobs:
         with:
           name: client-initialization-responses
           path: ${{ runner.temp }}
-      - name: Create and initialize through the SDK keeper
-        working-directory: cosmos/cardano-probabilistic-light-client-${{ matrix.adapter }}
+      - name: Test client creation and replacement through the SDK keeper
         env:
           GOWORK: off
           CLIENT_INITIALIZATION_FIXTURE: ${{ runner.temp }}/client-initialization.pb.json
-        run: go test . -run '^TestGatewayClientInitialization$' -count=1 -v
+          CLIENT_REPLACEMENT_FIXTURE: ${{ runner.temp }}/client-replacement.json
+        run: python3 scripts/test-light-client.py --initialization ${{ matrix.adapter }} . -run '^TestGatewayClient(Initialization|Replacement)$' -count=1 -v
 
   proto-types:
     name: Proto Types
