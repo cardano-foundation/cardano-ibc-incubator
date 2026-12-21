@@ -29,7 +29,7 @@ From `cardano/offchain` run `deno task shutdown:deployment mint-lock --signers <
 
 Entering shutdown requires the current deployer and the governance quorum. The registry must be `Ready` with no pending proposal. Shutdown immediately stops new work. Reclamation waits until a grace period of at least 24 hours and at least the configured governance delay has passed. Existing packet obligations and voucher returns still need to drain before their dependencies can be reclaimed. Shutdown cannot be cancelled.
 
-Run `deno task shutdown:deployment enter --manifest <bridge-manifest.json> --grace-period-ms <milliseconds> --signers <governor-key-hashes> --out <unsigned.json>` to export the exact transaction body. Collect the deployer and quorum signatures before submitting it. The export does not submit a partially signed transaction. After draining and the grace period, use `reclaim-state`, `reclaim-reference-scripts` and `finalize`. Finalization burns the HostState NFT. Governance, client verifier and implementation staking deposits are reclaimed before finalization. The immutable implementation-registry NFT and its minimum ADA remain as the permanent deployment identity. Its one-shot policy does not permit burning that identity.
+Run `deno task shutdown:deployment enter --manifest <bridge-manifest.json> --grace-period-ms <milliseconds> --signers <governor-key-hashes> --out <unsigned.json>` to export the exact transaction body. Collect the deployer and quorum signatures before submitting it. The export does not submit a partially signed transaction. After draining and the grace period, use `reclaim-state`, `reclaim-reference-scripts` and `finalize`. Finalization burns the HostState NFT. The operator checks every staking deposit before finalization. This includes releases that were cancelled or never proposed. The recovery script authorizes separate refund transactions when the original deposits differ. Its registration must stay live until those transactions finish. The immutable implementation-registry NFT and its minimum ADA remain as the permanent deployment identity. Its one-shot policy does not permit burning that identity.
 
 ## Upgrading validator logic
 
@@ -46,7 +46,9 @@ deno task migrate:deployment authorize --manifest "$MANIFEST" \
   --wallet-address "$FEE_ADDRESS" --out "$UNSIGNED_APPROVAL"
 ```
 
-Use the configured `MIGRATION_EXECUTOR_SK` for submissions. `publish` registers the withdrawal credentials and reuses existing publications. Review the ordered role hashes and compatibility commitment before signing. Supply comma-separated governor payment key hashes and an expiry in Unix milliseconds beyond the approval delay. Collect the required signatures on the exported body and submit it. A wallet that can satisfy the quorum can use `--submit` directly.
+Use the configured `MIGRATION_EXECUTOR_SK` for submissions. `publish` updates the operator manifest in place. It records the reference for each candidate before it registers any new withdrawal credentials. Keep using that manifest for shutdown even if you cancel or abandon the release. If publication stops midway, repeat it with the same manifest, plan and outbox. The command reuses existing publications.
+
+Review the ordered role hashes and compatibility commitment before signing. Supply comma-separated governor payment key hashes and an expiry in Unix milliseconds beyond the approval delay. Collect the required signatures on the exported body and submit it. A wallet that can satisfy the quorum can use `--submit` directly.
 
 After `inspect` shows the intended proposal and its `ready_at` has passed, any funded executor can activate before `expires_at`.
 

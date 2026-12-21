@@ -1555,6 +1555,11 @@ The checks include:
   pay for two reclaimed objects or fund transaction fees from their reserves.
 - Outstanding vouchers and registered transfer shards retain their return
   dependencies. Finalization cannot discard a live transfer root.
+- The operator records each implementation before registering its credential.
+  Shutdown refunds the original deposit even if the proposal was cancelled.
+  Each implementation refund requires either the recovery certificate or a
+  zero withdrawal from the recovery script with `ReclaimImplementationDeposits`.
+  Both paths check the deployer signature and the shutdown grace period.
 
 A code upgrade keeps the five spending addresses and all bridge outputs in
 place. Each guard requires the current registry NFT and the selected zero

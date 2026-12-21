@@ -41,8 +41,10 @@ import {
   buildFinalizeShutdownTx,
   buildMintLockTx,
   buildReclaimRecoveryStakeTx,
+  groupStakeRefunds,
   partitionShutdownReferences,
   shutdownStakeValidators,
+  stakeRefundBatches,
 } from "../../scripts/shutdown-deployment.ts";
 import {
   buildReclaimStateTx,
@@ -142,6 +144,9 @@ export async function deploymentScenario(
   });
   lucid.selectWallet.fromSeed(seedPhrase);
   let fees = 0n;
+  // The emulator tracks registration but does not retain the deposit amount.
+  // Derive it from the accepted certificates, independently of the manifest.
+  const deposits = new Map<string, bigint>();
   const submitTx = emulator.submitTx.bind(emulator);
   emulator.submitTx = async (cbor) => {
     const tx = CML.Transaction.from_cbor_hex(cbor);
@@ -163,6 +168,22 @@ export async function deploymentScenario(
       (await lucid.wallet().getUtxos()).map((u) => u.txHash + u.outputIndex),
     );
     const hash = await submitTx(cbor);
+    const certs = tx.body().certs();
+    for (let i = 0; certs && i < certs.len(); i++) {
+      const registration = certs.get(i).as_stake_registration();
+      const refund = certs.get(i).as_unreg_cert();
+      if (registration) {
+        deposits.set(
+          registration.stake_credential().as_script()!.to_hex(),
+          emulator.protocolParameters.keyDeposit,
+        );
+      }
+      if (refund) {
+        const key = refund.stake_credential().as_script()!.to_hex();
+        assertEquals(refund.deposit(), deposits.get(key));
+        deposits.delete(key);
+      }
+    }
     fees += tx.body().fee();
     emulator.awaitBlock();
     // Preserve deployment nonce reservations while refreshing confirmed change.
@@ -258,6 +279,7 @@ export async function deploymentScenario(
     });
     const api = {
       seedPhrase,
+      deposits,
       host,
       hostDatum,
       async createClient(
@@ -793,22 +815,36 @@ export async function deploymentScenario(
           await api.cleanup(0)
         ) { /* Re-query after each submitted transaction. */ }
         const datum = await hostDatum();
-        const body = await api.submit(
-          buildReclaimRecoveryStakeTx(
-            lucid,
-            shutdownStakeValidators(deployment),
-            await host(),
-            datum.deployer,
-            emulator.now(),
-            registryReferences,
-            lucid.config().protocolParameters!.keyDeposit,
-          ),
-          "recovery deposit",
+        const validators = shutdownStakeValidators(deployment);
+        const refunds = groupStakeRefunds(
+          validators.filter((v) => deposits.has(v.scriptHash)).map((v) => ({
+            from: "script",
+            credential: v.scriptHash,
+            deposit: { ada: { lovelace: deposits.get(v.scriptHash)! } },
+          })),
+          validators,
         );
+        for (const batch of stakeRefundBatches(deployment, refunds)) {
+          await api.submit(
+            buildReclaimRecoveryStakeTx(
+              lucid,
+              batch.validators,
+              await host(),
+              datum.deployer,
+              emulator.now(),
+              registryReferences,
+              batch.deposit,
+              batch.recovery,
+            ),
+            "recovery deposit",
+          );
+        }
         assertEquals(
-          body.certs()!.get(0).as_unreg_cert()!.deposit(),
-          lucid.config().protocolParameters!.keyDeposit,
+          deposits.size,
+          0,
+          "Unrefunded staking deposits before finalization",
         );
+        assert(!Object.values(emulator.chain).some((v) => v.registeredStake));
         const allRefs = Object.values(emulator.ledger).filter(({ spent }) =>
           !spent
         ).map(({ utxo }) => utxo)

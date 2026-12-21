@@ -13,8 +13,8 @@ use ibc/auth.{AuthToken}
 use ibc/client/ics_007_tendermint_client/client_datum.{ClientDatum}
 use ibc/client/ics_007_tendermint_client/client_datum as client_datum_mod
 use ibc/client/ics_007_tendermint_client/client_redeemer.{
-  CheckStagedClientHistory, DirectHistoryDisabled, ReclaimStateWithdrawal,
-  ReclaimTransferWithdrawal, RecoverClientWithdrawal,
+  CheckStagedClientHistory, DirectHistoryDisabled, ReclaimImplementationDeposits,
+  ReclaimStateWithdrawal, ReclaimTransferWithdrawal, RecoverClientWithdrawal,
   RecoverClientWithdrawalRedeemer, UpgradeClientWithdrawal,
 }
 use ibc/client/ics_007_tendermint_client/client_state as client_state_mod
@@ -39,6 +39,10 @@ pub fn validate(
   authorize: fn(HostStateDatum, Transaction) -> Bool,
 ) -> Bool {
   when redeemer is {
+    ReclaimImplementationDeposits -> {
+      expect _ = shutdown.authority(transaction, host_state_nft_policy_id)
+      True
+    }
     ReclaimStateWithdrawal -> {
       expect Some(input) =
         list.find(
@@ -137,6 +141,7 @@ pub fn validate(
 
       when redeemer is {
         DirectHistoryDisabled |
+        ReclaimImplementationDeposits |
         ReclaimStateWithdrawal |
         ReclaimTransferWithdrawal { .. } -> fail
         UpgradeClientWithdrawal { .. } -> {

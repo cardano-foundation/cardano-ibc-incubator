@@ -49,7 +49,7 @@ validator transfer(
   }
 
   publish(_redeemer: Void, certificate: Certificate, tx: Transaction) {
-    forwarding.deregister_with(shutdown_hash, certificate, tx)
+    forwarding.deregister_implementation(shutdown_hash, certificate, tx)
   }
 
   else(_) {

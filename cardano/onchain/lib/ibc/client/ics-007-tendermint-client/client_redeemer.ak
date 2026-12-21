@@ -21,4 +21,5 @@ pub type RecoverClientWithdrawalRedeemer {
   }
   CheckStagedClientHistory { subject_token: AuthToken }
   UpgradeClientWithdrawal { subject_token: AuthToken }
+  ReclaimImplementationDeposits
 }

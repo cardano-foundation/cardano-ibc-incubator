@@ -1,3 +1,5 @@
+import { dirname } from "@std/path";
+import { atomicDeploymentWrite } from "../src/deployment-journal.ts";
 import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import {
   type BridgeManifest,
@@ -124,7 +126,7 @@ export function parseMigrationArgs(args: string[]) {
   }
   if (command === "publish" && !flags.submit) {
     throw new Error(
-      "publish spends executor funds on reference deposits; pass --submit to perform publication",
+      "publish updates the operator manifest and funds script and staking deposits. Pass --submit to publish",
     );
   }
   if (
@@ -169,6 +171,44 @@ async function writeJson(path: string, value: unknown) {
   await Deno.writeTextFile(path, canonicalMigrationJson(value) + "\n", {
     createNew: true,
   });
+}
+
+/** Persist publications before signing any registration. The active generation
+ * and the reviewed deployment baseline are unchanged until verify. */
+export async function persistPublicationInventory(
+  manifestPath: string,
+  deployment: DeploymentTemplate,
+) {
+  const path = await Deno.realPath(manifestPath);
+  const lock = await Deno.open(path + ".lock", { create: true, write: true });
+  try {
+    await lock.lock(true);
+    const manifest = await readJson<BridgeManifest>(path);
+    const current = manifest.migration as DeploymentTemplate["migration"];
+    const next = deployment.migration!;
+    if (
+      current?.registryUnit !== next.registryUnit ||
+      current.generation !== next.generation
+    ) {
+      throw new Error("Deployment changed during publication");
+    }
+    const inactive = new Map([
+      ...(current.inactiveImplementations ?? []),
+      ...(next.inactiveImplementations ?? []),
+    ].map((v) => [v.scriptHash, v]));
+    current.inactiveImplementations = [...inactive.values()];
+    const mode = (await Deno.stat(path)).mode;
+    await atomicDeploymentWrite(path, canonicalMigrationJson(manifest) + "\n");
+    if (mode !== null) await Deno.chmod(path, mode & 0o777);
+    const directory = await Deno.open(dirname(path), { read: true });
+    try {
+      await directory.sync();
+    } finally {
+      directory.close();
+    }
+  } finally {
+    lock.close();
+  }
 }
 
 export async function main(args = Deno.args) {
@@ -457,6 +497,7 @@ export async function main(args = Deno.args) {
       artifact,
       submit,
       timing,
+      (updated) => persistPublicationInventory(flags.manifest, updated),
       (entry) => console.log(canonicalMigrationJson(entry)),
     );
     return;

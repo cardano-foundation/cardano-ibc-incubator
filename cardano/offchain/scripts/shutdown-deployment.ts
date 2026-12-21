@@ -17,6 +17,7 @@ import {
 } from "../src/shutdown.ts";
 import {
   applyDoubleCborEncoding,
+  Constr,
   Data,
   fromUnit,
   getAddressDetails,
@@ -896,7 +897,7 @@ export function shutdownStakeValidators(
     ...(cached ? CACHED_WITHDRAWAL_ROLES.map((role) => cached[role]) : []),
     recovery,
     ...(deployment.migration?.implementations ?? []),
-    ...(deployment.migration?.retiredImplementations ?? []),
+    ...(deployment.migration?.inactiveImplementations ?? []),
     ...(deployment.migration?.governanceAuthority
       ? [deployment.migration.governanceAuthority]
       : []),
@@ -928,7 +929,7 @@ function deploymentReferenceOutRefs(
     refs.push(
       deployment.migration.registryReference,
       ...deployment.migration.implementations.map((v) => v.refUtxo),
-      ...(deployment.migration.retiredImplementations ?? []).map((v) =>
+      ...(deployment.migration.inactiveImplementations ?? []).map((v) =>
         v.refUtxo
       ),
       deployment.migration.governanceAuthority!.refUtxo,
@@ -1381,6 +1382,45 @@ async function shutdownStakeDeposits(
   return groupStakeRefunds(response.result, validators);
 }
 
+// The fixed credentials retire together with recoverClient. Refund later
+// implementations first so their withdrawals can still use that credential.
+// Bound each extra batch to one release worth of reference scripts.
+export function stakeRefundBatches(
+  deployment: DeploymentTemplate,
+  refunds: Map<bigint, DeployedScriptReference[]>,
+) {
+  const recovery = deployment.validators.recoverClient;
+  const implementations = new Set([
+    ...(deployment.migration?.implementations ?? []),
+    ...(deployment.migration?.inactiveImplementations ?? []),
+  ].map((v) => v.scriptHash));
+  const earlier = [];
+  const last = [];
+  for (const [deposit, group] of refunds) {
+    const fixed = group.filter((v) => !implementations.has(v.scriptHash));
+    const candidates = group.filter((v) => implementations.has(v.scriptHash));
+    const hasRecovery = fixed.some((v) =>
+      v.scriptHash === recovery?.scriptHash
+    );
+    if (hasRecovery && candidates.length <= 5) {
+      last.push({ deposit, validators: group, recovery: undefined });
+      continue;
+    }
+    if (fixed.length) {
+      last.push({ deposit, validators: fixed, recovery: undefined });
+    }
+    for (let i = 0; i < candidates.length; i += 5) {
+      if (!recovery) throw new Error("Missing shutdown recovery credential");
+      earlier.push({
+        deposit,
+        validators: candidates.slice(i, i + 5),
+        recovery,
+      });
+    }
+  }
+  return [...earlier, ...last];
+}
+
 export function buildReclaimRecoveryStakeTx(
   lucid: LucidEvolution,
   validators: DeployedScriptReference[],
@@ -1389,12 +1429,18 @@ export function buildReclaimRecoveryStakeTx(
   window: number | ShutdownWindow,
   registryReferences: UTxO[],
   recordedDeposit: bigint,
+  recovery?: DeployedScriptReference,
 ) {
   const tx = lucid.newTx().readFrom([
     hostUtxo,
     ...registryReferences,
-    ...validators.map((validator) => validator.refUtxo),
+    ...validators.map((validator) => normalizeUtxo(validator.refUtxo)),
   ]);
+  if (recovery) {
+    // ReclaimImplementationDeposits checks the deployer and elapsed grace period.
+    tx.readFrom([normalizeUtxo(recovery.refUtxo)])
+      .withdraw(recovery.address, 0n, Data.to(new Constr(6, [])));
+  }
   // Deregistration returns the original deposit. Replace the parameter
   // object on this builder only so future registrations keep the live rate.
   const config = tx.lucidConfig();
@@ -1424,7 +1470,7 @@ async function requireCleanupComplete(
   assertNoDeploymentState(await scanDeploymentState(lucid, deployment));
   if ((await shutdownStakeDeposits(deployment)).size > 0) {
     throw new Error(
-      "Reclaim the client recovery staking deposit before removing scripts or finalizing shutdown",
+      "Reclaim all staking deposits before removing scripts or finalizing shutdown",
     );
   }
 }
@@ -1545,7 +1591,13 @@ async function reclaimState(
       );
     }
   }
-  for (const [deposit, validators] of await shutdownStakeDeposits(deployment)) {
+  const refunds = await shutdownStakeDeposits(deployment);
+  for (
+    const { deposit, validators, recovery } of stakeRefundBatches(
+      deployment,
+      refunds,
+    )
+  ) {
     const liveHostUtxo = await getHostStateUtxo(lucid, deployment);
     const registryReferences = await shutdownRegistryReference(
       lucid,
@@ -1562,6 +1614,7 @@ async function reclaimState(
           window,
           registryReferences,
           deposit,
+          recovery,
         ),
       lucid,
       "ReclaimRecoveryStakingDeposit",
@@ -1569,7 +1622,7 @@ async function reclaimState(
   }
   await requireCleanupComplete(lucid, deployment);
   console.log(
-    "Deployment state and the recovery staking deposit have been reclaimed.",
+    "Deployment state and all staking deposits have been reclaimed.",
   );
 }
 

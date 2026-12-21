@@ -578,15 +578,24 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
       validFrom: emulator.now(),
       validTo: emulator.now() + 60_000,
     });
-    await publishMigration(lucid, deployment, artifact, async (request) => {
-      const anchor = "build" in request && request.anchor
-        ? (await lucid.utxosByOutRef([request.anchor]))[0]
-        : undefined;
-      const signed = "build" in request ? await request.build(anchor) : request;
-      const hash = await signed.submit();
-      lucid.clearUTxOOverride();
-      return hash;
-    }, () => Promise.resolve(timing()));
+    await publishMigration(
+      lucid,
+      deployment,
+      artifact,
+      async (request) => {
+        const anchor = "build" in request && request.anchor
+          ? (await lucid.utxosByOutRef([request.anchor]))[0]
+          : undefined;
+        const signed = "build" in request
+          ? await request.build(anchor)
+          : request;
+        const hash = await signed.submit();
+        lucid.clearUTxOOverride();
+        return hash;
+      },
+      () => Promise.resolve(timing()),
+      () => Promise.resolve(),
+    );
     const approvalTiming = () => ({
       validFrom: emulator.now(),
       validTo: emulator.now() + 60_000,

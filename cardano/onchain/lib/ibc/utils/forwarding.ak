@@ -3,6 +3,9 @@ use aiken/collection/pairs
 use cardano/address.{Credential, Script}
 use cardano/certificate.{Certificate, UnregisterCredential}
 use cardano/transaction.{Transaction, Withdraw}
+use ibc/client/ics_007_tendermint_client/client_redeemer.{
+  ReclaimImplementationDeposits,
+}
 
 /// Bind a guard to one execution of a pinned script and its exact redeemer.
 pub fn require_zero(
@@ -35,5 +38,21 @@ pub fn deregister_with(
         _ -> False
       }
     },
+  )
+}
+
+/// Later registrations can have a different deposit. The pinned recovery
+/// validator checks the same shutdown authority when it authorizes an earlier
+/// refund batch by withdrawal. Its own certificate is reserved for the last batch.
+pub fn deregister_implementation(
+  administrative_script: ByteArray,
+  certificate: Certificate,
+  transaction: Transaction,
+) -> Bool {
+  let refund: Data = ReclaimImplementationDeposits
+  deregister_with(administrative_script, certificate, transaction) || require_zero(
+    Script(administrative_script),
+    refund,
+    transaction,
   )
 }

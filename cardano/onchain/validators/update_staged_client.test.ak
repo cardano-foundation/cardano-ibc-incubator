@@ -1,6 +1,9 @@
 use cardano/address.{Script}
 use cardano/certificate.{RegisterCredential, UnregisterCredential}
 use cardano/transaction
+use ibc/client/ics_007_tendermint_client/client_redeemer.{
+  ReclaimImplementationDeposits, ReclaimStateWithdrawal,
+}
 use ibc/utils/forwarding
 use update_staged_client
 
@@ -71,4 +74,29 @@ test ordinary_credential_does_not_accept_other_certificate_actions() fail {
       ],
     },
   )
+}
+
+fn implementation_refund(credential: ByteArray, amount: Int, raw: Data) -> Bool {
+  let own = UnregisterCredential { credential: Script(ordinary), refund: Never }
+  forwarding.deregister_implementation(
+    admin,
+    own,
+    transaction.Transaction {
+      ..transaction.placeholder,
+      certificates: [own],
+      withdrawals: [Pair(Script(credential), amount)],
+      redeemers: [Pair(transaction.Withdraw(Script(credential)), raw)],
+    },
+  )
+}
+
+test implementation_refund_requires_exact_pinned_shutdown_withdrawal() {
+  let refund: Data = ReclaimImplementationDeposits
+  let other: Data = ReclaimStateWithdrawal
+  and {
+    implementation_refund(admin, 0, refund),
+    !implementation_refund(ordinary, 0, refund),
+    !implementation_refund(admin, 1, refund),
+    !implementation_refund(admin, 0, other),
+  }
 }

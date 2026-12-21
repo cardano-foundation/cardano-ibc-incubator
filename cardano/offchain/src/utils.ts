@@ -1100,7 +1100,8 @@ export type DeploymentTemplate = {
     registryAddress: string;
     registryReference: UTxO;
     implementations: DeployedScriptReference[];
-    retiredImplementations?: DeployedScriptReference[];
+    // Includes published candidates and previously active scripts.
+    inactiveImplementations?: DeployedScriptReference[];
     governanceAuthority?: DeployedScriptReference;
     registryDatum: string;
     baseline: unknown;
