@@ -72,7 +72,11 @@ describe('LucidService prune packet history transaction', () => {
 
     expect(await service.createUnsignedPrunePacketHistoryTx(dto)).toBe(tx);
     expect(withMigrationReference).toHaveBeenCalledWith(
-      service.lucid, tx, service.configService.getOrThrow('deployment'), false, 1n,
+      service.lucid,
+      tx,
+      service.configService.getOrThrow('deployment'),
+      1n,
+      [dto.hostStateUtxo, dto.channelUtxo],
     );
     expect(tx.readFrom).toHaveBeenNthCalledWith(1, [
       service.referenceScripts.spendChannel,

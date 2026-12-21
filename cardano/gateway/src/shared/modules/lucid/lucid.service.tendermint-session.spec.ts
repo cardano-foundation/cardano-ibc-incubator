@@ -170,7 +170,11 @@ describe('LucidService staged Tendermint transaction wiring', () => {
     );
 
     expect(withMigrationReference).toHaveBeenCalledWith(
-      service.lucid, builder, service.configService.getOrThrow('deployment'), false, 2n,
+      service.lucid,
+      builder,
+      service.configService.getOrThrow('deployment'),
+      2n,
+      [host, client],
     );
     expect(builder.readFrom).toHaveBeenCalledWith([
       service.referenceScripts.hostStateStt,

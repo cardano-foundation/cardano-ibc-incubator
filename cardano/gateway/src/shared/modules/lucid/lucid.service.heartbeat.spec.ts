@@ -66,7 +66,11 @@ describe('LucidService HostState heartbeat wiring', () => {
 
     expect(result).toBe(txBuilder);
     expect(withMigrationReference).toHaveBeenCalledWith(
-      service.lucid, txBuilder, service.configService.getOrThrow('deployment'), false, 4n,
+      service.lucid,
+      txBuilder,
+      service.configService.getOrThrow('deployment'),
+      4n,
+      [hostStateUtxo],
     );
     expect(txBuilder.readFrom).toHaveBeenCalledWith([service.referenceScripts.hostStateStt]);
     expect(txBuilder.collectFrom).toHaveBeenCalledWith(

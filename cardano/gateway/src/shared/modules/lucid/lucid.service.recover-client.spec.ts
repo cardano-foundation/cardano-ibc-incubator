@@ -66,8 +66,14 @@ describe('LucidService recover client wiring', () => {
     );
 
     expect(withClientRecoveryApproval).toHaveBeenCalledWith(
-      service.lucid, txBuilder, service.configService.get('deployment'),
-      'subject-unit', 'substitute-unit', 100, 200,
+      service.lucid,
+      txBuilder,
+      service.configService.get('deployment'),
+      'subject-unit',
+      'substitute-unit',
+      100,
+      200,
+      [host, subject],
     );
     expect(result).toBe(txBuilder);
     expect(txBuilder.readFrom).toHaveBeenCalledWith([
