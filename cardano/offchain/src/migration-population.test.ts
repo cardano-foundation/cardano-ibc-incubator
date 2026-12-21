@@ -1,5 +1,14 @@
 import { createBridgeManifest } from "../../../packages/cardano-ibc-tx-builder-runtime/src/bridgeManifest.ts";
-import { deploymentFromManifest } from "./deployment-artifacts.ts";
+import {
+  deploymentFromManifest,
+  writeDeploymentArtifacts,
+} from "./deployment-artifacts.ts";
+import { persistPublicationInventory } from "../scripts/migrate-deployment.ts";
+import {
+  buildReclaimRecoveryStakeTx,
+  shutdownStakeValidators,
+} from "../scripts/shutdown-deployment.ts";
+import { shutdownRegistryReference } from "./shutdown.ts";
 import { canonicalMigrationJson } from "./migration-plan.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import {
@@ -16,12 +25,14 @@ import {
   inspectMigration,
   type MigrationArtifact,
   nextMigrationStep,
+  prepareMigration,
 } from "./migration.ts";
 import { Proposal } from "../types/plutus/Migration.ts";
 import { readValidator } from "./utils.ts";
 import { forwardRoles } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { heartbeatScheduleData } from "./heartbeat-schedule.ts";
 import {
+  migrationControl,
   publishMigration,
   verifyAndInstallMigration,
 } from "./migration-operations.ts";
@@ -48,6 +59,59 @@ import adjacent from "../scripts/fixtures/tendermint-adjacent.json" with {
 
 const record = (...fields: Data[]) => new Constr(0, fields);
 const encode = (data: Data) => Data.to(data);
+
+type Scenario = Awaited<ReturnType<typeof deploymentScenario>>;
+
+function hostLogic({ lucid, deployment }: Scenario, broken = false) {
+  const initialHost = deployment.migration!.implementations[0];
+  const [script, scriptHash] = readValidator(initialHost.title, lucid, [
+    deployment.validators.recoverClient!.scriptHash,
+    broken ? "ab".repeat(28) : deployment.migration!.registryUnit.slice(0, 56),
+    heartbeatScheduleData({
+      ...deployment.heartbeatSchedule!,
+      epochOriginMs: 3_600_000,
+    }),
+  ]);
+  return { ...initialHost, script: script.script, scriptHash };
+}
+
+async function hostPlan(
+  { lucid, deployment }: Scenario,
+  logic: ReturnType<typeof hostLogic>,
+) {
+  const { registry, baseline } = await inspectMigration(lucid, deployment);
+  const validators = baseline.implementations.map((v, i) =>
+    i === 0
+      ? {
+        ...v,
+        script: { type: "PlutusV3" as const, script: logic.script },
+        hash: logic.scriptHash,
+        address: credentialToAddress("Custom", {
+          type: "Script",
+          hash: logic.scriptHash,
+        }),
+      }
+      : v
+  );
+  const target = {
+    ...registry.current,
+    generation: registry.current.generation + 1n,
+    implementations: validators.map((v) => v.hash),
+  };
+  const artifact: MigrationArtifact = {
+    format: "cardano-ibc-upgrade-v1",
+    registryUnit: deployment.migration!.registryUnit,
+    proposal: Data.to({
+      Replace: {
+        source_generation: registry.current.generation,
+        nonce: registry.nonce + 1n,
+        target,
+      },
+    }, Proposal),
+    validators,
+  };
+  return { registry, artifact, target };
+}
 
 async function upgradePopulatedClient(stakedCache: boolean) {
   const legacy = Data.from(adjacent.spend_client_redeemer_cbor) as Constr<
@@ -133,52 +197,9 @@ async function upgradePopulatedClient(stakedCache: boolean) {
       validTo: emulator.now() + 10_000,
     });
     const initialHost = deployment.migration!.implementations[0];
-    const hostLogic = (broken = false) => {
-      const [script, scriptHash] = readValidator(initialHost.title, lucid, [
-        deployment.validators.recoverClient!.scriptHash,
-        broken
-          ? "ab".repeat(28)
-          : deployment.migration!.registryUnit.slice(0, 56),
-        heartbeatScheduleData({
-          ...deployment.heartbeatSchedule!,
-          epochOriginMs: 3_600_000,
-        }),
-      ]);
-      return { ...initialHost, script: script.script, scriptHash };
-    };
     const switchHost = async (logic: typeof initialHost) => {
       await f.useRegistryReference(false);
-      const { registry, baseline } = await inspectMigration(lucid, deployment);
-      const validators = baseline.implementations.map((v, i) =>
-        i === 0
-          ? {
-            ...v,
-            script: { type: "PlutusV3" as const, script: logic.script },
-            hash: logic.scriptHash,
-            address: credentialToAddress("Custom", {
-              type: "Script",
-              hash: logic.scriptHash,
-            }),
-          }
-          : v
-      );
-      const target = {
-        ...registry.current,
-        generation: registry.current.generation + 1n,
-        implementations: validators.map((v) => v.hash),
-      };
-      const artifact: MigrationArtifact = {
-        format: "cardano-ibc-upgrade-v1",
-        registryUnit: deployment.migration!.registryUnit,
-        proposal: Data.to({
-          Replace: {
-            source_generation: registry.current.generation,
-            nonce: registry.nonce + 1n,
-            target,
-          },
-        }, Proposal),
-        validators,
-      };
+      const { registry, artifact, target } = await hostPlan(f, logic);
       const publish = () =>
         publishMigration(
           lucid,
@@ -196,12 +217,16 @@ async function upgradePopulatedClient(stakedCache: boolean) {
             return hash;
           },
           () => Promise.resolve(timing()),
+          () => Promise.resolve(),
           () => {},
         );
       await publish();
       if (registry.current.generation === 1n && !stakedCache) {
         // A reference may be published independently of the reward account.
-        const reward = validatorToRewardAddress("Custom", validators[0].script);
+        const reward = validatorToRewardAddress(
+          "Custom",
+          artifact.validators[0].script,
+        );
         assert((await emulator.getRewardAccount(reward)).registered);
         delete emulator.chain[reward];
         await publish();
@@ -268,9 +293,9 @@ async function upgradePopulatedClient(stakedCache: boolean) {
         target,
       );
       assertEquals(
-        canonicalMigrationJson(restored.migration!.retiredImplementations),
+        canonicalMigrationJson(restored.migration!.inactiveImplementations),
         canonicalMigrationJson(
-          installed.deployment.migration!.retiredImplementations,
+          installed.deployment.migration!.inactiveImplementations,
         ),
       );
       Object.assign(deployment, installed.deployment);
@@ -285,7 +310,7 @@ async function upgradePopulatedClient(stakedCache: boolean) {
       );
     };
     await f.topUp(0n);
-    await switchHost(hostLogic());
+    await switchHost(hostLogic(f));
     const currentHost = deployment.migration!.implementations[0];
     assert(currentHost.scriptHash !== initialHost.scriptHash);
     deployment.migration!.implementations[0] = initialHost;
@@ -295,14 +320,14 @@ async function upgradePopulatedClient(stakedCache: boolean) {
     if (stakedCache) {
       // A misconfigured implementation cannot locate the registry and
       // rejects all operational spends. Governance can still replace it.
-      const broken = hostLogic(true);
+      const broken = hostLogic(f, true);
       await switchHost(broken);
       await assertRejects(() => f.topUp(0n), Error, "top up HostState failed");
       await switchHost(initialHost);
       // Shutdown must reclaim each superseded deposit once and leave the
       // reactivated account in the active set.
       assertEquals(
-        deployment.migration!.retiredImplementations!.map((v) => v.scriptHash)
+        deployment.migration!.inactiveImplementations!.map((v) => v.scriptHash)
           .sort(),
         [currentHost.scriptHash, broken.scriptHash].sort(),
       );
@@ -486,3 +511,119 @@ Deno.test("one activation preserves all bridge outputs before a signed cached cl
   upgradePopulatedClient(false));
 Deno.test("governance replaces broken logic without moving a staked cache or its client", () =>
   upgradePopulatedClient(true));
+
+Deno.test("shutdown refunds a cancelled release at its original deposit after an interrupted publication", async () => {
+  const dir = await Deno.makeTempDir();
+  const path = dir + "/bridge-manifest.json";
+  const f = await deploymentScenario();
+  const { lucid, deployment, emulator } = f;
+  const timing = () => ({
+    validFrom: emulator.now(),
+    validTo: emulator.now() + 60_000,
+  });
+  const reload = async () =>
+    deploymentFromManifest(JSON.parse(await Deno.readTextFile(path)));
+  try {
+    await f.useRegistryReference(false);
+    await writeDeploymentArtifacts(deployment, {
+      chain_id: "cardano-test",
+      network_magic: 42,
+      network: "Custom",
+    }, dir);
+    const original = emulator.protocolParameters.keyDeposit;
+    assertEquals(
+      f.deposits.get(deployment.validators.recoverClient!.scriptHash),
+      original,
+    );
+    const changed = original + 123_456n;
+    emulator.protocolParameters.keyDeposit = changed;
+    await lucid.switchProvider(emulator);
+    const release = Deno.env.get("MIGRATION_SUCCESSOR_V2_BLUEPRINT");
+    const artifact = release
+      ? await prepareMigration(
+        lucid,
+        deployment,
+        JSON.parse(await Deno.readTextFile(release)),
+      )
+      : (await hostPlan(f, hostLogic(f))).artifact;
+    const publish = async (interrupt: boolean) =>
+      publishMigration(
+        lucid,
+        await reload(),
+        artifact,
+        async (request, action) => {
+          const anchor = "build" in request && request.anchor
+            ? (await lucid.utxosByOutRef([request.anchor]))[0]
+            : undefined;
+          const signed = "build" in request
+            ? await request.build(anchor)
+            : request;
+          const hash = await signed.submit();
+          lucid.clearUTxOOverride();
+          if (action.startsWith("register-")) {
+            throw new Error("Lost registration confirmation");
+          }
+          return hash;
+        },
+        () => Promise.resolve(timing()),
+        async (updated) => {
+          await persistPublicationInventory(path, updated);
+          if (interrupt) throw new Error("Stopped after first publication");
+        },
+        () => {},
+      );
+    const candidate = artifact.validators[0];
+    await assertRejects(
+      () => publish(true),
+      Error,
+      "Stopped after first publication",
+    );
+    assertEquals(
+      (await reload()).migration!.inactiveImplementations!.length,
+      1,
+    );
+    assert(!f.deposits.has(candidate.hash));
+    await assertRejects(
+      () => publish(false),
+      Error,
+      "Lost registration confirmation",
+    );
+    assertEquals(f.deposits.get(candidate.hash), changed);
+
+    // Use only the original operator manifest. Neither verify nor activation runs.
+    const saved = await reload();
+    const signer = (await f.hostDatum()).deployer;
+    await f.submit(
+      (await authorizeMigration(lucid, saved, artifact, {
+        ...timing(),
+        expiresAt: BigInt(emulator.now() + 3 * 86_400_000),
+      }, [signer])).tx,
+    );
+    await f.submit(
+      (await migrationControl(lucid, saved, "Cancel", timing(), [signer])).tx,
+    );
+    deployment.migration = (await reload()).migration;
+    const inactive = deployment.migration!.inactiveImplementations!;
+    assertEquals(inactive.length, release ? 5 : 1);
+    assertEquals(shutdownStakeValidators(deployment).length, f.deposits.size);
+    await f.useRegistryReference(true);
+    await f.enter(1);
+    await assertRejects(async () =>
+      await buildReclaimRecoveryStakeTx(
+        lucid,
+        inactive,
+        await f.host(),
+        signer,
+        emulator.now(),
+        await shutdownRegistryReference(lucid, deployment),
+        changed,
+        deployment.validators.recoverClient,
+      ).complete({ localUPLCEval: true })
+    );
+    await f.waitForGrace();
+    await f.finish();
+  } finally {
+    f.dispose();
+    await Deno.remove(dir, { recursive: true });
+  }
+});

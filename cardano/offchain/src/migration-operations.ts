@@ -3,6 +3,7 @@ import {
   Data,
   fromText,
   type LucidEvolution,
+  type UTxO,
   validatorToRewardAddress,
   validatorToScriptHash,
 } from "@lucid-evolution/lucid";
@@ -100,6 +101,7 @@ export async function publishMigration(
   artifact: MigrationArtifact,
   submit: MigrationSubmit,
   timing: () => Promise<{ validFrom: number; validTo: number }>,
+  persistInventory: (deployment: DeploymentTemplate) => Promise<void>,
   report: (entry: unknown) => void = console.log,
 ) {
   const { registry } = await inspectMigration(lucid, deployment);
@@ -108,34 +110,35 @@ export async function publishMigration(
     lucid.config().network || "Custom",
     registry.identity.reference_holder,
   );
+  const activeHost = async () => {
+    const host = await lucid.utxoByUnit(
+      registry.host_policy + fromText("ibc_host_state"),
+    );
+    if (
+      isShuttingDown(Data.from(host.datum!, HostStateDatum).control.shutdown)
+    ) {
+      throw new Error("Cannot publish implementations during shutdown");
+    }
+    return host;
+  };
+  await activeHost();
   const wallet = await lucid.wallet().address();
-  for (const validator of artifact.validators) {
+  const migration = deployment.migration!;
+  const toRegister: string[] = [];
+  const publishReference = async (
+    validator: MigrationArtifact["validators"][number],
+  ): Promise<UTxO> => {
     const existing = (await lucid.utxosAt(holder)).find((entry) =>
       entry.scriptRef &&
       validatorToScriptHash(entry.scriptRef) === validator.hash
     );
-    const { address, registered } = await implementationAccount(
-      lucid,
-      validator,
-    );
     if (existing) {
-      if (!registered) {
-        await submit({
-          build: async (anchor) => {
-            lucid.clearUTxOOverride();
-            const tx = lucid.newTx().validTo((await timing()).validTo).register
-              .Stake(address);
-            if (anchor) tx.collectFrom([anchor]);
-            return await (await tx.complete()).sign.withWallet().complete();
-          },
-        }, "register-" + artifact.registryUnit + "-" + validator.hash);
-      }
       report({
         role: validator.title,
         reference: `${existing.txHash}#${existing.outputIndex}`,
         present: true,
       });
-      continue;
+      return existing;
     }
     lucid.clearUTxOOverride();
     const scripts = [validator.script];
@@ -150,7 +153,6 @@ export async function publishMigration(
       build: async (anchor) => {
         lucid.clearUTxOOverride();
         let tx = lucid.newTx().validTo((await timing()).validTo);
-        if (!registered) tx.register.Stake(address);
         if (anchor) tx = tx.collectFrom([anchor]);
         return await (await tx.pay.ToAddress(wallet, {
           lovelace: fundingAmount,
@@ -206,6 +208,56 @@ export async function publishMigration(
       ...(measured?.hash === hash ? measured : {}),
       deposit: totalOutputAssets.lovelace.toString(),
     });
+    const [ref] = await lucid.utxosByOutRef([{ txHash: hash, outputIndex: 0 }]);
+    if (
+      ref?.address !== holder || !ref.scriptRef ||
+      validatorToScriptHash(ref.scriptRef) !== validator.hash
+    ) {
+      throw new Error(
+        "Publication is not indexed at the expected holder. Retry publish.",
+      );
+    }
+    return ref;
+  };
+
+  // Never pay a registration deposit without a durable reference that can
+  // witness its refund. A cancelled proposal never reaches installation.
+  for (const validator of artifact.validators) {
+    const { address, registered } = await implementationAccount(
+      lucid,
+      validator,
+    );
+    const refUtxo = await publishReference(validator);
+    if (
+      !migration.implementations.some((v) => v.scriptHash === validator.hash)
+    ) {
+      const inactive = new Map(
+        (migration.inactiveImplementations ?? []).map((v) => [v.scriptHash, v]),
+      );
+      inactive.set(validator.hash, {
+        title: validator.title,
+        script: validator.script.script,
+        scriptHash: validator.hash,
+        address,
+        refUtxo,
+      });
+      migration.inactiveImplementations = [...inactive.values()];
+      await persistInventory(deployment);
+    }
+    if (!registered) toRegister.push(address);
+  }
+  if (toRegister.length) {
+    await submit({
+      build: async (anchor) => {
+        lucid.clearUTxOOverride();
+        const tx = lucid.newTx().readFrom([await activeHost()]).validTo(
+          (await timing()).validTo,
+        );
+        if (anchor) tx.collectFrom([anchor]);
+        for (const address of toRegister) tx.register.Stake(address);
+        return await (await tx.complete()).sign.withWallet().complete();
+      },
+    }, "register-" + await migrationArtifactDigest(artifact));
   }
   lucid.clearUTxOOverride();
 }
@@ -284,9 +336,9 @@ export async function verifyAndInstallMigration(
     };
   });
   const migration = next.migration!;
-  migration.retiredImplementations = [...new Map(
+  migration.inactiveImplementations = [...new Map(
     [
-      ...(migration.retiredImplementations ?? []),
+      ...(migration.inactiveImplementations ?? []),
       ...migration.implementations,
     ].filter((v) => !registry.current.implementations.includes(v.scriptHash))
       .map((v) => [v.scriptHash, v]),

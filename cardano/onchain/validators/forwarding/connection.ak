@@ -39,7 +39,7 @@ validator connection(
   }
 
   publish(_redeemer: Void, certificate: Certificate, tx: Transaction) {
-    forwarding.deregister_with(administrative_script, certificate, tx)
+    forwarding.deregister_implementation(administrative_script, certificate, tx)
   }
 
   else(_) {

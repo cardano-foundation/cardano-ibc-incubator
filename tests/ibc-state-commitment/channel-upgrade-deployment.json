@@ -3,11 +3,11 @@
   "fixture": "DEPLOYMENT_PLAN_FIXTURE with benchmarkVoucherEnabled=false",
   "validators": {
     "forwarding/guard.channel.spend": "a37dd2b39ce5e2dcb2d7a128cb35f5797be4c457b5527178b44b3f64",
-    "forwarding/channel.channel.withdraw": "c54c2574854df317a99ff043242ed213976a2103ed0bfd25cf6aa9a2",
-    "forwarding/host_state.host_state.withdraw": "91606bf4efd9301b3a758bba7a4fbe63304289f3f3f1d1c6242d64f5",
-    "spending_channel/chan_upgrade.chan_upgrade.mint": "b4337c070ff489269e8e661cda85cb06553748f184f2dd325629d308",
-    "spending_channel/chan_upgrade_handshake.chan_upgrade_handshake.mint": "2bbc2c6385a7f916bc989e9a9d940156ce6575fc800d1ad91d115a6f",
-    "spending_channel/chan_upgrade_finish.chan_upgrade_finish.mint": "f069535f5e5e8418e69e6d429cc77e65be44d3e89958de49332278cd",
+    "forwarding/channel.channel.withdraw": "9f7ddf6e15e46a2b0e152f7f5297117ac9a90c6d7ffc37a089e33e12",
+    "forwarding/host_state.host_state.withdraw": "f6452b8302822024a615e26d32c6b4fcb28fd23034674e82bdb30255",
+    "spending_channel/chan_upgrade.chan_upgrade.mint": "612ee42f9a667f9f29d1467e0e2ce69cb1006d234dcdf00da303f77c",
+    "spending_channel/chan_upgrade_handshake.chan_upgrade_handshake.mint": "c1d686c2e21d3ffbf11efdf425a589fd88e9780f33b65554310e1775",
+    "spending_channel/chan_upgrade_finish.chan_upgrade_finish.mint": "242ebf8b8af8e676878c780df0e5cb64b3fea406fe970760d47e28df",
     "forwarding/guard.host_guard.spend": "cf0005a53745cf49c4beec392c70d07acb66e22fc3ed117a273f9fc9",
     "verifying_proof.verify_proof.mint": "b4305c1213605e3a963c10f616ab51b269d670c07eb9558545334027"
   },
