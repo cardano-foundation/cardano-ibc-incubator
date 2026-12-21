@@ -207,6 +207,32 @@ The Gateway:
 
 Use the ordinary Hermes client creation command. Gateway prepares initial state at the requested Cardano height or its current indexed point. That point must contain the bridge instance's HostState UTxO. The operator trusts the configured node and history providers for initialization. Hermes submits `MsgCreateClient` and automatically finishes the bounded imports. No bootstrap file is required. The creation records contain references only and pending imports resume at the same checkpoint. The final import certifies the bootstrap table with Mithril. Proof use requires completed bootstrap and verified certification.
 
+#### Replacing an unfinished client
+
+If initialization stops before connection setup, save the `client_id` from the Cosmos `create_client` event as `OLD_CLIENT`. If the client is still within its trusting period, first try to resume it with `hermes update client --host-chain "$COSMOS_CHAIN" --client "$OLD_CLIENT"`.
+
+`MsgCreateClient` commits the client to one import plan. If the Gateway loses its only copy and the node has pruned the original ledger point, Hermes cannot finish that plan. Create a fresh client once the Gateway has a newer checkpoint with a certified stake distribution. You can do this before the old client expires.
+
+```sh
+hermes create client --host-chain "$COSMOS_CHAIN" --reference-chain "$CARDANO_CHAIN"
+```
+
+Save the returned ID as `NEW_CLIENT`. Check that `latest_height` has advanced past the old checkpoint and `bootstrap_pending` is `false`. A pending client can already report `Active`.
+
+```sh
+hermes query client state --chain "$COSMOS_CHAIN" --client "$NEW_CLIENT"
+```
+
+Use the new ID and the ID of the Tendermint client on Cardano for the connection.
+
+```sh
+hermes create connection --a-chain "$COSMOS_CHAIN" --a-client "$NEW_CLIENT" --b-client "$TENDERMINT_CLIENT"
+```
+
+Once the old checkpoint's trusting period ends, any signer can submit `/ibc.lightclients.probabilistic.v1.MsgContinueClient` on the Cosmos chain. Set `signer` to your address, `client_id` to `OLD_CLIENT` and `operation` to `9`. The first call releases the abandoned imports. Repeat it to reclaim unused pages in bounded batches.
+
+#### Epoch transitions
+
 An observation may cross one epoch boundary from its trusted checkpoint. Its new table must match a Mithril certificate already verified by the destination client. Temporary descendants advance working state only. The committed checkpoint retains the anchor nonce, registry, production and certificate counters.
 
 The client derives a block's epoch from its signed slot and the stored current
