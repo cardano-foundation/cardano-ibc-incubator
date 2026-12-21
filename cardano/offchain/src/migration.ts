@@ -1,21 +1,18 @@
-import { readValidatorCache, validatorCacheToken } from "./tendermint-cache.ts";
 import {
   Data,
   fromText,
-  getAddressDetails,
   type LucidEvolution,
   type UTxO,
+  validatorToAddress,
+  validatorToRewardAddress,
   validatorToScriptHash,
 } from "@lucid-evolution/lucid";
 import {
   bech32Address,
   Proposal,
   Registry,
-  type RegistryRedeemer,
 } from "../types/plutus/Migration.ts";
 import { HostStateDatum, isShuttingDown } from "../types/plutus/HostState.ts";
-import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
-import { MigrationInventory } from "./migration-inventory.ts";
 import type { DeploymentPlan, PlannedValidator } from "./deployment-plan.ts";
 import {
   canonicalMigrationJson,
@@ -29,20 +26,16 @@ import {
   type MigrationInputs,
   readRegistry,
 } from "./migration-transactions.ts";
-import { type DeploymentTemplate, generateTokenName } from "./utils.ts";
+import { type DeploymentTemplate } from "./utils.ts";
 import { assertBaselineAliases } from "./migration-manifest.ts";
 
 export type MigrationArtifact = {
-  format: "cardano-ibc-migration-v1";
+  format: "cardano-ibc-upgrade-v1";
   registryUnit: string;
   proposal: string;
   validators: PlannedValidator[];
-  // Preparation provenance only: authenticated continuations need not retain these outrefs.
-  preparedHost: { txHash: string; outputIndex: number };
-  preparedTransferRoot: { txHash: string; outputIndex: number };
 };
 const HOST_NAME = fromText("ibc_host_state");
-const EMPTY_ROOT = "00".repeat(32);
 const outref = ({ txHash, outputIndex }: UTxO) => ({ txHash, outputIndex });
 const unitOf = ({ policy_id, name }: { policy_id: string; name: string }) =>
   policy_id + name;
@@ -110,6 +103,8 @@ export async function inspectMigration(
   if (
     utxo.address !== manifest.registryAddress ||
     registry.host_policy !== baseline.hostNft.hash ||
+    canonicalMigrationJson(registry.current.addresses) !==
+      canonicalMigrationJson(baseline.registry.current.addresses) ||
     registry.current.compatibility !==
       baseline.registry!.current.compatibility ||
     canonicalMigrationJson(registry.identity) !==
@@ -141,28 +136,27 @@ async function referenceFor(
   );
 }
 
-async function clientCacheInput(
+/** Reference scripts and stake registrations are separate ledger facts.
+ * A published hash alone does not make a zero withdrawal usable. */
+export async function implementationAccount(
   lucid: LucidEvolution,
-  baseline: DeploymentPlan,
-  references: UTxO[],
-  client: { policyId: string; name: string },
-  clientAddress: string,
-): Promise<MigrationInputs["clientCache"]> {
-  if (!baseline.cacheMint || !baseline.cacheSpend) return undefined;
-  const token = validatorCacheToken(client, baseline.cacheMint.hash);
-  const utxo = await lucid.utxoByUnit(token.policyId + token.name);
-  const credential = getAddressDetails(utxo.address).paymentCredential;
-  if (
-    credential?.type !== "Script" ||
-    credential.hash !== baseline.cacheSpend.hash
-  ) {
-    throw new Error("Migrating client cache is at an unauthenticated address");
+  validator: PlannedValidator,
+) {
+  const { provider, network } = lucid.config();
+  if (!provider?.getRewardAccount) {
+    throw new Error("Provider cannot verify implementation registration");
   }
-  return {
-    utxo,
-    cache: readValidatorCache(utxo, client, token.policyId, clientAddress),
-    reference: await referenceFor(lucid, references, baseline.cacheSpend.hash),
-  };
+  const address = validatorToRewardAddress(
+    network ?? "Custom",
+    validator.script,
+  );
+  const account = await provider.getRewardAccount(address);
+  if (account.rewards !== 0n) {
+    throw new Error(
+      "Implementation account has nonzero rewards: " + validator.title,
+    );
+  }
+  return { address, registered: account.registered };
 }
 
 export async function prepareMigration(
@@ -182,7 +176,6 @@ export async function prepareMigration(
   if (!registration || isShuttingDown(host.control.shutdown)) {
     throw new Error("Active authenticated transfer port is required");
   }
-  const root = await lucid.utxoByUnit(unitOf(registration.module_token));
   const successor = await loadSuccessorImplementation(
     lucid,
     { ...baseline, registry },
@@ -190,27 +183,24 @@ export async function prepareMigration(
     registration.module_token,
     successorBlueprint,
   );
+  if (
+    canonicalMigrationJson(successor.implementation.implementations) ===
+      canonicalMigrationJson(registry.current.implementations)
+  ) {
+    throw new Error("No implementation hashes changed");
+  }
   const proposal: Proposal = {
     Replace: {
       source_generation: registry.current.generation,
       nonce: registry.nonce + 1n,
       target: successor.implementation,
-      maximum: {
-        clients: host.state.next_client_sequence,
-        connections: host.state.next_connection_sequence,
-        channels: host.state.next_channel_sequence,
-      },
-      escrow_inventory:
-        Data.from(root.datum!, TransferModuleDatum).escrow_shard_registry_root,
     },
   };
   return {
-    format: "cardano-ibc-migration-v1",
+    format: "cardano-ibc-upgrade-v1",
     registryUnit: unitOf(registry.token),
     proposal: Data.to(proposal, Proposal),
     validators: successor.validators,
-    preparedHost: outref(hostUtxo),
-    preparedTransferRoot: outref(root),
   };
 }
 
@@ -220,7 +210,7 @@ export function validateMigrationArtifact(
   artifact: MigrationArtifact,
 ) {
   if (
-    artifact.format !== "cardano-ibc-migration-v1" ||
+    artifact.format !== "cardano-ibc-upgrade-v1" ||
     artifact.registryUnit !== unitOf(registry.token)
   ) {
     throw new Error(
@@ -239,19 +229,22 @@ export function validateMigrationArtifact(
     target.generation !== proposal.Replace.source_generation + 1n ||
     proposal.Replace.nonce < 1n || target.addresses.length !== 5
   ) throw new Error("Invalid migration generation, nonce, or role count");
-  for (let role = 0; role < 5; role++) {
-    const artifactRole = artifact.validators[role];
-    const credential = target.addresses[role]?.payment_credential;
+  if (
+    canonicalMigrationJson(target.addresses) !==
+      canonicalMigrationJson(registry.current.addresses) ||
+    target.implementations.length !== 5 ||
+    new Set(target.implementations).size !== 5
+  ) {
+    throw new Error("Invalid implementation set or changed guard addresses");
+  }
+  for (const [role, validator] of artifact.validators.entries()) {
     if (
-      !credential || !("Script" in credential) ||
-      validatorToScriptHash(artifactRole.script) !== credential.Script[0] ||
-      artifactRole.hash !== credential.Script[0] ||
-      artifactRole.address !==
-        bech32Address(
-          lucid.config().network || "Custom",
-          target.addresses[role],
-        )
-    ) throw new Error(`Substituted successor artifact for role ${role}`);
+      validator.script.type !== "PlutusV3" ||
+      validatorToScriptHash(validator.script) !== validator.hash ||
+      validator.hash !== target.implementations[role] ||
+      validator.address !==
+        validatorToAddress(lucid.config().network ?? "Custom", validator.script)
+    ) throw new Error("Substituted approval artifact for role " + role);
   }
   return proposal.Replace;
 }
@@ -301,7 +294,6 @@ export async function authorizeMigration(
   ) {
     throw new Error("Incompatible authenticated transfer registration");
   }
-  const root = await lucid.utxoByUnit(unitOf(registration.module_token));
   const references = await lucid.utxosAt(
     bech32Address(
       lucid.config().network || "Custom",
@@ -315,8 +307,6 @@ export async function authorizeMigration(
       references,
       observed.baseline.implementationRegistry!.hash,
     ),
-    preparationHost: host,
-    transferRoot: root,
     validFrom: timing.validFrom,
     validTo: timing.validTo,
     signers,
@@ -334,8 +324,6 @@ export async function nextMigrationStep(
   deployment: DeploymentTemplate,
   artifact: MigrationArtifact,
   timing: { validFrom: number; validTo: number },
-  hostWitness?: string[],
-  inventory = new MigrationInventory(),
 ) {
   const observed = await inspectMigration(lucid, deployment);
   const { registry, baseline } = observed;
@@ -367,137 +355,28 @@ export async function nextMigrationStep(
       baseline.implementationRegistry!.hash,
     ),
   };
-  let action: RegistryRedeemer;
-  const withObject = async (unit: string, role: number, target = false) => {
-    inputs.object = await lucid.utxoByUnit(unit);
-    const implementation = target ? approved.target : registry.current;
-    const credential = implementation.addresses[role].payment_credential;
-    if (!("Script" in credential)) {
-      throw new Error("Unsupported payment credential");
-    }
-    inputs.objectReference = await referenceFor(
-      lucid,
-      references,
-      credential.Script[0],
-    );
-  };
-  if ("Proposed" in registry.phase) {
-    if (
-      Data.to(registry.phase.Proposed.proposal, Proposal) !== artifact.proposal
-    ) throw new Error("On-chain approval binds a different plan");
-    await withObject(registry.host_policy + HOST_NAME, 0);
-    const host = Data.from(inputs.object!.datum!, HostStateDatum);
-    const registration = host.control.port_registry.get(fromText("transfer"));
-    if (!registration) {
-      throw new Error("Missing authenticated transfer registration");
-    }
-    inputs.transferRoot = await lucid.utxoByUnit(
-      unitOf(registration.module_token),
-    );
-    inputs.successorReferences = await Promise.all(
-      artifact.validators.map(({ hash }) =>
-        referenceFor(lucid, references, hash)
-      ),
-    );
-    // Discover unusable caches while the proposal can still be cancelled.
-    // Fetch them again during MoveCore because ordinary updates may turn them over.
-    if (baseline.cacheMint && baseline.cacheSpend) {
-      const clientAddress = bech32Address(
-        network,
-        registry.current.addresses[1],
-      );
-      for (
-        let sequence = 0n;
-        sequence < host.state.next_client_sequence;
-        sequence++
-      ) {
-        const name = await generateTokenName(
-          { policy_id: registry.host_policy, name: HOST_NAME },
-          fromText("ibc_client"),
-          sequence,
-        );
-        const client = { policyId: registry.identity.client_policy, name };
-        const utxo = await lucid.utxoByUnit(client.policyId + name);
-        if (utxo.address !== clientAddress) {
-          throw new Error("Migrating client is at an unauthenticated address");
-        }
-        await clientCacheInput(
-          lucid,
-          baseline,
-          references,
-          client,
-          clientAddress,
-        );
-      }
-    }
-    action = "Begin";
-  } else {
-    const phase = registry.phase.Moving;
-    if (
-      canonicalMigrationJson(phase.target) !==
-        canonicalMigrationJson(approved.target)
-    ) {
-      throw new Error(
-        "Canonical migration target differs from supplied artifacts",
-      );
-    }
-    const roles = [["clients", registry.identity.client_policy, "ibc_client"], [
-      "connections",
-      registry.identity.connection_policy,
-      "connection",
-    ], ["channels", registry.identity.channel_policy, "channel"]] as const;
-    const role = roles.findIndex(([key]) =>
-      phase.next[key] < phase.limits[key]
-    );
-    if (role >= 0) {
-      const [key, policy, prefix] = roles[role];
-      const name = await generateTokenName(
-        { policy_id: registry.host_policy, name: HOST_NAME },
-        fromText(prefix),
-        phase.next[key],
-      );
-      await withObject(policy + name, role + 1);
-      if (role === 0) {
-        inputs.clientCache = await clientCacheInput(
-          lucid,
-          baseline,
-          references,
-          { policyId: policy, name },
-          inputs.object!.address,
-        );
-      }
-      action = { MoveCore: { role: BigInt(role + 1) } };
-    } else if (!phase.module_moved) {
-      await withObject(unitOf(phase.registration.module_token), 4);
-      action = "MoveTransferRoot";
-    } else if (phase.escrow_remaining !== EMPTY_ROOT) {
-      const sourceAddress = bech32Address(
-        network,
-        registry.current.addresses[4],
-      );
-      const { name, siblings } = await inventory.witness(
-        `${artifact.registryUnit}/${registry.nonce}/${sourceAddress}`,
-        registry.identity.escrow_policy,
-        phase.escrow_remaining,
-        () => lucid.utxosAt(sourceAddress),
-      );
-      await withObject(registry.identity.escrow_policy + name, 4);
-      action = { MoveEscrow: { siblings } };
-    } else {
-      if (!hostWitness) {
-        throw new Error(
-          "Activation requires the authenticated historical-tree witness for ports/transfer; rebuild the tree against canonical HostState",
-        );
-      }
-      await withObject(registry.host_policy + HOST_NAME, 0, true);
-      action = { Activate: { port_siblings: hostWitness } };
-    }
+  if (
+    Data.to(registry.phase.Proposed.proposal, Proposal) !== artifact.proposal
+  ) {
+    throw new Error("The pending proposal differs from the reviewed upgrade");
   }
-  const built = await buildMigrationTransaction(
-    lucid,
-    deployment.migration!.registryUnit,
-    inputs,
-    action,
+  inputs.successorReferences = await Promise.all(
+    approved.target.implementations.map((hash) =>
+      referenceFor(lucid, references, hash)
+    ),
   );
-  return { complete: false as const, action, ...built };
+  await Promise.all(artifact.validators.map(async (validator) => {
+    if (!(await implementationAccount(lucid, validator)).registered) {
+      throw new Error(
+        "Unregistered implementation. Run publish for " + validator.title,
+      );
+    }
+  }));
+  const { tx, next } = await buildMigrationTransaction(
+    lucid,
+    artifact.registryUnit,
+    inputs,
+    "Activate",
+  );
+  return { complete: false as const, action: "Activate" as const, tx, next };
 }

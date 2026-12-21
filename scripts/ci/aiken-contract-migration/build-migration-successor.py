@@ -2,15 +2,13 @@
 """Build a rehearsal successor with a real additional spending constraint.
 
 The source baseline and immutable policies are never edited. The replacement
-roles impose a finite normal-operation validity window; the independent
-migration branch is preserved. Heartbeats also receive a 30-second window so
+roles impose a finite normal-operation validity window; the permanent guards stay unchanged. Heartbeats also receive a 30-second window so
 the probe remains stricter than the production two-minute bound. This is a
 test release, not a production proposal.
 """
 import argparse
 import hashlib
 import json
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -32,24 +30,22 @@ def main():
         shutil.copytree(source / directory, target / directory)
     for name in ["aiken.toml", "aiken.lock"]:
         shutil.copy2(source / name, target / name)
-    for role in ["host_state", "client", "cached_client", "connection", "channel", "transfer"]:
-        path = target / "validators/upgradeable" / f"{role}.ak"
+    for role in ["host_state", "client", "connection", "channel", "transfer"]:
+        path = target / "validators/forwarding" / f"{role}.ak"
         content = path.read_text()
-        # Match the wrapper's first branch boundary, never a production library.
-        anchor = "\n    } else {\n"
-        if content.count(anchor) != 1:
-            raise RuntimeError(f"Wrapper shape changed: review successor fixture for {role}")
-        content = "use ibc/utils/validator_utils as migration_window\n" + content.replace(anchor, anchor +
-            f"      expect migration_window.get_tx_valid_to(transaction.validity_range) - migration_window.get_tx_valid_from(transaction.validity_range) <= {args.window_ms}\n", 1)
+        anchor = "  ) {\n" if role not in {"host_state", "client"} else "tx: Transaction) {\n"
+        prefix, implementation = content.split("  publish(", 1)
+        if prefix.count(anchor) != 1:
+            raise RuntimeError(f"Withdrawal changed: review successor fixture for {role}")
+        tx = "tx" if role in {"host_state", "client"} else "transaction"
+        window = f"migration_window.get_tx_valid_to({tx}.validity_range) - migration_window.get_tx_valid_from({tx}.validity_range)"
+        check = f"    expect {window} <= {args.window_ms}\n"
         if role == "host_state":
-            # The production heartbeat already caps its window at two minutes.
-            # Tighten this branch further so the rehearsal still proves that
-            # the successor enforces new code while normal ten-second probes pass.
-            heartbeat = re.compile(r"Heartbeat\s*->\s*host\.validate_heartbeat\(\s*old_datum,\s*new_datum,\s*transaction\.validity_range\s*,\s*heartbeat_schedule\s*,?\s*\)")
-            if len(heartbeat.findall(content)) != 1:
-                raise RuntimeError("Heartbeat wrapper changed: review successor fixture")
-            content = heartbeat.sub(lambda match: match.group(0) + " && migration_window.get_tx_valid_to(transaction.validity_range) - migration_window.get_tx_valid_from(transaction.validity_range) <= 30000", content)
-        path.write_text(content)
+            prefix = prefix.replace("    host_transition.validate(", f"""    expect if builtin.un_constr_data(raw).1st == 10 {{ {window} <= 30000 }} else {{ True }}
+    host_transition.validate(""")
+            prefix = "use aiken/builtin\n" + prefix
+        path.write_text("use ibc/utils/validator_utils as migration_window\n" +
+                        prefix.replace(anchor, anchor + check) + "  publish(" + implementation)
     subprocess.run(["aiken", "fmt"], cwd=target, check=True)
     subprocess.run(["aiken", "build", "--deny", "--trace-level", "silent"], cwd=target, check=True)
     digest = hashlib.sha256((target / "plutus.json").read_bytes()).hexdigest()

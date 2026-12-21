@@ -7,7 +7,6 @@ use ibc/utils/shutdown
 validator mint_client(registry_policy: ByteArray) {
   mint(redeemer: Data, policy: ByteArray, transaction: Transaction) {
     let registry = migration.active_registry(transaction, registry_policy)
-    expect !registry.preparing
     expect registry.identity.client_policy == policy
     expect
       shutdown.burns_only(transaction.mint, policy) || migration.creation_address(

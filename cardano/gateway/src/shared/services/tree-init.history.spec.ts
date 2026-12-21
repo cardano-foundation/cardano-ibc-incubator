@@ -18,7 +18,7 @@ describe('cold manifest startup readiness', () => {
     const verify = jest.spyOn(historyCoverage, 'verifyHistoryCoverage').mockResolvedValue(undefined);
     const manifest = { history: { format: 'cardano-history-v1' } };
     jest.spyOn(YaciRestClient.prototype, 'block').mockResolvedValue({ hash: '22'.repeat(32) } as never);
-    const live = jest.fn().mockRejectedValue(new Error('Bridge migration is in progress'));
+    const live = jest.fn().mockRejectedValue(new Error('Registry predates the installed implementation manifest'));
     const cache = { ensureSchema: jest.fn() };
     const store = { rebuildTreeFromChain: jest.fn() };
     const service = new TreeInitService({ findUtxoAtHostStateNFT: live } as never, cache as never,

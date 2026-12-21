@@ -1,3 +1,8 @@
+import { forwardSpend } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
+import {
+  deploymentHeartbeatSchedule,
+  heartbeatScheduleData,
+} from "../src/heartbeat-schedule.ts";
 import { assert, assertEquals } from "@std/assert";
 import {
   applyDoubleCborEncoding,
@@ -260,6 +265,28 @@ export async function cachedUpdateFixture(
     "00".repeat(28),
     "ee".repeat(28),
   );
+  const policy = "ee".repeat(28);
+  const hostLogic = readValidator(
+    "forwarding/host_state.host_state.withdraw",
+    lucid,
+    [
+      "00".repeat(28),
+      policy,
+      heartbeatScheduleData(deploymentHeartbeatSchedule(lucid)),
+    ],
+  );
+  const clientLogic = readValidator(
+    "forwarding/client.client.withdraw",
+    lucid,
+    [
+      "00".repeat(28),
+      hostPolicy,
+      scripts.staged.updateClient.scriptHash,
+      scripts.update[1],
+      scripts.cacheMint[1],
+      new Constr(1, ["00".repeat(28)]),
+    ],
+  );
   const [clientScript, clientHash, clientAddress] = scripts.clientSpend;
   const [clientMint, clientPolicy] = scripts.clientMint;
   const [hostScript, , hostAddress] = governedHostFixture(
@@ -272,6 +299,7 @@ export async function cachedUpdateFixture(
     clientPolicy,
     dummy,
     dummy,
+    [hostLogic[1], clientLogic[1], dummy, dummy, dummy],
   );
   const rewardAddress = validatorToRewardAddress("Preprod", scripts.update[0]);
   const coreRewardAddress = validatorToRewardAddress(
@@ -293,6 +321,8 @@ export async function cachedUpdateFixture(
       coreRewardAddress,
       generalRewardAddress,
       stagedRewardAddress,
+      validatorToRewardAddress("Preprod", hostLogic[0]),
+      validatorToRewardAddress("Preprod", clientLogic[0]),
     ]
   ) {
     registerBuilder = registerBuilder.register.Stake(address);
@@ -490,6 +520,8 @@ export async function cachedUpdateFixture(
       scripts.update[0],
       scripts.updateCore[0],
       scripts.generalUpdateCore[0],
+      hostLogic[0],
+      clientLogic[0],
     ]
   ) {
     const publication = await lucid.newTx().pay.ToAddressWithData(
@@ -580,6 +612,7 @@ export async function cachedUpdateFixture(
       kind: "inline",
       value: encode(clientDatum),
     }, { [clientUnit]: 1n, lovelace: 30_000_000n });
+  forwardSpend(admissionBuilder, "Preprod", host, references[8], hostLogic[1]);
   if (mutation !== "admission-missing-cache") {
     admissionBuilder.mintAssets(
       { [scripts.cacheMint[1] + admissionName]: 1n },
@@ -1289,6 +1322,8 @@ export async function cachedUpdateFixture(
           : encode(c([update], 6)),
       )
       .collectFrom([cache], Data.void());
+    forwardSpend(builder, "Preprod", host, references[8], hostLogic[1]);
+    forwardSpend(builder, "Preprod", client, references[9], clientLogic[1]);
     if (session) {
       if (mutation !== "missing-verifier") {
         builder.withdraw(stagedRewardAddress, 0n, encode(c([clientToken], 4)));
@@ -1421,6 +1456,8 @@ export async function cachedUpdateFixture(
         [rewardAddress]: "update_cached_client",
         [coreRewardAddress]: "verify_cached_client",
         [generalRewardAddress]: "verify_general_cached_client",
+        [validatorToRewardAddress("Preprod", hostLogic[0])]: "host_logic",
+        [validatorToRewardAddress("Preprod", clientLogic[0])]: "client_logic",
         [stagedRewardAddress]: "update_staged_client",
       };
       assert(names[withdrawn], "Every withdrawal must have a known verifier");

@@ -44,22 +44,24 @@ function add(
   overrides.push(`${originalHash}:${hash}`);
 }
 add(
-  "upgradeable/host_state.host_state.spend",
+  "forwarding/guard.host_guard.spend",
   b.hostState.hash,
   [
     b.mintImplementationRegistry!.hash,
-    1n,
-    heartbeatScheduleData(b.inputs.heartbeatSchedule!),
     b.governanceAuthority.hash,
     b.hostNft.hash,
   ],
-  Data.Tuple([
-    Data.Bytes(),
-    Data.Integer(),
-    Data.Any(),
-    Data.Bytes(),
-    Data.Bytes(),
-  ]),
+  Data.Tuple([Data.Bytes(), Data.Bytes(), Data.Bytes()]),
+);
+add(
+  "forwarding/host_state.host_state.withdraw",
+  b.implementations[0].hash,
+  [
+    b.recoverClient.hash,
+    b.mintImplementationRegistry!.hash,
+    heartbeatScheduleData(b.inputs.heartbeatSchedule!),
+  ],
+  Data.Tuple([Data.Bytes(), Data.Bytes(), Data.Any()]),
 );
 add(
   "minting_voucher.mint_voucher.mint",

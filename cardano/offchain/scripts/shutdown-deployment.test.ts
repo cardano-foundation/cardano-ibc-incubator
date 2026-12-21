@@ -491,7 +491,7 @@ Deno.test("atomic finalization stays below the mainnet transaction size", async 
 Deno.test("cached shutdown refunds every forwarded credential deposit before HostState removal", async () => {
   const f = await shutdownFixture(0n, "cached");
   const validators = shutdownStakeValidators(f.deployment);
-  assertEquals(validators.length, 6);
+  assertEquals(validators.length, 11);
   for (const validator of validators) {
     assertEquals(
       (await f.emulator.getRewardAccount(validator.address)).registered,

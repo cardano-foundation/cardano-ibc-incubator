@@ -96,8 +96,8 @@ def main():
         if command(compose + ['port', service, internal]) != '127.0.0.1:' + external:
             raise RuntimeError('Provider endpoint not owned by selected project')
     observed = control('inspect')[-1]
-    if 'Moving' not in observed['registry']['phase']:
-        raise RuntimeError('Rollback rehearsal requires an already-started migration')
+    if 'Proposed' not in observed['registry']['phase']:
+        raise RuntimeError('Rollback rehearsal requires an approved upgrade')
     canonical_ref = f"{observed['outref']['txHash']}#{observed['outref']['outputIndex']}"
     before = registry('devkit')
     if canonical_ref not in before:
@@ -137,16 +137,16 @@ def main():
         for service, peer, address in peers:
             command(['docker', 'network', 'disconnect', network, peer])
             detached.append((service, peer, address))
-        entries = control('resume', '--plan', str(plan), '--outbox', str(artifacts / f'v{generation}-outbox'),
-                          '--submit', '--max-steps', '1')
-        moves = [e for e in entries if e.get('action') in ['MoveCore', 'MoveTransferRoot', 'MoveEscrow']]
+        entries = control('activate', '--plan', str(plan), '--outbox', str(artifacts / f'v{generation}-outbox'),
+                          '--submit')
+        moves = [e for e in entries if e.get('action') == 'activate']
         if len(moves) != 1:
-            raise RuntimeError('Expected one included minority migration move')
+            raise RuntimeError('Expected one included minority activation')
         minority = registry('devkit')
         if minority == before or canonical_ref in minority:
             raise RuntimeError('Minority ledger did not consume the source registry')
         minority_tip = tip('devkit')
-        evidence.update(minorityMove=moves[0], minorityRegistry=minority, minorityTip=minority_tip)
+        evidence.update(minorityActivation=moves[0], minorityRegistry=minority, minorityTip=minority_tip)
         report.write_text(json.dumps(evidence, indent=2) + '\n')
         # Production validity lasts 300 slots. Waiting beyond the inclusion slot
         # plus 330 expires this transaction even if it is rebroadcast after healing.

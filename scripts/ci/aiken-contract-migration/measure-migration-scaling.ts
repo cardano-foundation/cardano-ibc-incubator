@@ -1,15 +1,8 @@
 /** Offline, compiled single-step costs at explicit retained protocol parameters.
  * State/NFTs are seeded: this is not evidence of their creation or a populated
  * lifecycle. The real node rehearsal supplies those independent checks. */
-import { assert, assertEquals } from "@std/assert";
-import {
-  type ProtocolParameters,
-  type TxSignBuilder,
-} from "@lucid-evolution/lucid";
-import {
-  accountingFixture,
-  oracleRoot,
-} from "../../../cardano/offchain/src/testing/migration-accounting.ts";
+import type { ProtocolParameters } from "@lucid-evolution/lucid";
+import { runOperatorPopulation } from "../../../cardano/offchain/src/testing/migration-operator.ts";
 import { canonicalMigrationJson } from "../../../cardano/offchain/src/migration-plan.ts";
 
 const [parametersPath, reportPath] = Deno.args;
@@ -71,106 +64,9 @@ const parameters: ProtocolParameters = {
     PlutusV3: costModel("PlutusV3"),
   },
 };
-const measurements: {
-  label: string;
-  dimensions: unknown;
-  memory: bigint;
-  cpu: bigint;
-  signedBytes: number;
-  fee: bigint;
-  scripts: number;
-}[] = [];
-async function measured(
-  label: string,
-  complete: TxSignBuilder,
-  dimensions: unknown,
-) {
-  const signed = await complete.sign.withWallet().complete();
-  const tx = signed.toTransaction();
-  const redeemers = tx.witness_set().redeemers();
-  assert(redeemers, "Cost measurement must contain actual script executions");
-  let memory = 0n, cpu = 0n, scripts = 0;
-  const map = redeemers.as_map_redeemer_key_to_redeemer_val();
-  const legacy = redeemers.as_arr_legacy_redeemer();
-  if (map) {
-    const keys = map.keys();
-    for (let n = 0; n < keys.len(); n++) {
-      const units = map.get(keys.get(n))!.ex_units();
-      memory += units.mem();
-      cpu += units.steps();
-      scripts++;
-    }
-  } else if (legacy) {
-    for (let n = 0; n < legacy.len(); n++) {
-      const units = legacy.get(n).ex_units();
-      memory += units.mem();
-      cpu += units.steps();
-      scripts++;
-    }
-  } else throw new Error("Unknown redeemer representation");
-  const bytes = signed.toCBOR().length / 2;
-  assertEquals(
-    scripts,
-    2,
-    "Every object step must execute kernel and spending wrapper",
-  );
-  assert(
-    memory <= parameters.maxTxExMem && cpu <= parameters.maxTxExSteps &&
-      bytes <= parameters.maxTxSize,
-    `Infeasible ${label}: ${memory} memory, ${cpu} CPU, ${bytes} signed bytes`,
-  );
-  const entry = {
-    label,
-    dimensions,
-    memory,
-    cpu,
-    signedBytes: bytes,
-    fee: tx.body().fee(),
-    scripts,
-  };
-  measurements.push(entry);
-  console.log(canonicalMigrationJson(entry));
-}
-for (const count of [1n, 16n, 1000n]) {
-  for (const packetEntries of [0, 32, 64]) {
-    const f = await accountingFixture(462, {
-      protocolParameters: parameters,
-      packetEntries,
-      channelCount: count,
-      channelIndex: count - 1n,
-    });
-    const move = await f.build(f.channel, f.channelReference, {
-      MoveCore: { role: 3n },
-    });
-    await measured("channel", await move.tx.complete({ localUPLCEval: true }), {
-      authenticatedChannelLimit: count,
-      cursor: count - 1n,
-      packetEntries,
-      scope:
-        "Seeded last-object cursor, not execution of preceding object moves",
-    });
-  }
-}
-for (const shards of [2, 32, 1024]) {
-  const f = await accountingFixture(462, {
-    protocolParameters: parameters,
-    escrowShards: shards,
-    channelCount: BigInt(shards),
-  });
-  assertEquals(await f.inventoryTree.getRoot(), oracleRoot(f.inventory));
-  for (const index of [0, shards - 1]) {
-    const shard = f.shards[index];
-    const siblings = await f.inventoryTree.getSiblings(shard.key);
-    assertEquals(siblings.length, 64);
-    const move = await f.build(shard.utxo, f.transferReference, {
-      MoveEscrow: { siblings },
-    });
-    await measured("escrow", await move.tx.complete({ localUPLCEval: true }), {
-      authenticatedEscrowShards: shards,
-      index,
-      proofSiblings: siblings.length,
-    });
-  }
+const measurements = [];
+for (const shards of [2, 32, 512]) {
+  measurements.push(await runOperatorPopulation(shards, 8, 32, parameters));
 }
 const digest = Array.from(
   new Uint8Array(
@@ -181,7 +77,7 @@ const digest = Array.from(
 await Deno.writeTextFile(
   reportPath,
   canonicalMigrationJson({
-    format: "cardano-ibc-migration-scaling-v1",
+    format: "cardano-ibc-upgrade-scaling-v1",
     parametersSha256: digest,
     executedLanguage: "PlutusV3",
     inactiveModelAdjustments,

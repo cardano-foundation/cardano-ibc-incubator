@@ -1,6 +1,6 @@
 import * as stabilityEvidence from '../services/stability-evidence';
 import { Logger } from '@nestjs/common';
-import { BridgeMigrationInProgressError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
+import { StaleImplementationRegistryError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
 import { GrpcFailedPreconditionException } from '../../exception/grpc_exceptions';
 import { ICS23MerkleTree } from '../../shared/helpers/ics23-merkle-tree';
 import { ibcTreeCacheIdForRoot } from '../../shared/services/ibc-tree-cache.service';
@@ -180,9 +180,9 @@ describe('resolveProofContextForQuery', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('reports the current migration pause as an actionable RPC precondition failure', async () => {
-    const deps = makeDeps(makeTree('moving'));
-    deps.mocks.ibcTreeStore.getAlignedSnapshot.mockRejectedValue(new BridgeMigrationInProgressError());
+  it('reports a stale implementation registry as an actionable RPC precondition failure', async () => {
+    const deps = makeDeps(makeTree('stale'));
+    deps.mocks.ibcTreeStore.getAlignedSnapshot.mockRejectedValue(new StaleImplementationRegistryError());
     await expect(resolveProofContextForQuery({ ...deps, context: 'packet-list' })).rejects.toThrow(
       GrpcFailedPreconditionException,
     );
@@ -197,7 +197,7 @@ describe('resolveProofContextForQuery', () => {
       delayMs: 0,
     });
 
-  it.each(['Bridge migration is in progress', 'Stale implementation manifest', 'Current root is not yet accepted'])(
+  it.each(['Registry predates the installed implementation manifest', 'Stale implementation manifest', 'Current root is not yet accepted'])(
     'serves an independently accepted historical anchor while the live path rejects: %s',
     async (reason) => {
       const tree = makeTree('before-migration');
@@ -229,7 +229,7 @@ describe('resolveProofContextForQuery', () => {
   it('rejects an unstable historical anchor before loading a cached proof even when current state is unavailable', async () => {
     const tree = makeTree('old');
     const deps = makeDeps(tree, { tree, root: tree.getRoot() });
-    deps.mocks.lucidService.findUtxoAtHostStateNFT.mockRejectedValue(new Error('Bridge migration is in progress'));
+    deps.mocks.lucidService.findUtxoAtHostStateNFT.mockRejectedValue(new Error('Registry predates the installed implementation manifest'));
     const acceptance = jest
       .spyOn(stabilityEvidence, 'loadStakeWeightedStabilityEvidenceByHeight')
       .mockRejectedValue(new Error('stability thresholds not met at requested height'));

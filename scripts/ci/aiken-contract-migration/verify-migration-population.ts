@@ -1,25 +1,16 @@
 /** Independent snapshot comparison of a quiescent handover, not a proof of
  * governance quality, ledger finality, or post-activation packet correctness. */
 import { assert, assertEquals } from "@std/assert";
-import { createHash } from "node:crypto";
-import { Buffer } from "node:buffer";
-import { Data } from "@lucid-evolution/lucid";
-import {
-  HostStateDatum,
-  ModuleRegistration,
-} from "../../../cardano/offchain/types/plutus/HostState.ts";
-import { bech32Address } from "../../../cardano/offchain/types/plutus/Migration.ts";
 import { canonicalMigrationJson } from "../../../cardano/offchain/src/migration-plan.ts";
 
-const [beforePath, afterPath, witnessPath] = Deno.args;
-if (!beforePath || !afterPath || !witnessPath) {
+const [beforePath, afterPath] = Deno.args;
+if (!beforePath || !afterPath) {
   throw new Error(
-    "Usage: verify-migration-population.ts BEFORE_JSON AFTER_JSON PORT_WITNESS_JSON",
+    "Usage: verify-migration-population.ts BEFORE_JSON AFTER_JSON",
   );
 }
 const before = JSON.parse(await Deno.readTextFile(beforePath));
 const after = JSON.parse(await Deno.readTextFile(afterPath));
-const witness = JSON.parse(await Deno.readTextFile(witnessPath));
 assertEquals(before.format, "migration-rehearsal-population-v1");
 assertEquals(after.format, before.format);
 assertEquals(after.registry.phase, "Ready");
@@ -41,108 +32,26 @@ assertEquals(
   new Set(after.objects.map((o: any) => o.unit)).size,
   after.objects.length,
 );
-const nonAda = (assets: Record<string, string>) =>
-  Object.fromEntries(
-    Object.entries(assets).filter(([unit]) => unit !== "lovelace"),
-  );
+assertEquals(before.registry.phase, "Ready");
+assertEquals(
+  after.registry.current.addresses,
+  before.registry.current.addresses,
+);
+assertEquals(after.registry.emergency, before.registry.emergency);
+assertEquals(
+  after.registry.approval_authority,
+  before.registry.approval_authority,
+);
+assert(after.registry.current.implementations.length === 5);
+assert(
+  after.registry.current.implementations.some((hash: string, i: number) =>
+    hash !== before.registry.current.implementations[i]
+  ),
+);
 for (const old of before.objects) {
-  const next = after.objects.find((o: any) => o.unit === old.unit);
-  assert(next, `Omitted state identity ${old.unit}`);
-  assertEquals(next.role, old.role);
-  assertEquals(
-    nonAda(next.utxo.assets),
-    nonAda(old.utxo.assets),
-    `Principal/state-token conservation for ${old.role}`,
-  );
-  assert(
-    BigInt(next.utxo.assets.lovelace) >= BigInt(old.utxo.assets.lovelace),
-    `Infrastructure ADA decrease at ${old.role}`,
-  );
-  assertEquals(
-    next.utxo.scriptRef,
-    old.utxo.scriptRef,
-    `Reference-script change at ${old.role}`,
-  );
-  assert(
-    next.utxo.address !== old.utxo.address,
-    `Role was not replaced: ${old.role}`,
-  );
-  const roleIndex = old.role === "host"
-    ? 0
-    : old.role.startsWith("ibc_client/")
-    ? 1
-    : old.role.startsWith("connection/")
-    ? 2
-    : old.role.startsWith("channel/")
-    ? 3
-    : 4;
-  assertEquals(
-    next.utxo.address,
-    bech32Address("Custom", after.registry.current.addresses[roleIndex]),
-  );
-  if (old.role !== "host") {
-    assertEquals(
-      next.utxo.datum,
-      old.utxo.datum,
-      `Claims/sequences/datum changed at ${old.role}`,
-    );
-  }
+  const next = after.objects.find((o: { unit: string }) => o.unit === old.unit);
+  assertEquals(next, old, "Activation moved or modified " + old.unit);
 }
-const oldHost = Data.from(
-  before.objects.find((o: any) => o.role === "host").utxo.datum,
-  HostStateDatum,
-);
-const newHost = Data.from(
-  after.objects.find((o: any) => o.role === "host").utxo.datum,
-  HostStateDatum,
-);
-const port = "7472616e73666572";
-const oldRegistration = oldHost.control.port_registry.get(port)!;
-const newRegistration = newHost.control.port_registry.get(port)!;
-assert(oldRegistration && newRegistration, "Transfer registration missing");
-assertEquals(newRegistration, {
-  ...oldRegistration,
-  module_script_hash:
-    after.registry.current.addresses[4].payment_credential.Script[0],
-});
-assertEquals(witness.format, "cardano-ibc-migration-port-witness-v1");
-assertEquals(witness.root, oldHost.state.ibc_state_root);
-assertEquals(witness.siblings.length, 64);
-// Independent SHA-256 path traversal over the original and replacement port
-// value. No migration builder or state-tree update implementation is called.
-function rootFor(value: string): string {
-  const hash = (...parts: Buffer[]) =>
-    createHash("sha256").update(Buffer.concat(parts)).digest();
-  const key = hash(Buffer.from("ports/transfer"));
-  let index = key.readBigUInt64BE();
-  let node = hash(Buffer.from([0]), key, hash(Buffer.from(value, "hex")));
-  for (const siblingHex of witness.siblings) {
-    assert(/^[0-9a-f]{64}$/.test(siblingHex), "Malformed proof sibling");
-    const sibling = Buffer.from(siblingHex, "hex");
-    node = (index & 1n) === 0n
-      ? hash(Buffer.from([1]), node, sibling)
-      : hash(Buffer.from([1]), sibling, node);
-    index >>= 1n;
-  }
-  return node.toString("hex");
-}
-assertEquals(
-  rootFor(Data.to(oldRegistration, ModuleRegistration)),
-  oldHost.state.ibc_state_root,
-  "Witness does not authenticate original committed state",
-);
-assertEquals(
-  rootFor(Data.to(newRegistration, ModuleRegistration)),
-  newHost.state.ibc_state_root,
-  "Activation changed more than the permitted port commitment",
-);
-const expectedHost = structuredClone(oldHost);
-// Begin records the custody handover; Activate records the port commitment.
-expectedHost.state.version += 2n;
-expectedHost.state.last_update_time = newHost.state.last_update_time;
-expectedHost.state.ibc_state_root = newHost.state.ibc_state_root;
-expectedHost.control.port_registry.set(port, newRegistration);
-assertEquals(newHost, expectedHost, "Unexpected HostState transformation");
 function walletAssets(wallet: any) {
   const total: Record<string, bigint> = {};
   for (const utxo of wallet.utxos) {
@@ -188,5 +97,5 @@ console.log(canonicalMigrationJson({
   objects: after.objects.length,
   holders: after.wallets.length,
   check:
-    "Exact state/principal, existing assets, and independently recomputed port commitment transition",
+    "Identical state output references, addresses, assets, datums and outstanding claims",
 }));

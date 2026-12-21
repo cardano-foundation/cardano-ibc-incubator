@@ -388,7 +388,6 @@ def main():
                 run('publish', control(manifest, ['publish', '--plan', str(plan), '--outbox', str(outbox), '--submit']))
                 capture(manifest, f'population-before-v{generation}')
                 balances(manifest, f'population-before-v{generation}', 'populated' if generation == 2 else 'settled', generation - 1)
-                run('witness', runtime_command('witness', manifest, extra=['--out', str(artifacts / f'activation-v{generation}-witness.json')]))
                 tip = json.loads(subprocess.check_output(compose + ['exec', '-T', 'devkit', 'cardano-cli',
                     'conway', 'query', 'tip', '--testnet-magic', '42']))
                 genesis_start_ms = int(datetime.datetime.fromisoformat(genesis['systemStart'].replace('Z', '+00:00')).timestamp() * 1000)
@@ -412,21 +411,20 @@ def main():
                 handover = ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/rehearse-migration-handover.py'),
                     '--runtime', str(runtime), '--artifacts-dir', str(artifacts), '--manifest', str(manifest),
                     '--plan', str(artifacts / f'migration-v{generation}-populated.json'), '--generation', str(generation)]
-                run('begin-' + str(generation), handover + ['begin'])
                 gateway(manifest, historical=True)
+                run('historical-read-only', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/verify-historical-read-only.cjs'),
+                    str(artifacts / f'cold-approved-v{generation}-read-only.json')])
                 accepted = json.loads((artifacts / f'counterparty-pre-v{generation}-client-state.json').read_text())
                 height = accepted['client_state']['latest_height']['revision_height']
                 run('cold-history', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/capture-migration-historical-proof.cjs'),
                     str(runtime), str(manifest), client, str(height), 'channel-0', '1',
-                    str(artifacts / f'cold-moving-v{generation}-proof.json')])
-                run('paused-rpc', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-paused-rpc.cjs'),
-                    str(artifacts / f'cold-moving-v{generation}-rejections.json')])
+                    str(artifacts / f'cold-approved-v{generation}-proof.json')])
                 stop('gateway')
                 if args.exercise_rollback and generation == 2:
                     run('rollback-v2', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/rehearse-migration-rollback.py'),
                         '--runtime', str(runtime), '--artifacts-dir', str(artifacts), '--manifest', str(manifest),
                         '--plan', str(artifacts / 'migration-v2-populated.json')])
-                run('finish-' + str(generation), handover + ['finish'])
+                run('activate-' + str(generation), handover)
                 stop('history')
                 target = installed(generation)
                 history(target)
@@ -459,8 +457,7 @@ def main():
                         read(installed(generation - 1)), read(installed(generation)), generation, genesis_sha)
                     run('verify-conservation', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-population.ts'),
                         str(artifacts / f'population-before-v{generation}.json'),
-                        str(artifacts / f'population-after-v{generation}.json'),
-                        str(artifacts / f'activation-v{generation}-witness.json')])
+                        str(artifacts / f'population-after-v{generation}.json')])
                     evidence = artifacts / f'v{generation}-handover/result.json'
                     receipt = json.loads(evidence.read_text())
                     reports = []

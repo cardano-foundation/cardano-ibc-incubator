@@ -17,6 +17,8 @@ import {
   walletFromSeed,
 } from "@lucid-evolution/lucid";
 import { Emulator } from "@lucid-evolution/provider";
+import { validatorToRewardAddress as logicAddress } from "@lucid-evolution/lucid";
+import { forwardSpend } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { createCardanoScalusEvaluator } from "./scalus-evaluator.ts";
 import {
   HostStateDatum,
@@ -406,13 +408,26 @@ Deno.test("permissionless heartbeat agrees with Gateway timing and permits one p
     utxo: registryReference,
     spent: false,
   };
-  const published = await completeReferenceBatchTx(
-    lucid,
-    plan.referenceHolder.address,
-    [plan.hostState.script],
-  );
-  await published.signedTx.submit();
-  emulator.awaitBlock();
+  const [reference, logic] = await (async () => {
+    const refs: UTxO[] = [];
+    for (
+      const script of [plan.hostState.script, plan.implementations[0].script]
+    ) {
+      const published = await completeReferenceBatchTx(
+        lucid,
+        plan.referenceHolder.address,
+        [script],
+      );
+      const hash = await published.signedTx.submit();
+      emulator.awaitBlock();
+      refs.push(
+        (await lucid.utxosAt(plan.referenceHolder.address)).find((u) =>
+          u.scriptRef && u.txHash === hash
+        )!,
+      );
+    }
+    return refs;
+  })();
   const unit = plan.hostNft.hash + fromText("ibc_host_state");
   const datum: HostStateDatum = {
     state: {
@@ -448,9 +463,10 @@ Deno.test("permissionless heartbeat agrees with Gateway timing and permits one p
   }).complete({ localUPLCEval: true });
   await (await bootstrap.sign.withWallet().complete()).submit();
   emulator.awaitBlock();
-  const reference = (await lucid.utxosAt(plan.referenceHolder.address)).find((
-    u,
-  ) => u.scriptRef)!;
+  emulator.chain[logicAddress("Custom", plan.implementations[0].script)] = {
+    registeredStake: true,
+    delegation: { poolId: null, rewards: 0n },
+  };
   lucid.selectWallet.fromSeed(RELAYER_SEED);
   const relayerKey =
     getAddressDetails(await lucid.wallet().address()).paymentCredential;
@@ -477,7 +493,13 @@ Deno.test("permissionless heartbeat agrees with Gateway timing and permits one p
         last_heartbeat_time: BigInt(to + (forgeClock ? 86_400_000 : 0)),
       },
     };
-    const tx = await lucid.newTx().readFrom([reference, registryReference])
+    const tx = await forwardSpend(
+      lucid.newTx(),
+      "Custom",
+      host,
+      logic,
+      plan.implementations[0].hash,
+    ).readFrom([reference, registryReference])
       .collectFrom(
         [host],
         Data.to("Heartbeat", HostStateRedeemer, { canonical: true }),

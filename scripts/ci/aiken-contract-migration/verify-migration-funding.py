@@ -60,11 +60,10 @@ def verify(before, after, reports):
                 'A holder is the executor')
         require(old['credential'] not in snapshot['registry']['governance']['signers'],
                 'Executor has governance authority')
-    require(len(reports) == len(before['objects']) + 1, 'Expected Begin, each object move and activation')
+    require(len(reports) == 1, 'Expected exactly one activation')
     hashes = {report['transaction'] for report in reports}
     require(len(hashes) == len(reports), 'Duplicate migration transaction')
-    require(all(o['utxo']['txHash'] in hashes for o in after['objects']) and
-            after['registryUtxo']['txHash'] in hashes, 'Reports omit final custody outputs')
+    require(after['registryUtxo']['txHash'] in hashes, 'Report omits the registry continuation')
     def outref(utxo):
         return utxo['txHash'], utxo['outputIndex']
     token = before['registry']['token']
@@ -83,7 +82,7 @@ def verify(before, after, reports):
         cursor = outref(destinations[0])
         remaining.remove(report)
     require(cursor == outref(after['registryUtxo']), 'Registry chain does not reach activated custody')
-    for utxo in [after['registryUtxo'], *[o['utxo'] for o in after['objects']]]:
+    for utxo in [after['registryUtxo']]:
         outputs = [o for report in reports for o in report['outputs'] if outref(o) == outref(utxo)]
         require(len(outputs) == 1 and outputs[0]['address'] == utxo['address'] and
                 outputs[0]['assets'] == utxo['assets'], 'Captured custody differs from measured output')
@@ -128,6 +127,9 @@ def verify(before, after, reports):
         principal = lambda output: {u: int(q) for u, q in output['assets'].items() if u != 'lovelace'}
         require(principal(original) == principal(successor), 'Per-object principal/state-token loss')
         require(int(successor['assets']['lovelace']) >= int(original['assets']['lovelace']), 'Per-object infrastructure decrease')
+    require(old_objects == new_objects, 'Activation changed bridge custody')
+    require(not {outref(o['utxo']) for o in before['objects']}.intersection(
+        outref(i) for i in reports[0]['inputs']), 'Activation spent a bridge object')
     increase = deposits(after) - deposits(before)
     require(increase >= 0, 'Infrastructure deposits decreased')
     spent = wallet_ada(old) - wallet_ada(new)

@@ -1,3 +1,4 @@
+import { forwardSpend } from "../../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { testDeploymentGovernance } from "./deployment-governance.ts";
 import { nextHeartbeatTime } from "../../../../packages/cardano-ibc-tx-builder-runtime/src/heartbeatSchedule.ts";
 import {
@@ -213,13 +214,21 @@ export async function deploymentScenario(
       (await hostDatum()).state.ibc_state_root,
       "rebuild deployment root",
     );
+    const forward = (
+      tx: ReturnType<typeof lucid.newTx>,
+      role: number,
+      input: UTxO,
+    ) => {
+      const logic = deployment.migration!.implementations[role];
+      return forwardSpend(tx, "Custom", input, logic.refUtxo, logic.scriptHash);
+    };
     const hostTx = (
       input: UTxO,
       datum: HostStateDatum,
       redeemer: HostStateRedeemer,
       topUp = 0n,
     ) =>
-      lucid.newTx()
+      forward(lucid.newTx(), 0, input)
         .readFrom([deployment.validators.hostStateStt.refUtxo])
         .collectFrom([input], Data.to(redeemer, HostStateRedeemer))
         .pay.ToContract(input.address, {
@@ -463,9 +472,13 @@ export async function deploymentScenario(
         tree.set(`connections/${connectionId}`, encode(state));
         const verify = deployment.validators.verifyProof;
         await api.submit(
-          hostTx(await host(), await successor(await hostDatum()), {
-            UpdateConnection: { connection_siblings },
-          })
+          forward(
+            hostTx(await host(), await successor(await hostDatum()), {
+              UpdateConnection: { connection_siblings },
+            }),
+            2,
+            connection,
+          )
             .readFrom([
               client,
               deployment.validators.spendConnection.refUtxo,
@@ -839,6 +852,7 @@ export async function deploymentScenario(
       address,
       tree,
       token,
+      forward,
       async useRegistryReference(enabled: boolean) {
         registryReferences = enabled
           ? await shutdownRegistryReference(lucid, deployment)

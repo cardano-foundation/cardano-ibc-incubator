@@ -308,7 +308,7 @@ async function run(
           slotConfig: input.slotConfig,
         },
       });
-      assert.equal(result.length, 4, 'Evaluate HostState, channel, upgrade operation and proof verifier');
+      assert.equal(result.length, 6, 'Evaluate both guards, both withdrawals, upgrade operation and proof verifier');
       assert.equal(result.filter((redeemer) => redeemer.redeemer_tag === 'mint').length, 2);
       assert.equal(result.filter((redeemer) => redeemer.redeemer_tag === 'spend').length, 2);
       evaluations++;

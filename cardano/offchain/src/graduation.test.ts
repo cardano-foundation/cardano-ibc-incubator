@@ -1,3 +1,4 @@
+import { forwardSpend } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { nextHeartbeatTime } from "../../../packages/cardano-ibc-tx-builder-runtime/src/heartbeatSchedule.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import {
@@ -246,7 +247,14 @@ Deno.test("compiled governance graduates the deployer without its signature and 
         emulator.awaitSlot(Math.ceil((eligible - emulator.now()) / 1_000));
         lucid.clearUTxOOverride();
       }
-      return lucid.newTx().readFrom([
+      const logic = deployment.migration!.implementations[0];
+      return forwardSpend(
+        lucid.newTx(),
+        "Custom",
+        host,
+        logic.refUtxo,
+        logic.scriptHash,
+      ).readFrom([
         await lucid.utxoByUnit(unit),
         deployment.validators.hostStateStt.refUtxo,
       ])

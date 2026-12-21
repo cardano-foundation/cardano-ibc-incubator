@@ -120,7 +120,7 @@ export async function prunePacketFixture(ordered: boolean) {
     [String(channelToken.fields[0]) + String(channelToken.fields[1])]: 1n,
   }, encode(inputDatum));
   const operation = channelScripts.referredScripts.prune_packet_history;
-  const tx = lucid.newTx()
+  const tx = context.forwardChannel(context.forwardHost(lucid.newTx()), channel)
     .readFrom([
       context.connection,
       context.client,
@@ -288,7 +288,7 @@ export async function receivePacketFixture(ordered: boolean) {
     [String(channelToken.fields[0]) + String(channelToken.fields[1])]: 1n,
   }, encode(inputDatum));
   const operation = channelScripts.referredScripts.recv_packet;
-  const tx = lucid.newTx()
+  const tx = context.forwardChannel(context.forwardHost(lucid.newTx()), channel)
     .readFrom([
       context.connection,
       context.client,

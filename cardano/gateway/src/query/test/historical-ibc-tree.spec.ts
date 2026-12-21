@@ -185,7 +185,7 @@ function migrationManifest() {
       consensusHistoryFormat: 'proof-backed-v1',
       hostStateNFT: hostToken,
       migration: {
-        profile: 'cardano-ibc-compatible-v6',
+        profile: 'cardano-ibc-forwarding-v1',
         registryUnit: '99'.repeat(28) + hex('ibc_implementation_registry'),
         registryAddress: 'registry-address',
         generation: '1',
@@ -452,7 +452,7 @@ async function expectedTree(n: number) {
     ]);
     const migrated: HistoricalTreeDeployment = {
       ...deployment,
-      migration: { profile: 'cardano-ibc-compatible-v6' },
+      migration: { profile: 'cardano-ibc-forwarding-v1' },
       validators: {
         ...deployment.validators,
         spendClient: { address: 'client-v3' },

@@ -202,7 +202,7 @@ export async function shutdownFixture(
   const spendClient = cachedScripts
     ? described(
       cachedScripts.clientSpend,
-      "upgradeable/cached_client.cached_client.spend",
+      "forwarding/guard.client.spend",
     )
     : validator("upgradeable/client.client.spend", [
       registryPolicy,
@@ -217,13 +217,18 @@ export async function shutdownFixture(
       "upgradeable/mint_cached_client.mint_cached_client.mint",
     )
     : validator("upgradeable/mint_client.mint_client.mint", [registryPolicy]);
-  const spendConnection = validator("upgradeable/connection.connection.spend", [
+  const spendConnection = validator("forwarding/guard.connection.spend", [
     registryPolicy,
-    1n,
-    hostPolicy,
-    mintClientStt.scriptHash,
-    hash("55"),
   ]);
+  const connectionLogic = validator(
+    "forwarding/connection.connection.withdraw",
+    [
+      recoverClient.scriptHash,
+      hostPolicy,
+      mintClientStt.scriptHash,
+      hash("55"),
+    ],
+  );
   const mintConnectionStt = validator(
     "upgradeable/mint_connection.mint_connection.mint",
     [registryPolicy, hash("55")],
@@ -242,9 +247,11 @@ export async function shutdownFixture(
     registryPolicy,
     hash("ba"),
   );
-  const spendChannel = validator("upgradeable/channel.channel.spend", [
+  const spendChannel = validator("forwarding/guard.channel.spend", [
     registryPolicy,
-    1n,
+  ]);
+  const channelLogic = validator("forwarding/channel.channel.withdraw", [
+    recoverClient.scriptHash,
     hostPolicy,
     CHANNEL_OPERATION_NAMES.map((name) => channels.referredScripts[name].hash),
     hash("ba"),
@@ -283,9 +290,10 @@ export async function shutdownFixture(
     "minting_transfer_escrow_shard.mint_transfer_escrow_shard.mint",
     [portToken, hostPolicy],
   );
-  const spendTransferModule = validator("upgradeable/transfer.transfer.spend", [
+  const spendTransferModule = validator("forwarding/guard.transfer.spend", [
     registryPolicy,
-    1n,
+  ]);
+  const transferLogic = validator("forwarding/transfer.transfer.withdraw", [
     hostPolicy,
     mintChannelStt.scriptHash,
     mintTransferEscrowShard.scriptHash,
@@ -312,24 +320,40 @@ export async function shutdownFixture(
     type: "PlutusV3",
     script: governanceAuthority.script,
   });
-  const [hostScript, hostHash, hostAddress] = readValidator(
-    "upgradeable/host_state.host_state.spend",
-    lucid,
-    [
+  const host = validator("forwarding/guard.host_guard.spend", [
+    registryPolicy,
+    governanceAuthority.scriptHash,
+    hostPolicy,
+  ]);
+  const hostLogic = described(
+    readValidator("forwarding/host_state.host_state.withdraw", lucid, [
+      recoverClient.scriptHash,
       registryPolicy,
-      1n,
       record(0n, 86_400_000n),
-      governanceAuthority.scriptHash,
-      hostPolicy,
-    ],
+    ]),
+    "forwarding/host_state.host_state.withdraw",
   );
-  const host = {
-    title: "upgradeable/host_state.host_state.spend",
-    script: hostScript.script,
-    scriptHash: hostHash,
-    address: hostAddress,
-    refUtxo: reference(hostScript),
-  };
+  const clientLogic = validator("forwarding/client.client.withdraw", [
+    recoverClient.scriptHash,
+    hostPolicy,
+    updateClient.scriptHash,
+    cachedScripts?.update[1] ?? hash("ca"),
+    cachedScripts?.cacheMint[1] ?? hash("cb"),
+    { Script: [recoverClient.scriptHash] },
+  ]);
+  const implementations = [
+    hostLogic,
+    clientLogic,
+    connectionLogic,
+    channelLogic,
+    transferLogic,
+  ].map((v) => ({
+    ...v,
+    address: validatorToRewardAddress("Custom", {
+      type: "PlutusV3",
+      script: v.script,
+    }),
+  }));
   const now = emulator.now();
   const hostDatum = {
     state: {
@@ -451,6 +475,7 @@ export async function shutdownFixture(
       generation: 1n,
       addresses: addresses.map(plutusAddress),
       compatibility: "00".repeat(32),
+      implementations: implementations.map((v) => v.scriptHash),
     },
     phase: "Ready",
     emergency: {
@@ -467,9 +492,10 @@ export async function shutdownFixture(
     [registryUnit]: 1n,
   }, Data.to(registry, Registry));
   deployment.migration = {
-    profile: "cardano-ibc-compatible-v6",
+    profile: "cardano-ibc-forwarding-v1",
     registryUnit,
     registryAddress: registryUtxo.address,
+    implementations,
     registryReference: registryUtxo,
     registryDatum: registryUtxo.datum!,
     generation: "1",
@@ -658,6 +684,7 @@ export async function shutdownFixture(
   let registration = lucid.newTx();
   const stakingAddresses = new Set([
     recoverClient.address,
+    ...implementations.map((v) => v.address),
     updateClient.address,
     ...Object.values(cachedWithdrawalValidators ?? {}).map((entry) =>
       entry.address

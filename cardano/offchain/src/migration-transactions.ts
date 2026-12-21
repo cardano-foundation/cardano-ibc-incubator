@@ -1,8 +1,3 @@
-import {
-  encodeValidatorCache,
-  readValidatorCache,
-  type ValidatorCache,
-} from "./tendermint-cache.ts";
 import { assertEmergencyAuthority } from "../types/plutus/Migration.ts";
 import {
   Constr,
@@ -16,40 +11,20 @@ import {
   validatorToScriptHash,
 } from "@lucid-evolution/lucid";
 import { blake2b } from "@noble/hashes/blake2b";
-import {
-  HostStateDatum,
-  ModuleRegistration,
-} from "../types/plutus/HostState.ts";
+import { HostStateDatum } from "../types/plutus/HostState.ts";
 import {
   bech32Address,
-  type Counts,
   Registry,
   RegistryRedeemer,
 } from "../types/plutus/Migration.ts";
-import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
-import { generateTokenName } from "./utils.ts";
-import { computeIbcTreeWitnessRoot } from "./incremental_ibc_tree.ts";
-
 export const MIGRATION_SPEND = Data.to(new Constr(100, []));
-const EMPTY_ROOT = "00".repeat(32);
 const HOST_NAME = fromText("ibc_host_state");
-const EscrowSchema = Data.Object({
-  channel_id: Data.Bytes(),
-  denom: Data.Bytes(),
-  escrowed_amount: Data.Integer(),
-});
-type Escrow = Data.Static<typeof EscrowSchema>;
-const Escrow = EscrowSchema as unknown as Escrow;
-
 export type MigrationInputs = {
   registry: UTxO;
   registryReference: UTxO;
   object?: UTxO;
   objectReference?: UTxO;
-  clientCache?: { utxo: UTxO; reference: UTxO; cache: ValidatorCache };
-  transferRoot?: UTxO;
   successorReferences?: UTxO[];
-  preparationHost?: UTxO;
   validFrom: number;
   validTo: number;
   signers?: string[];
@@ -73,13 +48,6 @@ function requireToken(utxo: UTxO, unit: string): void {
     throw new Error(`Missing authenticated object ${unit}`);
   }
 }
-function counts(host: HostStateDatum): Counts {
-  return {
-    clients: host.state.next_client_sequence,
-    connections: host.state.next_connection_sequence,
-    channels: host.state.next_channel_sequence,
-  };
-}
 export function escrowShardName(channel: string, denom: string): string {
   const fields = [fromHex(channel), fromHex(denom)];
   const domain = new TextEncoder().encode(
@@ -98,19 +66,6 @@ export function escrowShardName(channel: string, denom: string): string {
   }
   return toHex(blake2b(input, { dkLen: 28 }));
 }
-function updateRoot(
-  root: string,
-  key: string,
-  oldValue: string,
-  newValue: string,
-  siblings: string[],
-): string {
-  if (computeIbcTreeWitnessRoot(key, oldValue, siblings) !== root) {
-    throw new Error(`Unauthenticated migration witness for ${key}`);
-  }
-  return computeIbcTreeWitnessRoot(key, newValue, siblings);
-}
-
 /** Build one bounded step from a canonical registry snapshot. Never submit here. */
 export async function buildMigrationTransaction(
   lucid: LucidEvolution,
@@ -170,12 +125,6 @@ export async function buildMigrationTransaction(
     ) throw new Error("Approval is delayed or expired");
     return old.phase.Proposed;
   };
-  const moving = () => {
-    if (typeof old.phase !== "object" || !("Moving" in old.phase)) {
-      throw new Error("Deployment is not migrating");
-    }
-    return old.phase.Moving;
-  };
   let needsApproval = false;
   const authority = () => {
     needsApproval = true;
@@ -187,9 +136,7 @@ export async function buildMigrationTransaction(
   };
   const permitted = (bit: bigint) => old.emergency.mask / bit % 2n === 0n;
   const validMask = (mask: bigint) => mask >= 0n && mask <= 15n;
-  const handover = typeof action === "string"
-    ? ["Begin", "MoveTransferRoot"].includes(action)
-    : "MoveCore" in action || "MoveEscrow" in action || "Activate" in action;
+  const handover = action === "Activate";
   if (handover && !permitted(8n)) {
     throw new Error(
       "Emergency handover hold is active; delayed governance restoration is required",
@@ -267,40 +214,6 @@ export async function buildMigrationTransaction(
     }
     authority();
     const proposal = action.Propose.proposal;
-    if ("Replace" in proposal && inputs.preparationHost) {
-      requireToken(inputs.preparationHost, old.host_policy + HOST_NAME);
-      if (
-        inputs.preparationHost.address !== roleAddress(old.current, 0) ||
-        !inputs.transferRoot
-      ) {
-        throw new Error(
-          "Preparation requires the current HostState and transfer registry snapshot",
-        );
-      }
-      const host = Data.from(inputs.preparationHost.datum!, HostStateDatum);
-      const registration = host.control.port_registry.get(fromText("transfer"));
-      if (!registration) throw new Error("Transfer port is not bound");
-      requireToken(inputs.transferRoot, tokenUnit(registration.module_token));
-      requireToken(inputs.transferRoot, tokenUnit(registration.port_token));
-      if (
-        inputs.transferRoot.address !== roleAddress(old.current, 4) ||
-        Data.from(inputs.transferRoot.datum!, TransferModuleDatum)
-            .escrow_shard_registry_root !== proposal.Replace.escrow_inventory
-      ) throw new Error("Prepared escrow inventory is stale");
-      const currentCounts = counts(host);
-      if (
-        Object.keys(currentCounts).some((key) =>
-          currentCounts[key as keyof Counts] >
-            proposal.Replace.maximum[key as keyof Counts]
-        )
-      ) throw new Error("Prepared state limits are stale");
-      // These are preflight observations, not durable approval inputs. Ordinary
-      // continuations may consume them while signatures are collected. Begin
-      // authenticates the then-current NFTs, addresses, inventory and limits on
-      // chain before any object moves. A changed inventory can prevent Begin;
-      // it cannot broaden the approved plan. The registry input still pins the
-      // exact authority/nonce and invalidates a concurrent governance transition.
-    }
     if ("Rotate" in proposal) {
       assertEmergencyAuthority(
         old.emergency.authority,
@@ -373,7 +286,7 @@ export async function buildMigrationTransaction(
     };
   } else if (action === "Cancel") {
     if (typeof old.phase !== "object" || !("Proposed" in old.phase)) {
-      throw new Error("Cancellation is only safe before Begin");
+      throw new Error("No pending proposal to cancel");
     }
     if (from <= old.phase.Proposed.expires_at) authority();
     next.phase = "Ready";
@@ -417,151 +330,29 @@ export async function buildMigrationTransaction(
     objectDatum = Data.to(host, HostStateDatum, { canonical: true });
     destination = object.address;
     next.phase = "Ready";
-  } else if (action === "Begin") {
-    const proposed = ready();
-    if (!("Replace" in proposed.proposal)) {
-      throw new Error("Approval is not a replacement");
+  } else if (action === "Activate") {
+    const { proposal } = ready();
+    if (!("Replace" in proposal)) {
+      throw new Error("Pending proposal is not a code upgrade");
     }
-    const approved = proposed.proposal.Replace;
-    const object = requireObject(0, old.host_policy + HOST_NAME);
-    const host = Data.from(object.datum!, HostStateDatum);
-    const registration = host.control.port_registry.get(fromText("transfer"));
-    if (!registration || !inputs.transferRoot) {
-      throw new Error("Begin requires the authenticated transfer registry");
+    const { target, source_generation, nonce } = proposal.Replace;
+    if (source_generation !== old.current.generation || nonce !== old.nonce) {
+      throw new Error("Stale proposal");
     }
-    requireToken(inputs.transferRoot, tokenUnit(registration.module_token));
-    requireToken(inputs.transferRoot, tokenUnit(registration.port_token));
-    if (inputs.transferRoot.address !== roleAddress(old.current, 4)) {
-      throw new Error("Transfer registry is at the wrong implementation");
+    for (const hash of target.implementations) {
+      const script = inputs.successorReferences?.find((ref) =>
+        ref.address === bech32Address(network, old.identity.reference_holder) &&
+        ref.scriptRef?.type === "PlutusV3" &&
+        validatorToScriptHash(ref.scriptRef) === hash
+      );
+      if (!script) throw new Error("Unpublished implementation " + hash);
+      references.push(script);
     }
-    const inventory = Data.from(inputs.transferRoot.datum!, TransferModuleDatum)
-      .escrow_shard_registry_root;
-    const limits = counts(host);
-    if (
-      inventory !== approved.escrow_inventory ||
-      Object.keys(limits).some((key) =>
-        limits[key as keyof Counts] > approved.maximum[key as keyof Counts]
-      )
-    ) throw new Error("State exceeds the approved migration workload");
-    const published = inputs.successorReferences ?? [];
-    for (const address of approved.target.addresses) {
-      if (
-        !("Script" in address.payment_credential) ||
-        !published.some((ref) =>
-          ref.address ===
-            bech32Address(network, old.identity.reference_holder) &&
-          ref.scriptRef &&
-          validatorToScriptHash(ref.scriptRef) ===
-            (address.payment_credential as { Script: [string] }).Script[0]
-        )
-      ) {
-        throw new Error(
-          "Publish every exact approved successor script before Begin",
-        );
-      }
-    }
-    references.push(inputs.transferRoot, ...published);
-    next.phase = {
-      Moving: {
-        target: approved.target,
-        limits,
-        next: { clients: 0n, connections: 0n, channels: 0n },
-        registration,
-        escrow_remaining: inventory,
-        module_moved: false,
-      },
-    };
-    host.state.version++;
-    host.state.last_update_time = to;
-    objectDatum = Data.to(host, HostStateDatum, { canonical: true });
-    destination = roleAddress(approved.target, 0);
-  } else if (typeof action === "object" && "MoveCore" in action) {
-    const phase = moving();
-    const role = Number(action.MoveCore.role);
-    const entry =
-      ([null, ["clients", old.identity.client_policy, "ibc_client"], [
-        "connections",
-        old.identity.connection_policy,
-        "connection",
-      ], ["channels", old.identity.channel_policy, "channel"]] as const)[role];
-    if (!entry) throw new Error("Unsupported migration role");
-    const [key, policy, prefix] = entry;
-    if (phase.next[key] >= phase.limits[key]) {
-      throw new Error("Role already completely migrated");
-    }
-    const name = await generateTokenName(
-      { policy_id: old.host_policy, name: HOST_NAME },
-      fromText(prefix),
-      phase.next[key],
-    );
-    requireObject(role, policy + name);
-    next.phase = {
-      Moving: {
-        ...phase,
-        next: { ...phase.next, [key]: phase.next[key] + 1n },
-      },
-    };
-    destination = roleAddress(phase.target, role);
-  } else if (action === "MoveTransferRoot") {
-    const phase = moving();
-    if (phase.module_moved) throw new Error("Transfer root already migrated");
-    const object = requireObject(4, tokenUnit(phase.registration.module_token));
-    requireToken(object, tokenUnit(phase.registration.port_token));
-    next.phase = { Moving: { ...phase, module_moved: true } };
-    destination = roleAddress(phase.target, 4);
-  } else if (typeof action === "object" && "MoveEscrow" in action) {
-    const phase = moving();
-    if (!inputs.object?.datum) throw new Error("Missing escrow shard");
-    const escrow = Data.from(inputs.object.datum, Escrow);
-    const name = escrowShardName(escrow.channel_id, escrow.denom);
-    requireObject(4, old.identity.escrow_policy + name);
-    next.phase = {
-      Moving: {
-        ...phase,
-        escrow_remaining: updateRoot(
-          phase.escrow_remaining,
-          `escrowShards/${name}`,
-          "01",
-          "",
-          action.MoveEscrow.siblings,
-        ),
-      },
-    };
-    destination = roleAddress(phase.target, 4);
-  } else if (typeof action === "object" && "Activate" in action) {
-    const phase = moving();
-    if (
-      !phase.module_moved || phase.escrow_remaining !== EMPTY_ROOT ||
-      Object.keys(phase.next).some((key) =>
-        phase.next[key as keyof Counts] !== phase.limits[key as keyof Counts]
-      )
-    ) throw new Error("Authenticated migration inventory is incomplete");
-    const object = requireObject(0, old.host_policy + HOST_NAME, phase.target);
-    const host = Data.from(object.datum!, HostStateDatum);
-    const credential = phase.target.addresses[4].payment_credential;
-    if (!("Script" in credential)) {
-      throw new Error("Successor transfer role is not a script");
-    }
-    const registration = {
-      ...phase.registration,
-      module_script_hash: credential.Script[0],
-    };
-    host.state.ibc_state_root = updateRoot(
-      host.state.ibc_state_root,
-      "ports/transfer",
-      Data.to(phase.registration, ModuleRegistration),
-      Data.to(registration, ModuleRegistration),
-      action.Activate.port_siblings,
-    );
-    host.control.port_registry.set(fromText("transfer"), registration);
-    host.state.version++;
-    host.state.last_update_time = to;
-    objectDatum = Data.to(host, HostStateDatum, { canonical: true });
-    next.current = phase.target;
+    next.current = target;
     next.phase = "Ready";
-    destination = roleAddress(phase.target, 0);
-  } else throw new Error("Unsupported migration action");
-
+  } else {
+    throw new Error("Unsupported governance operation");
+  }
   if (!destination && inputs.object) {
     throw new Error("Control actions cannot consume bridge objects");
   }
@@ -585,7 +376,6 @@ export async function buildMigrationTransaction(
       references.map((utxo) => [`${utxo.txHash}#${utxo.outputIndex}`, utxo]),
     ).values(),
   ];
-  if (inputs.clientCache) references.push(inputs.clientCache.reference);
   let tx = lucid.newTx().readFrom(references).collectFrom(
     [inputs.registry],
     Data.to(action, RegistryRedeemer),
@@ -609,38 +399,6 @@ export async function buildMigrationTransaction(
       .pay.ToContract(destination, { kind: "inline", value: objectDatum! }, {
         ...inputs.object!.assets,
       }, inputs.object!.scriptRef ?? undefined);
-  }
-  if (inputs.clientCache) {
-    if (
-      !destination || typeof action !== "object" || !("MoveCore" in action) ||
-      action.MoveCore.role !== 1n || !inputs.object
-    ) throw new Error("Cache movement requires its paired client migration");
-    const { utxo, cache } = inputs.clientCache;
-    const authenticated = readValidatorCache(
-      utxo,
-      cache.clientToken,
-      cache.token.policyId,
-      inputs.object.address,
-    );
-    if (
-      inputs.object
-        .assets[
-          authenticated.clientToken.policyId + authenticated.clientToken.name
-        ] !== 1n
-    ) throw new Error("Cache identifies another migrating client");
-    tx = tx.collectFrom([utxo], MIGRATION_SPEND)
-      .pay.ToContract(
-        utxo.address,
-        {
-          kind: "inline",
-          value: encodeValidatorCache({
-            ...authenticated,
-            clientAddress: destination,
-          }),
-        },
-        { ...utxo.assets },
-        utxo.scriptRef ?? undefined,
-      );
   }
   for (const signer of new Set(inputs.signers ?? [])) {
     tx = tx.addSignerKey(signer);

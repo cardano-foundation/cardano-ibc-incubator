@@ -21,30 +21,24 @@ validator transfer(
     own_ref: OutputReference,
     transaction: Transaction,
   ) {
-    if migration.is_migration(raw) {
-      migration.migration_witness(transaction, registry_policy)
-    } else {
-      // Ordinary operations consume HostState, whose current registry gate
-      // authenticates phase and role compatibility. Migration has a separate path.
-      expect
-        migration.operation_allowed(transaction, registry_policy, generation, 1)
-      expect redeemer: IBCModuleRedeemer = raw
-      spending_transfer_module.validate(
-        True,
-        port_token,
-        module_token,
-        "transfer",
-        escrow_policy,
-        channel_policy,
-        voucher_policy,
-        host_policy,
-        shutdown_hash,
-        datum,
-        redeemer,
-        own_ref,
-        transaction,
-      )
-    }
+    expect
+      migration.operation_allowed(transaction, registry_policy, generation, 1)
+    expect redeemer: IBCModuleRedeemer = raw
+    spending_transfer_module.validate(
+      True,
+      port_token,
+      module_token,
+      "transfer",
+      escrow_policy,
+      channel_policy,
+      voucher_policy,
+      host_policy,
+      shutdown_hash,
+      datum,
+      redeemer,
+      own_ref,
+      transaction,
+    )
   }
 
   else(_) {

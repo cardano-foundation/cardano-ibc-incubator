@@ -1,4 +1,7 @@
-import { migrationReference } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
+import {
+  forwardRoles,
+  migrationReference,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { Registry } from "../types/plutus/Migration.ts";
 import {
   Constr,
@@ -25,13 +28,13 @@ export async function shutdownRegistryReference(
 ): Promise<UTxO[]> {
   if (
     !deployment.migration ||
-    deployment.migration.profile !== "cardano-ibc-compatible-v6"
+    deployment.migration.profile !== "cardano-ibc-forwarding-v1"
   ) {
     throw new Error(
       "This artifact predates governed shutdown. Redeploy with the current deployment model",
     );
   }
-  const utxo = await migrationReference(lucid, deployment as never, false, 0n);
+  const utxo = await migrationReference(lucid, deployment as never, 0n);
   const registry = Data.from(utxo.datum!, Registry);
   if (registry.phase !== "Ready" && !allowProposed) {
     throw new Error(
@@ -411,6 +414,7 @@ export async function buildReclaimStateTx(
     group.kind === "client" && ![
       "upgradeable/client.client.spend",
       "upgradeable/cached_client.cached_client.spend",
+      "forwarding/guard.client.spend",
     ].includes(clientTitle)
   ) {
     throw new Error(`Unknown client validator for shutdown: ${clientTitle}`);
@@ -432,6 +436,7 @@ export async function buildReclaimStateTx(
     client: [
         "upgradeable/client.client.spend",
         "upgradeable/cached_client.cached_client.spend",
+        "forwarding/guard.client.spend",
       ].includes(clientTitle)
       ? 4
       : 2,
@@ -445,12 +450,20 @@ export async function buildReclaimStateTx(
     "packet-lanes": 4,
     "packet-liquidity": 0,
   };
-  const tx = lucid.newTx().readFrom(
-    await shutdownRegistryReference(lucid, deployment),
-  );
+  const [registry] = await shutdownRegistryReference(lucid, deployment);
+  const tx = lucid.newTx().readFrom([registry]);
+  if (
+    ["transfer", "connection", "channel"].includes(group.kind) ||
+    (group.kind === "client" && clientTitle === "forwarding/guard.client.spend")
+  ) {
+    await forwardRoles(lucid, tx, registry, group.utxos);
+  }
   if (
     group.kind === "client" &&
-    clientTitle === "upgradeable/cached_client.cached_client.spend"
+    [
+      "upgradeable/cached_client.cached_client.spend",
+      "forwarding/guard.client.spend",
+    ].includes(clientTitle)
   ) {
     const cached = deployment.cachedTendermint?.validators;
     if (!cached) {
@@ -668,16 +681,18 @@ export async function buildReclaimEscrowTx(
   if (!group.validator.refUtxo) {
     throw new Error("Missing transfer module reference");
   }
+  const [registry] = await shutdownRegistryReference(lucid, deployment);
   const tx = lucid.newTx().readFrom([
     hostUtxo,
     group.validator.refUtxo,
-    ...await shutdownRegistryReference(lucid, deployment),
+    registry,
   ])
     .collectFrom([root, shard], redeemer)
     .pay.ToContract(root.address, {
       kind: "inline",
       value: encode(record(await tree.getRoot(), rootFields[1])),
     }, root.assets);
+  await forwardRoles(lucid, tx, registry, [root, shard]);
   applyBurns(tx, burns, deployment, { [shardPolicy]: mintRedeemer });
   const recovery = deployment.validators.recoverClient;
   if (!recovery) throw new Error("Missing shutdown withdrawal validator");

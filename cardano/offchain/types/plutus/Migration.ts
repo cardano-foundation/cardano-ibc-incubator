@@ -5,7 +5,6 @@ import {
   type Network,
 } from "@lucid-evolution/lucid";
 import { AuthTokenSchema } from "./AuthToken.ts";
-import { ModuleRegistrationSchema } from "./HostState.ts";
 
 export const CredentialSchema = Data.Enum([
   Data.Object({ VerificationKey: Data.Tuple([Data.Bytes()]) }),
@@ -107,22 +106,15 @@ export const ImplementationSchema = Data.Object({
   generation: Data.Integer(),
   addresses: Data.Array(AddressSchema),
   compatibility: Data.Bytes(),
+  implementations: Data.Array(Data.Bytes()),
 });
 export type Implementation = Data.Static<typeof ImplementationSchema>;
-export const CountsSchema = Data.Object({
-  clients: Data.Integer(),
-  connections: Data.Integer(),
-  channels: Data.Integer(),
-});
-export type Counts = Data.Static<typeof CountsSchema>;
 export const ProposalSchema = Data.Enum([
   Data.Object({
     Replace: Data.Object({
       source_generation: Data.Integer(),
       nonce: Data.Integer(),
       target: ImplementationSchema,
-      maximum: CountsSchema,
-      escrow_inventory: Data.Bytes(),
     }),
   }),
   Data.Object({
@@ -158,16 +150,6 @@ export const PhaseSchema = Data.Enum([
       expires_at: Data.Integer(),
     }),
   }),
-  Data.Object({
-    Moving: Data.Object({
-      target: ImplementationSchema,
-      limits: CountsSchema,
-      next: CountsSchema,
-      registration: ModuleRegistrationSchema,
-      escrow_remaining: Data.Bytes(),
-      module_moved: Data.Boolean(),
-    }),
-  }),
 ]);
 export const RegistrySchema = Data.Object({
   token: AuthTokenSchema,
@@ -197,15 +179,7 @@ export const RegistryRedeemerSchema = Data.Enum([
   }),
   Data.Literal("Cancel"),
   Data.Literal("RotateAuthority"),
-  Data.Literal("Begin"),
-  Data.Object({ MoveCore: Data.Object({ role: Data.Integer() }) }),
-  Data.Literal("MoveTransferRoot"),
-  Data.Object({
-    MoveEscrow: Data.Object({ siblings: Data.Array(Data.Bytes()) }),
-  }),
-  Data.Object({
-    Activate: Data.Object({ port_siblings: Data.Array(Data.Bytes()) }),
-  }),
+  Data.Literal("Activate"),
   Data.Object({ Restrict: Data.Object({ mask: Data.Integer() }) }),
   Data.Object({
     ProposeRestoration: Data.Object({

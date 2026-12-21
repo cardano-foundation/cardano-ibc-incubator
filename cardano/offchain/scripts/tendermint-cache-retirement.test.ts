@@ -1,3 +1,4 @@
+import { forwardRoles } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { Constr, Data, type TxBuilder } from "@lucid-evolution/lucid";
 import { generateEmulatorAccount } from "@lucid-evolution/provider";
@@ -45,8 +46,9 @@ async function retirement(mutation: Mutation) {
   };
   const refund = f.client.assets.lovelace + f.cache.assets.lovelace;
   const other = generateEmulatorAccount({}).address;
+  const [registry] = await shutdownRegistryReference(f.lucid, f.deployment);
   let tx: TxBuilder = f.lucid.newTx().readFrom([
-    ...await shutdownRegistryReference(f.lucid, f.deployment),
+    registry,
     host.refUtxo!,
     spend.refUtxo!,
     mint.refUtxo!,
@@ -75,6 +77,7 @@ async function retirement(mutation: Mutation) {
     );
   }
   if (mutation !== "no-authority") tx = tx.addSignerKey(f.hostDatum.deployer);
+  await forwardRoles(f.lucid, tx, registry, [f.client]);
   tx = withShutdownAuthority(tx, f.deployment);
   const built = await tx.complete({
     localUPLCEval: true,

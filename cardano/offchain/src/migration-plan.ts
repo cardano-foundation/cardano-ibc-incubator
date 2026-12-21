@@ -27,7 +27,7 @@ import {
   readValidator,
 } from "./utils.ts";
 
-export const MIGRATION_PROFILE = "cardano-ibc-compatible-v6";
+export const MIGRATION_PROFILE = "cardano-ibc-forwarding-v1";
 export type SuccessorBlueprint = {
   validators: Array<{ title: string; compiledCode: string }>;
 };
@@ -70,6 +70,7 @@ export function canonicalMigrationJson(value: unknown): string {
 }
 type BasePlan = {
   inputs: DeploymentPlanInputs;
+  implementations: PlannedValidator[];
   validators: PlannedValidator[];
   hostNft: PlannedValidator;
   packetConfig: PlannedValidator;
@@ -109,7 +110,7 @@ export const roleValidators = (plan: BasePlan): PlannedValidator[] => [
 
 /** Canonical ordered commitment to the exact retained script bytes and codec. */
 export async function compatibilityDigest(plan: BasePlan): Promise<string> {
-  const replaced = new Set(roleValidators(plan).map(({ hash }) => hash));
+  const replaced = new Set(plan.implementations.map(({ hash }) => hash));
   const fixed = plan.validators.filter(({ hash }) => !replaced.has(hash))
     .map(({ title, hash, script }) => [title, hash, script.type, script.script])
     .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
@@ -181,6 +182,7 @@ export async function initialRegistry(plan: BasePlan): Promise<Registry> {
         plutusAddress(address)
       ),
       compatibility: await compatibilityDigest(plan),
+      implementations: plan.implementations.map((v) => v.hash),
     },
     phase: "Ready",
     emergency: {
@@ -235,6 +237,29 @@ export async function loadSuccessorImplementation(
       throw new Error(`Corrupt applied artifact: ${validator.title}`);
     }
   }
+  const validators = loadImplementations(
+    lucid,
+    baseline,
+    moduleToken,
+    successorBlueprint,
+  );
+  return {
+    implementation: {
+      ...registry.current,
+      generation,
+      implementations: validators.map(({ hash }) => hash),
+    },
+    validators,
+  };
+}
+
+/** Initial deployment and later proposals apply the same fixed dependencies. */
+export function loadImplementations(
+  lucid: LucidEvolution,
+  baseline: Omit<BasePlan, "implementations">,
+  moduleToken: { policy_id: string; name: string },
+  successorBlueprint?: SuccessorBlueprint,
+) {
   const validators: PlannedValidator[] = [];
   const load = (title: string, params: unknown[], schema?: unknown) => {
     const [script, hash, address] = readValidator(
@@ -246,97 +271,55 @@ export async function loadSuccessorImplementation(
     );
     validators.push({ title, publication: "runtime", script, hash, address });
   };
-  const base = [registry.token.policy_id, generation];
-  load(
-    "upgradeable/host_state.host_state.spend",
-    [
-      ...base,
-      heartbeatScheduleData(
-        deploymentHeartbeatSchedule(lucid, baseline.inputs.heartbeatSchedule),
-      ),
-      baseline.governanceAuthority.hash,
-      registry.host_policy,
-    ],
-    undefined,
-  );
-  if (baseline.cacheMint && baseline.cachedUpdateClient) {
-    load(
-      "upgradeable/cached_client.cached_client.spend",
-      [
-        ...base,
-        baseline.hostNft.hash,
-        baseline.updateClient.hash,
-        baseline.cachedUpdateClient.hash,
-        baseline.cacheMint.hash,
-        { Script: [baseline.recoverClient.hash] },
-      ],
-      Data.Tuple([
-        Data.Bytes(),
-        Data.Integer(),
-        Data.Bytes(),
-        Data.Bytes(),
-        Data.Bytes(),
-        Data.Bytes(),
-        CredentialSchema,
-      ]),
-    );
-  } else {
-    load(
-      "upgradeable/client.client.spend",
-      [
-        ...base,
-        baseline.hostNft.hash,
-        baseline.updateClient.hash,
-        { Script: [baseline.recoverClient.hash] },
-      ],
-      Data.Tuple([
-        Data.Bytes(),
-        Data.Integer(),
-        Data.Bytes(),
-        Data.Bytes(),
-        CredentialSchema,
-      ]),
-    );
+  const admin = baseline.recoverClient.hash;
+  const host = baseline.hostNft.hash;
+  if (!baseline.cacheMint || !baseline.cachedUpdateClient) {
+    throw new Error("Missing cached client policies");
   }
+  load("forwarding/host_state.host_state.withdraw", [
+    admin,
+    baseline.mintImplementationRegistry.hash,
+    heartbeatScheduleData(
+      deploymentHeartbeatSchedule(lucid, baseline.inputs.heartbeatSchedule),
+    ),
+  ]);
   load(
-    "upgradeable/connection.connection.spend",
+    "forwarding/client.client.withdraw",
     [
-      ...base,
-      baseline.hostNft.hash,
-      baseline.mintClient.hash,
-      baseline.verifyProof.hash,
+      admin,
+      host,
+      baseline.updateClient.hash,
+      baseline.cachedUpdateClient.hash,
+      baseline.cacheMint.hash,
+      { Script: [admin] },
     ],
     Data.Tuple([
       Data.Bytes(),
-      Data.Integer(),
       Data.Bytes(),
       Data.Bytes(),
       Data.Bytes(),
+      Data.Bytes(),
+      CredentialSchema,
     ]),
   );
+  load("forwarding/connection.connection.withdraw", [
+    admin,
+    host,
+    baseline.mintClient.hash,
+    baseline.verifyProof.hash,
+  ]);
+  load("forwarding/channel.channel.withdraw", [
+    admin,
+    host,
+    CHANNEL_OPERATION_NAMES.map((name) =>
+      baseline.spendingChannel.referredScripts[name].hash
+    ),
+    baseline.packetConfig.hash,
+  ]);
   load(
-    "upgradeable/channel.channel.spend",
+    "forwarding/transfer.transfer.withdraw",
     [
-      ...base,
-      baseline.hostNft.hash,
-      CHANNEL_OPERATION_NAMES.map((name) =>
-        baseline.spendingChannel.referredScripts[name].hash
-      ),
-      baseline.packetConfig.hash,
-    ],
-    Data.Tuple([
-      Data.Bytes(),
-      Data.Integer(),
-      Data.Bytes(),
-      Data.Array(Data.Bytes()),
-      Data.Bytes(),
-    ]),
-  );
-  load(
-    "upgradeable/transfer.transfer.spend",
-    [
-      ...base,
-      baseline.hostNft.hash,
+      host,
       baseline.mintChannel.hash,
       baseline.mintTransferEscrowShard.hash,
       {
@@ -345,11 +328,9 @@ export async function loadSuccessorImplementation(
       },
       moduleToken,
       baseline.mintVoucher.hash,
-      baseline.recoverClient.hash,
+      admin,
     ],
     Data.Tuple([
-      Data.Bytes(),
-      Data.Integer(),
       Data.Bytes(),
       Data.Bytes(),
       Data.Bytes(),
@@ -359,12 +340,5 @@ export async function loadSuccessorImplementation(
       Data.Bytes(),
     ]),
   );
-  return {
-    implementation: {
-      generation,
-      addresses: validators.map(({ address }) => plutusAddress(address)),
-      compatibility: registry.current.compatibility,
-    },
-    validators,
-  };
+  return validators;
 }

@@ -1,9 +1,11 @@
+import { createBridgeManifest } from "../../../packages/cardano-ibc-tx-builder-runtime/src/bridgeManifest.ts";
+import { deploymentFromManifest } from "./deployment-artifacts.ts";
+import { canonicalMigrationJson } from "./migration-plan.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import {
   Constr,
   credentialToAddress,
   Data,
-  fromText,
   getAddressDetails,
   toText,
   validatorToRewardAddress,
@@ -11,10 +13,14 @@ import {
 import { deploymentScenario } from "./testing/shutdown-model.ts";
 import {
   authorizeMigration,
+  inspectMigration,
+  type MigrationArtifact,
   nextMigrationStep,
-  prepareMigration,
 } from "./migration.ts";
-import { readRegistry } from "./migration-transactions.ts";
+import { Proposal } from "../types/plutus/Migration.ts";
+import { readValidator } from "./utils.ts";
+import { forwardRoles } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
+import { heartbeatScheduleData } from "./heartbeat-schedule.ts";
 import {
   publishMigration,
   verifyAndInstallMigration,
@@ -25,15 +31,11 @@ import {
   cacheRecord,
   compactStateSiblings,
   decodeCachedUpdate,
-  encodeValidatorCache,
   prepareCachedHeader,
   readValidatorCache,
   validatorCacheToken,
 } from "./tendermint-cache.ts";
-import {
-  HostStateDatum,
-  ModuleRegistration,
-} from "../types/plutus/HostState.ts";
+import { HostStateDatum } from "../types/plutus/HostState.ts";
 import { HostStateRedeemer } from "../types/plutus/HostStateRedeemer.ts";
 import {
   ConsensusHistoryCommitment,
@@ -47,7 +49,7 @@ import adjacent from "../scripts/fixtures/tendermint-adjacent.json" with {
 const record = (...fields: Data[]) => new Constr(0, fields);
 const encode = (data: Data) => Data.to(data);
 
-async function migratePopulatedClient(stakedCache: boolean) {
+async function upgradePopulatedClient(stakedCache: boolean) {
   const legacy = Data.from(adjacent.spend_client_redeemer_cbor) as Constr<
     Data
   >;
@@ -126,163 +128,207 @@ async function migratePopulatedClient(stakedCache: boolean) {
       const unit = token.policy_id + token.name;
       return { unit, utxo: await lucid.utxoByUnit(unit) };
     }));
-    await f.useRegistryReference(false);
     const timing = () => ({
       validFrom: emulator.now(),
       validTo: emulator.now() + 10_000,
     });
-    const artifact = await prepareMigration(lucid, deployment);
-    await publishMigration(
-      lucid,
-      deployment,
-      artifact,
-      async (request) => {
-        const anchor = "build" in request && request.anchor
-          ? (await lucid.utxosByOutRef([request.anchor]))[0]
-          : undefined;
-        const signed = "build" in request
-          ? await request.build(anchor)
-          : request;
-        const hash = await signed.submit();
-        lucid.clearUTxOOverride();
-        return hash;
-      },
-      () => Promise.resolve(timing()),
-      () => {},
-    );
-    const approved = await authorizeMigration(lucid, deployment, artifact, {
-      ...timing(),
-      expiresAt: BigInt(emulator.now() + 3 * 86_400_000),
-    }, [getAddressDetails(f.address).paymentCredential!.hash]);
-    await f.submit(approved.tx, "authorize migration");
-    emulator.awaitSlot(86_500);
-    if (stakedCache) {
-      const entry =
-        emulator.ledger[beforeCache.txHash + beforeCache.outputIndex];
-      const registryUnit = deployment.migration!.registryUnit;
-      const expectBeforeBeginFailure = async (message?: string) => {
-        lucid.clearUTxOOverride();
-        await assertRejects(
-          () => nextMigrationStep(lucid, deployment, artifact, timing()),
-          Error,
-          message,
-        );
-        const registry = readRegistry(
-          await lucid.utxoByUnit(registryUnit),
-          registryUnit,
-        );
-        assert(
-          typeof registry.phase === "object" && "Proposed" in registry.phase,
-        );
-        assertEquals(
-          (await lucid.utxoByUnit(hostUnit)).address,
-          deployment.validators.hostStateStt.address,
-        );
-      };
-      entry.spent = true;
-      await expectBeforeBeginFailure();
-      entry.spent = false;
-      entry.utxo = { ...beforeCache, address: f.address };
-      await expectBeforeBeginFailure(
-        "Migrating client cache is at an unauthenticated address",
-      );
-      entry.utxo = {
-        ...beforeCache,
-        address: credentialToAddress("Custom", {
-          type: "Script",
-          hash: "ef".repeat(28),
+    const initialHost = deployment.migration!.implementations[0];
+    const hostLogic = (broken = false) => {
+      const [script, scriptHash] = readValidator(initialHost.title, lucid, [
+        deployment.validators.recoverClient!.scriptHash,
+        broken
+          ? "ab".repeat(28)
+          : deployment.migration!.registryUnit.slice(0, 56),
+        heartbeatScheduleData({
+          ...deployment.heartbeatSchedule!,
+          epochOriginMs: 3_600_000,
         }),
-      };
-      await expectBeforeBeginFailure(
-        "Migrating client cache is at an unauthenticated address",
+      ]);
+      return { ...initialHost, script: script.script, scriptHash };
+    };
+    const switchHost = async (logic: typeof initialHost) => {
+      await f.useRegistryReference(false);
+      const { registry, baseline } = await inspectMigration(lucid, deployment);
+      const validators = baseline.implementations.map((v, i) =>
+        i === 0
+          ? {
+            ...v,
+            script: { type: "PlutusV3" as const, script: logic.script },
+            hash: logic.scriptHash,
+            address: credentialToAddress("Custom", {
+              type: "Script",
+              hash: logic.scriptHash,
+            }),
+          }
+          : v
       );
-      entry.utxo = {
-        ...beforeCache,
-        datum: encodeValidatorCache({ ...cache, clientAddress: f.address }),
+      const target = {
+        ...registry.current,
+        generation: registry.current.generation + 1n,
+        implementations: validators.map((v) => v.hash),
       };
-      await expectBeforeBeginFailure(
-        "Validator cache identity does not match the subject client",
+      const artifact: MigrationArtifact = {
+        format: "cardano-ibc-upgrade-v1",
+        registryUnit: deployment.migration!.registryUnit,
+        proposal: Data.to({
+          Replace: {
+            source_generation: registry.current.generation,
+            nonce: registry.nonce + 1n,
+            target,
+          },
+        }, Proposal),
+        validators,
+      };
+      const publish = () =>
+        publishMigration(
+          lucid,
+          deployment,
+          artifact,
+          async (request) => {
+            const anchor = "build" in request && request.anchor
+              ? (await lucid.utxosByOutRef([request.anchor]))[0]
+              : undefined;
+            const signed = "build" in request
+              ? await request.build(anchor)
+              : request;
+            const hash = await signed.submit();
+            lucid.clearUTxOOverride();
+            return hash;
+          },
+          () => Promise.resolve(timing()),
+          () => {},
+        );
+      await publish();
+      if (registry.current.generation === 1n && !stakedCache) {
+        // A reference may be published independently of the reward account.
+        const reward = validatorToRewardAddress("Custom", validators[0].script);
+        assert((await emulator.getRewardAccount(reward)).registered);
+        delete emulator.chain[reward];
+        await publish();
+        assert((await emulator.getRewardAccount(reward)).registered);
+      }
+      const approved = await authorizeMigration(lucid, deployment, artifact, {
+        ...timing(),
+        expiresAt: BigInt(emulator.now() + 3 * 86_400_000),
+      }, [getAddressDetails(f.address).paymentCredential!.hash]);
+      await f.submit(approved.tx, "authorize migration");
+      await assertRejects(
+        () => nextMigrationStep(lucid, deployment, artifact, timing()),
+        Error,
+        "delayed",
       );
-      entry.utxo = beforeCache;
-      const cacheReference =
-        deployment.cachedTendermint!.validators.cacheSpend.refUtxo;
-      const referenceEntry =
-        emulator.ledger[cacheReference.txHash + cacheReference.outputIndex];
-      const originalReference = referenceEntry.utxo;
-      referenceEntry.utxo = { ...originalReference, scriptRef: undefined };
-      await expectBeforeBeginFailure("Missing canonical reference script");
-      referenceEntry.utxo = originalReference;
-    }
-    const moves: string[] = [];
-    for (;;) {
-      lucid.clearUTxOOverride();
+      emulator.awaitSlot(86_500);
+      const hostBefore = await lucid.utxoByUnit(hostUnit);
+      const snapshot = Object.values(emulator.ledger).filter((
+        { spent, utxo },
+      ) =>
+        !spent && utxo.address !== f.address &&
+        utxo.address !== deployment.migration!.registryAddress
+      ).map(({ utxo }) => utxo);
       const step = await nextMigrationStep(
         lucid,
         deployment,
         artifact,
         timing(),
-        await tree.getSiblings("ports/transfer"),
       );
-      if (step.complete) break;
-      moves.push(
-        typeof step.action === "string"
-          ? step.action
-          : "MoveCore" in step.action
-          ? `MoveCore:${step.action.MoveCore.role}`
-          : Object.keys(step.action)[0],
+      assert(!step.complete);
+      const activation = await f.submit(step.tx, "activate");
+      assertEquals(activation.withdrawals(), undefined);
+      assertEquals(await lucid.utxoByUnit(hostUnit), hostBefore);
+      assertEquals(
+        Object.values(emulator.ledger).filter(({ spent, utxo }) =>
+          !spent && utxo.address !== f.address &&
+          utxo.address !== deployment.migration!.registryAddress
+        ).map(({ utxo }) => utxo),
+        snapshot,
       );
-      assert(moves.length <= 6);
-      await f.submit(step.tx, moves.at(-1));
+      assert(
+        (await nextMigrationStep(lucid, deployment, artifact, timing()))
+          .complete,
+      );
+      const installed = await verifyAndInstallMigration(
+        lucid,
+        deployment,
+        artifact,
+      );
+      const manifest = createBridgeManifest(installed.deployment, {
+        chain_id: "cardano-test",
+        network_magic: 42,
+        network: "Custom",
+      });
+      const restored = deploymentFromManifest(
+        JSON.parse(canonicalMigrationJson(manifest)),
+      );
+      assertEquals(
+        restored.migration!.implementations.map((v) => v.scriptHash),
+        target.implementations,
+      );
+      assertEquals(
+        (await inspectMigration(lucid, restored)).registry.current,
+        target,
+      );
+      assertEquals(
+        canonicalMigrationJson(restored.migration!.retiredImplementations),
+        canonicalMigrationJson(
+          installed.deployment.migration!.retiredImplementations,
+        ),
+      );
+      Object.assign(deployment, installed.deployment);
+      await f.useRegistryReference(true);
+      for (const original of originals) {
+        assertEquals(await lucid.utxoByUnit(original.unit), original.utxo);
+      }
+      assertEquals(await lucid.utxoByUnit(cacheUnit), beforeCache);
+      assertEquals(
+        deployment.migration!.generation,
+        target.generation.toString(),
+      );
+    };
+    await f.topUp(0n);
+    await switchHost(hostLogic());
+    const currentHost = deployment.migration!.implementations[0];
+    assert(currentHost.scriptHash !== initialHost.scriptHash);
+    deployment.migration!.implementations[0] = initialHost;
+    await assertRejects(() => f.topUp(0n), Error, "top up HostState failed");
+    deployment.migration!.implementations[0] = currentHost;
+    await f.topUp(0n);
+    if (stakedCache) {
+      // A misconfigured implementation cannot locate the registry and
+      // rejects all operational spends. Governance can still replace it.
+      const broken = hostLogic(true);
+      await switchHost(broken);
+      await assertRejects(() => f.topUp(0n), Error, "top up HostState failed");
+      await switchHost(initialHost);
+      // Shutdown must reclaim each superseded deposit once and leave the
+      // reactivated account in the active set.
+      assertEquals(
+        deployment.migration!.retiredImplementations!.map((v) => v.scriptHash)
+          .sort(),
+        [currentHost.scriptHash, broken.scriptHash].sort(),
+      );
+      await f.topUp(0n);
     }
-    assertEquals(moves, [
-      "Begin",
-      "MoveCore:1",
-      "MoveCore:2",
-      "MoveCore:3",
-      "MoveTransferRoot",
-      "Activate",
-    ]);
-    const installed = await verifyAndInstallMigration(
-      lucid,
-      deployment,
-      artifact,
-    );
-    Object.assign(deployment, installed.deployment);
-    await f.useRegistryReference(true);
-    for (const [index, original] of originals.entries()) {
-      const moved = await lucid.utxoByUnit(original.unit);
-      assertEquals(moved.address, artifact.validators[index + 1].address);
-      assertEquals(moved.datum, original.utxo.datum);
-      assertEquals(moved.assets, original.utxo.assets);
-    }
-    const movedClient = await lucid.utxoByUnit(clientUnit);
-    const movedCache = await lucid.utxoByUnit(cacheUnit);
-    assertEquals(movedCache.address, beforeCache.address);
-    assertEquals(movedCache.assets, beforeCache.assets);
+    const liveClient = await lucid.utxoByUnit(clientUnit);
+    const liveCache = await lucid.utxoByUnit(cacheUnit);
+    assertEquals(liveCache.address, beforeCache.address);
+    assertEquals(liveCache.assets, beforeCache.assets);
     assertEquals(
       readValidatorCache(
-        movedCache,
+        liveCache,
         cache.clientToken,
         cachePolicy,
-        movedClient.address,
+        liveClient.address,
       ),
-      { ...cache, clientAddress: movedClient.address },
+      { ...cache, clientAddress: liveClient.address },
     );
-    const migratedHost = Data.from(
+    const liveHost = Data.from(
       (await lucid.utxoByUnit(hostUnit)).datum!,
       HostStateDatum,
     );
-    tree.set(
-      "ports/transfer",
-      Data.to(
-        migratedHost.control.port_registry.get(fromText("transfer"))!,
-        ModuleRegistration,
-      ),
-    );
-    assertEquals(await tree.getRoot(), migratedHost.state.ibc_state_root);
+    assertEquals(await tree.getRoot(), liveHost.state.ibc_state_root);
 
-    // Use the same migrated client and cache in a real signed cached update.
-    const old = Data.from(movedClient.datum!) as Constr<Data>;
+    // Use the same upgraded client and cache in a real signed cached update.
+    const old = Data.from(liveClient.datum!) as Constr<Data>;
     const state = old.fields[0] as Constr<Data>;
     const clientState = state.fields[0] as Constr<Data>;
     const height = clientState.fields[6] as Constr<Data>;
@@ -322,7 +368,7 @@ async function migratePopulatedClient(stakedCache: boolean) {
         validatorSet: { validators: set },
         trustedValidators: { validators: set },
       },
-      cache: { ...cache, clientAddress: movedClient.address },
+      cache: { ...cache, clientAddress: liveClient.address },
       trustedRoot: tm.fields[7] as string,
       latestHeight: decoded.trustedHeight,
       trustLevel: { numerator: 1n, denominator: 3n },
@@ -363,8 +409,14 @@ async function migratePopulatedClient(stakedCache: boolean) {
     const nextHost = Data.from(hostUtxo.datum!, HostStateDatum);
     nextHost.state.version++;
     nextHost.state.ibc_state_root = await tree.getRoot();
+    const updateTx = await forwardRoles(
+      lucid,
+      lucid.newTx(),
+      await lucid.utxoByUnit(deployment.migration!.registryUnit),
+      [hostUtxo, liveClient],
+    );
     await f.submit(
-      lucid.newTx().readFrom([
+      updateTx.readFrom([
         deployment.validators.hostStateStt.refUtxo,
         deployment.validators.spendClient.refUtxo,
         cached.cacheSpend.refUtxo,
@@ -378,8 +430,8 @@ async function migratePopulatedClient(stakedCache: boolean) {
             consensus_state_siblings: compactStateSiblings(consensusSiblings),
           },
         }, HostStateRedeemer),
-      ).collectFrom([movedClient], prepared.redeemer)
-        .collectFrom([movedCache], Data.void())
+      ).collectFrom([liveClient], prepared.redeemer)
+        .collectFrom([liveCache], Data.void())
         .withdraw(
           validatorToRewardAddress(
             "Custom",
@@ -400,16 +452,16 @@ async function migratePopulatedClient(stakedCache: boolean) {
           kind: "inline",
           value: Data.to(nextHost, HostStateDatum, { canonical: true }),
         }, hostUtxo.assets)
-        .pay.ToContract(movedClient.address, {
+        .pay.ToContract(liveClient.address, {
           kind: "inline",
           value: encode(nextClient),
-        }, movedClient.assets)
-        .pay.ToContract(movedCache.address, {
+        }, liveClient.assets)
+        .pay.ToContract(liveCache.address, {
           kind: "inline",
           value: prepared.nextCacheDatum,
-        }, movedCache.assets)
+        }, liveCache.assets)
         .validFrom(timing().validFrom).validTo(timing().validTo),
-      "update migrated client",
+      "update upgraded client",
     );
     assertEquals(
       (await lucid.utxoByUnit(clientUnit)).datum,
@@ -430,8 +482,7 @@ async function migratePopulatedClient(stakedCache: boolean) {
   }
 }
 
-Deno.test("production operator migrates a created client, populated cache, connection and channel before a signed client update", () =>
-  migratePopulatedClient(false));
-
-Deno.test("production operator preflights and migrates a created client with a staked cache before a signed client update", () =>
-  migratePopulatedClient(true));
+Deno.test("one activation preserves all bridge outputs before a signed cached client update", () =>
+  upgradePopulatedClient(false));
+Deno.test("governance replaces broken logic without moving a staked cache or its client", () =>
+  upgradePopulatedClient(true));

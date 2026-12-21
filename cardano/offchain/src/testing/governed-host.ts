@@ -26,6 +26,7 @@ export function governedHostFixture(
   clientPolicy: string,
   connectionPolicy: string,
   channelPolicy: string,
+  implementations?: string[],
 ) {
   const registryPolicy = fixtureRegistryPolicy;
   const [, authorityHash] = readValidator(
@@ -33,13 +34,19 @@ export function governedHostFixture(
     lucid,
     [registryPolicy],
   );
-  const host = readValidator("upgradeable/host_state.host_state.spend", lucid, [
-    registryPolicy,
-    1n,
-    heartbeatScheduleData(deploymentHeartbeatSchedule(lucid)),
-    authorityHash,
-    hostPolicy,
-  ]);
+  const host = implementations
+    ? readValidator("forwarding/guard.host_guard.spend", lucid, [
+      registryPolicy,
+      authorityHash,
+      hostPolicy,
+    ])
+    : readValidator("upgradeable/host_state.host_state.spend", lucid, [
+      registryPolicy,
+      1n,
+      heartbeatScheduleData(deploymentHeartbeatSchedule(lucid)),
+      authorityHash,
+      hostPolicy,
+    ]);
   const clientHash = typeof clients === "string"
     ? clients
     : (clients as Constr<Data>[]).find((r) => r.fields[2] === clientPolicy)!
@@ -75,6 +82,7 @@ export function governedHostFixture(
         address(authorityHash),
       ].map(plutusAddress),
       compatibility: "00".repeat(32),
+      implementations: implementations ?? [],
     },
     phase: "Ready",
     emergency: {

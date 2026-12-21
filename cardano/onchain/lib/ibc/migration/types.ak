@@ -1,6 +1,5 @@
 use cardano/address.{Address}
 use ibc/auth.{AuthToken}
-use ibc/core/ics_025_handler_interface/host_state.{ModuleRegistration}
 
 // Ordered roles are part of the immutable migration ABI.
 pub const host_role = 0
@@ -61,6 +60,8 @@ pub type Implementation {
   addresses: List<Address>,
   // Digest of canonical fixed-policy/script inventory and compatibility profile.
   compatibility: ByteArray,
+  // One withdrawal credential per permanent role address, in the same order.
+  implementations: List<ByteArray>,
 }
 
 pub type FixedIdentity {
@@ -86,27 +87,14 @@ pub type OperationalImplementation {
 }
 
 pub type ActiveRegistry {
-  preparing: Bool,
   restrictions: Int,
   host_policy: ByteArray,
   identity: OperationalIdentity,
   current: OperationalImplementation,
 }
 
-pub type Counts {
-  clients: Int,
-  connections: Int,
-  channels: Int,
-}
-
 pub type Proposal {
-  Replace {
-    source_generation: Int,
-    nonce: Int,
-    target: Implementation,
-    maximum: Counts,
-    escrow_inventory: ByteArray,
-  }
+  Replace { source_generation: Int, nonce: Int, target: Implementation }
   Rotate { nonce: Int, governance: Governance }
   NominateDeployer { nonce: Int, source_generation: Int, successor: ByteArray }
   RecoverClient {
@@ -120,14 +108,6 @@ pub type Proposal {
 pub type Phase {
   Ready
   Proposed { proposal: Proposal, ready_at: Int, expires_at: Int }
-  Moving {
-    target: Implementation,
-    limits: Counts,
-    next: Counts,
-    registration: ModuleRegistration,
-    escrow_remaining: ByteArray,
-    module_moved: Bool,
-  }
 }
 
 pub type Registry {
@@ -147,11 +127,7 @@ pub type RegistryRedeemer {
   Propose { proposal: Proposal, expires_at: Int }
   Cancel
   RotateAuthority
-  Begin
-  MoveCore { role: Int }
-  MoveTransferRoot
-  MoveEscrow { siblings: List<ByteArray> }
-  Activate { port_siblings: List<ByteArray> }
+  Activate
   Restrict { mask: Int }
   ProposeRestoration { mask: Int, authority: Authority, expires_at: Int }
   CancelRestoration

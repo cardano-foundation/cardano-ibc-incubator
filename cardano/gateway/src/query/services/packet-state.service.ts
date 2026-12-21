@@ -1,4 +1,4 @@
-import { BridgeMigrationInProgressError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
+import { StaleImplementationRegistryError } from '@cardano-ibc/tx-builder-runtime/migrationRuntime';
 import { GrpcFailedPreconditionException } from '../../exception/grpc_exceptions';
 import { PacketMerkleTree, receiveAcknowledgement } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { packetLane, packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
@@ -65,7 +65,7 @@ export class PacketStateService {
     try {
       await this.lucid.assertMigrationOperational();
     } catch (error) {
-      if (error instanceof BridgeMigrationInProgressError) {
+      if (error instanceof StaleImplementationRegistryError) {
         throw new GrpcFailedPreconditionException(error.message);
       }
       throw error;

@@ -35,7 +35,6 @@ pub fn validate(transaction: Transaction, registry: Registry) -> Bool {
     when registry.phase is {
       Ready -> True
       Proposed { .. } -> redeemer == EnableMintLock
-      _ -> False
     }
   if redeemer == FinalizeShutdown {
     and {

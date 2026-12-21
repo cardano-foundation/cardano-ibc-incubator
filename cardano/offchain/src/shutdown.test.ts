@@ -125,7 +125,7 @@ for (const clientMode of ["staged", "cached"] as const) {
       { length: body.certs()!.len() },
       (_, index) => body.certs()!.get(index).as_unreg_cert()!,
     );
-    assertEquals(certificates.length, clientMode === "cached" ? 6 : 3);
+    assertEquals(certificates.length, clientMode === "cached" ? 11 : 8);
     const certificate = certificates.find((entry) =>
       entry.stake_credential().as_script()!.to_hex() === credential.scriptHash
     )!;
@@ -145,7 +145,8 @@ for (const clientMode of ["staged", "cached"] as const) {
     );
     assertEquals(
       await balance(),
-      before + BigInt(clientMode === "cached" ? 6 : 3) * certificate.deposit() -
+      before +
+        BigInt(clientMode === "cached" ? 11 : 8) * certificate.deposit() -
         body.fee(),
     );
   });

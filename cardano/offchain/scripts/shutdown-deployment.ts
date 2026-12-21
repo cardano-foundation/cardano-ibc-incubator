@@ -848,6 +848,7 @@ function cachedShutdownValidators(
   const cached = deployment.cachedTendermint;
   const usesCachedClient = [
     "upgradeable/cached_client.cached_client.spend",
+    "forwarding/guard.client.spend",
   ].includes(deployment.validators.spendClient?.title) ||
     deployment.validators.updateClient?.title === CACHED_SCRIPT_TITLES.update;
   if (!cached) {
@@ -894,6 +895,8 @@ export function shutdownStakeValidators(
       : []),
     ...(cached ? CACHED_WITHDRAWAL_ROLES.map((role) => cached[role]) : []),
     recovery,
+    ...(deployment.migration?.implementations ?? []),
+    ...(deployment.migration?.retiredImplementations ?? []),
     ...(deployment.migration?.governanceAuthority
       ? [deployment.migration.governanceAuthority]
       : []),
@@ -924,6 +927,10 @@ function deploymentReferenceOutRefs(
   if (deployment.migration) {
     refs.push(
       deployment.migration.registryReference,
+      ...deployment.migration.implementations.map((v) => v.refUtxo),
+      ...(deployment.migration.retiredImplementations ?? []).map((v) =>
+        v.refUtxo
+      ),
       deployment.migration.governanceAuthority!.refUtxo,
     );
   }

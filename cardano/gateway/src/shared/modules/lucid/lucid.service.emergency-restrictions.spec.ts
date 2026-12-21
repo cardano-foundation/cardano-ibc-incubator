@@ -28,7 +28,7 @@ function fixture(initialMask: bigint) {
   const hostStateUnit = hash(8) + Buffer.from('ibc_host_state').toString('hex');
   const deployment: any = {
     migration: {
-      profile: 'cardano-ibc-compatible-v6',
+      profile: 'cardano-ibc-forwarding-v1',
       registryUnit,
       registryAddress: scriptAddress(10),
       generation: '1',
@@ -50,6 +50,10 @@ function fixture(initialMask: bigint) {
     },
     modules: { transfer: { address: addresses[4] } },
   };
+  const logic = ['450100002499', '450100002599'].map((script, outputIndex) => ({
+    txHash: 'ab'.repeat(32), outputIndex, address: scriptAddress(15), assets: { lovelace: 5_000_000n },
+    scriptRef: { type: 'PlutusV3' as const, script },
+  }));
   const registryUtxo = () => ({
     txHash: '99'.repeat(32),
     outputIndex: 0,
@@ -62,7 +66,7 @@ function fixture(initialMask: bigint) {
         record(hash(11), hash(12), hash(13), hash(14), rawAddress(15)),
         record([hash(16)], 1n, 86_400_000n),
         0n,
-        record(1n, [1, 2, 3, 4, 5].map(rawAddress), compatibility),
+        record(1n, [1, 2, 3, 4, 5].map(rawAddress), compatibility, [...logic.map(u => Lucid.validatorToScriptHash(u.scriptRef)), hash(22), hash(23), hash(24)]),
         new Lucid.Constr(0, []),
         record(record([hash(17)], 1n), 0n, mask, new Lucid.Constr(1, [])),
         hash(19),
@@ -80,7 +84,7 @@ function fixture(initialMask: bigint) {
   const lucid: any = {
     config: () => ({ network: 'Custom' }),
     utxoByUnit: jest.fn(async () => registryUtxo()),
-    utxosAt: jest.fn(async () => [hostStateUtxo]),
+    utxosAt: jest.fn(async (address) => address === scriptAddress(15) ? logic : [hostStateUtxo]),
     newTx: jest.fn(() => txBuilder()),
   };
   const service: any = Object.create(LucidService.prototype);
@@ -126,7 +130,7 @@ function fixture(initialMask: bigint) {
 }
 
 describe('Gateway emergency restriction wiring', () => {
-  const clientUtxo: any = { txHash: '77'.repeat(32), outputIndex: 0, assets: { client: 1n }, datum: 'client' };
+  const clientUtxo: any = { address: scriptAddress(2), txHash: '77'.repeat(32), outputIndex: 0, assets: { client: 1n }, datum: 'client' };
 
   it.each([1n, 9n])('builds client maintenance and heartbeat transactions under restriction mask %s', async (mask) => {
     const test = fixture(mask);

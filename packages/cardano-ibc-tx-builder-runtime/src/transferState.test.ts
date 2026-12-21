@@ -10,6 +10,7 @@ import { encodeChannelDatum, initialChannelUpgradeState } from './channelDatum';
 
 const manifest = JSON.parse(readFileSync(join(__dirname,
   '../../../manifests/preview/cardano-preview-bridge-manifest.json'), 'utf8'));
+manifest.migration.profile = 'cardano-ibc-forwarding-v1';
 const { packet_state: packet, validators } = manifest;
 const { Data, fromText, Constr } = Lucid;
 const transfer = fromText('transfer');

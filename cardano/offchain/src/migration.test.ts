@@ -1,5 +1,4 @@
 import { nextHeartbeatTime } from "../../../packages/cardano-ibc-tx-builder-runtime/src/heartbeatSchedule.ts";
-import { TransferModuleDatum } from "../types/plutus/TransferModuleDatum.ts";
 import {
   assert,
   assertEquals,
@@ -7,10 +6,7 @@ import {
   assertRejects,
 } from "@std/assert";
 import {
-  applyDoubleCborEncoding,
-  Constr,
   Data,
-  fromText,
   getAddressDetails,
   Lucid,
   PROTOCOL_PARAMETERS_DEFAULT,
@@ -33,13 +29,8 @@ import {
   buildMigrationTransaction,
   readRegistry,
 } from "./migration-transactions.ts";
-import { generateIdentifierTokenName, generateTokenName } from "./utils.ts";
+import { generateIdentifierTokenName } from "./utils.ts";
 import {
-  encodeValidatorCache,
-  validatorCacheToken,
-} from "./tendermint-cache.ts";
-import {
-  bech32Address,
   Proposal,
   Registry,
   RegistryRedeemer,
@@ -59,7 +50,10 @@ import {
   migrationReference,
   withMigrationReference,
 } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
-import { verifyAndInstallMigration } from "./migration-operations.ts";
+import {
+  publishMigration,
+  verifyAndInstallMigration,
+} from "./migration-operations.ts";
 import { HostStateRedeemer } from "../types/plutus/HostStateRedeemer.ts";
 import {
   HostStateDatum,
@@ -200,9 +194,12 @@ function replacement(
         Replace: {
           source_generation: 1n,
           nonce: 1n,
-          target: context.successor.implementation,
-          maximum: { clients: 4n, connections: 2n, channels: 4n },
-          escrow_inventory: "00".repeat(32),
+          target: {
+            ...context.successor.implementation,
+            implementations: [
+              ...context.successor.implementation.implementations,
+            ].reverse(),
+          },
         },
       },
       expires_at: BigInt(START + 3 * 86_400_000),
@@ -233,7 +230,7 @@ Deno.test("upgrade profile round-trips the full registry and retains policies ac
     moduleToken,
   );
   for (let index = 0; index < 5; index++) {
-    assertNotEquals(
+    assertEquals(
       second.validators[index].hash,
       successor.validators[index].hash,
     );
@@ -282,6 +279,7 @@ Deno.test("upgradeable reference publication fits exact signed transactions unde
   for (
     const validator of [
       ...roleValidators(inventory.plan),
+      ...inventory.plan.implementations,
       inventory.plan.mintChannel,
     ]
   ) {
@@ -400,7 +398,7 @@ Deno.test("builder refuses premature execution and counterfeit registry identiti
         registryReference,
         validFrom: emulator.now(),
         validTo: emulator.now() + 60_000,
-      }, "Begin"),
+      }, "Activate"),
     Error,
     "delayed",
   );
@@ -520,6 +518,8 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
       lucid,
       lucid.newTx(),
       runtimeDeployment(),
+      4n,
+      [hostUtxo],
     );
     return tx.readFrom([deployment.validators.hostStateStt.refUtxo])
       .collectFrom([hostUtxo], Data.to("Heartbeat", HostStateRedeemer))
@@ -540,6 +540,12 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
   if (releasePaths.some(Boolean) && !releasePaths.every(Boolean)) {
     throw new Error("Both rehearsal successor blueprints are required");
   }
+  await assertRejects(
+    () => prepareMigration(lucid, deployment),
+    Error,
+    "No implementation hashes changed",
+  );
+  if (!releasePaths[0]) return;
   for (const generation of [2n, 3n]) {
     lucid.clearUTxOOverride();
     const releasePath = releasePaths[Number(generation - 2n)];
@@ -567,41 +573,20 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
       );
     }
     assertEquals(await tree.getRoot(), before.state.ibc_state_root);
-    const { bech32Address } = await import("../types/plutus/Migration.ts");
-    const referenceAddress = bech32Address(
-      "Custom",
-      current.identity.reference_holder,
-    );
-    for (const validator of artifact.validators) {
-      const scripts = [validator.script];
-      const { totalOutputAssets } = await buildReferenceBatchTx(
-        lucid,
-        referenceAddress,
-        scripts,
-      ).config();
-      const funding = await (await lucid.newTx().pay.ToAddress(address, {
-        lovelace: totalOutputAssets.lovelace + 1_500_000n,
-      }).complete()).sign.withWallet().complete();
-      const hash = await funding.submit();
+    const startingHost = await lucid.utxoByUnit(hostUnit);
+    const timing = () => ({
+      validFrom: emulator.now(),
+      validTo: emulator.now() + 60_000,
+    });
+    await publishMigration(lucid, deployment, artifact, async (request) => {
+      const anchor = "build" in request && request.anchor
+        ? (await lucid.utxosByOutRef([request.anchor]))[0]
+        : undefined;
+      const signed = "build" in request ? await request.build(anchor) : request;
+      const hash = await signed.submit();
       lucid.clearUTxOOverride();
-      const dedicated = (await lucid.wallet().getUtxos()).find((utxo) =>
-        utxo.txHash === hash &&
-        utxo.assets.lovelace === totalOutputAssets.lovelace + 1_500_000n
-      )!;
-      const { signedTx } = await completeReferenceBatchTx(
-        lucid,
-        referenceAddress,
-        scripts,
-        { utxo: dedicated, leftoverAsFee: true },
-      );
-      console.log(
-        `successor generation ${generation} ${validator.title}: ${
-          signedTx.toCBOR().length / 2
-        } signed publication bytes`,
-      );
-      await signedTx.submit();
-      lucid.clearUTxOOverride();
-    }
+      return hash;
+    }, () => Promise.resolve(timing()));
     const approvalTiming = () => ({
       validFrom: emulator.now(),
       validTo: emulator.now() + 60_000,
@@ -622,33 +607,20 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
     lucid.clearUTxOOverride();
     assertNotEquals(
       (await lucid.utxoByUnit(hostUnit)).txHash,
-      artifact.preparedHost.txHash,
+      startingHost.txHash,
     );
     // Provider fault injection is only a preflight regression, not evidence of
     // creating incompatible state through the ordinary validators.
     const lookup = lucid.utxoByUnit.bind(lucid);
     for (
       const change of [
-        "counts",
-        "inventory",
         "authority",
         "generation",
       ] as const
     ) {
       lucid.utxoByUnit = async (unit: string) => {
         const utxo = structuredClone(await lookup(unit));
-        if (change === "counts" && unit === hostUnit) {
-          const state = Data.from(utxo.datum!, HostStateDatum);
-          state.state.next_channel_sequence++;
-          utxo.datum = Data.to(state, HostStateDatum);
-        } else if (
-          change === "inventory" &&
-          unit === deployment.modules.transfer.identifier
-        ) {
-          const state = Data.from(utxo.datum!, TransferModuleDatum);
-          state.escrow_shard_registry_root = "ff".repeat(32);
-          utxo.datum = Data.to(state, TransferModuleDatum);
-        } else if (unit === deployment.migration!.registryUnit) {
+        if (unit === deployment.migration!.registryUnit) {
           const state = Data.from(utxo.datum!, Registry);
           if (change === "authority") {
             state.nonce += 1n;
@@ -666,11 +638,7 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
               authority,
             ]),
           Error,
-          change === "counts"
-            ? "limits are stale"
-            : change === "inventory"
-            ? "inventory is stale"
-            : "source generation is stale",
+          "source generation is stale",
         );
       } finally {
         lucid.utxoByUnit = lookup;
@@ -689,72 +657,27 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
     await (await (await approved.tx.complete({ localUPLCEval: true })).sign
       .withWallet().complete()).submit();
     assert(await migrationReference(lucid, runtimeDeployment()));
-    await assertRejects(
-      () => migrationReference(lucid, runtimeDeployment(), true),
-      Error,
-      "New state objects are paused",
-    );
-    // The same intent survives turnover between authorization and Begin.
     await (await (await heartbeat(10_000)).complete({ localUPLCEval: true }))
       .sign.withWallet().complete().then((tx) => tx.submit());
     lucid.clearUTxOOverride();
     emulator.awaitSlot(86_500);
-    let steps = 0;
-    while (true) {
-      lucid.clearUTxOOverride();
-      const step = await nextMigrationStep(lucid, deployment, artifact, {
-        validFrom: emulator.now(),
-        validTo: emulator.now() + 60_000,
-      }, await tree.getSiblings("ports/transfer"));
-      if (step.complete) break;
-      console.log(
-        `building migration generation ${generation}: ${
-          typeof step.action === "string"
-            ? step.action
-            : Object.keys(step.action)[0]
-        }`,
-      );
-      const signed = await (await step.tx.complete({ localUPLCEval: true }))
-        .sign.withWallet().complete();
-      console.log(
-        `generation ${generation}, ${
-          typeof step.action === "string"
-            ? step.action
-            : Object.keys(step.action)[0]
-        }: ${
-          signed.toCBOR().length / 2
-        } bytes, fee ${signed.toTransaction().body().fee()} lovelace`,
-      );
-      await signed.submit();
-      if (step.action === "Begin") {
-        await assertRejects(
-          () => migrationReference(lucid, runtimeDeployment()),
-          Error,
-          "migration is in progress",
-        );
-      }
-      assert(++steps <= 3);
-    }
-    assertEquals(steps, 3);
-    const after = Data.from(
-      (await lucid.utxoByUnit(hostUnit)).datum!,
-      HostStateDatum,
+    const unchanged = await lucid.utxoByUnit(hostUnit);
+    const step = await nextMigrationStep(lucid, deployment, artifact, timing());
+    assert(!step.complete);
+    assertEquals(step.action, "Activate");
+    const signed = await (await step.tx.complete({ localUPLCEval: true })).sign
+      .withWallet().complete();
+    await signed.submit();
+    lucid.clearUTxOOverride();
+    assert(
+      (await nextMigrationStep(lucid, deployment, artifact, timing())).complete,
     );
-    assertEquals(after.nft_policy, before.nft_policy);
-    assertEquals(after.state.version, before.state.version + 5n);
+    assertEquals(await lucid.utxoByUnit(hostUnit), unchanged);
     assertEquals(
       (await inspectMigration(lucid, deployment)).registry.current.generation,
       generation,
     );
-    assertNotEquals(
-      after.control.port_registry.get("7472616e73666572")!.module_script_hash,
-      before.control.port_registry.get("7472616e73666572")!.module_script_hash,
-    );
-    await assertRejects(
-      () => migrationReference(lucid, runtimeDeployment()),
-      Error,
-      "Stale implementation manifest",
-    );
+    assert(await migrationReference(lucid, runtimeDeployment()));
     for (
       const field of [
         "updateClient",
@@ -793,7 +716,6 @@ Deno.test("real deployment stack bootstraps an explicitly authorized upgrade-cap
       );
     }
     const expectedHeartbeatSchedule = deployment.heartbeatSchedule;
-    delete deployment.heartbeatSchedule;
     const verified = await verifyAndInstallMigration(
       lucid,
       deployment,
@@ -1041,158 +963,4 @@ Deno.test("compiled registry executes immediate separate-authority restriction a
     "emergency quorum",
   );
   await submit(await build({ Restrict: { mask: 15n } }, [authority]));
-});
-
-Deno.test("client migration preserves the cache reference script and state", async () => {
-  const evaluator = createCardanoScalusEvaluator();
-  const evaluated: Awaited<ReturnType<typeof evaluator.evaluate>>[] = [];
-  const { lucid, emulator, plan, successor, unit, utxos } = await fixture({
-    ...evaluator,
-    evaluate: async (input) => {
-      const result = await evaluator.evaluate(input);
-      evaluated.push(result);
-      return result;
-    },
-  });
-  emulator.evaluateTx = () => {
-    throw new Error("The migration must evaluate the production UPLC scripts");
-  };
-  // Seed authenticated existing state. Client admission is covered separately.
-  const seed = (utxo: UTxO) => {
-    emulator.ledger[utxo.txHash + utxo.outputIndex] = { utxo, spent: false };
-    return utxo;
-  };
-  const reference = (utxo: UTxO, script: typeof plan.mockToken.script) =>
-    seed({
-      ...utxo,
-      address: plan.referenceHolder.address,
-      assets: { lovelace: 100_000_000n },
-      scriptRef: { ...script, script: applyDoubleCborEncoding(script.script) },
-    });
-  const registry = structuredClone(plan.registry!);
-  registry.phase = {
-    Moving: {
-      target: successor.implementation,
-      limits: { clients: 1n, connections: 0n, channels: 0n },
-      next: { clients: 0n, connections: 0n, channels: 0n },
-      registration: {
-        port_token: registry.token,
-        module_token: registry.token,
-        module_script_hash: plan.spendTransferModule.hash,
-      },
-      escrow_remaining: "00".repeat(32),
-      module_moved: false,
-    },
-  };
-  const clientToken = {
-    policyId: registry.identity.client_policy,
-    name: await generateTokenName(
-      { policy_id: registry.host_policy, name: fromText("ibc_host_state") },
-      fromText("ibc_client"),
-      0n,
-    ),
-  };
-  const client: UTxO = {
-    ...utxos[0],
-    address: bech32Address("Custom", registry.current.addresses[1]),
-    assets: {
-      lovelace: 20_000_000n,
-      [clientToken.policyId + clientToken.name]: 1n,
-    },
-    datum: Data.to(
-      new Constr(0, [
-        new Constr(0, [
-          new Constr(0, [
-            fromText("testchain-1"),
-            new Constr(0, [1n, 3n]),
-            1_209_600_000_000_000n,
-            1_814_400_000_000_000n,
-            10_000_000_000n,
-            new Constr(0, [0n, 0n]),
-            new Constr(0, [0n, 1n]),
-            [],
-            [],
-          ]),
-          new Map(),
-          new Map(),
-          new Map(),
-        ]),
-        new Constr(0, [clientToken.policyId, clientToken.name]),
-        "00".repeat(32),
-      ]),
-    ),
-  };
-  const cache = {
-    clientToken,
-    token: validatorCacheToken(clientToken, plan.cacheMint.hash),
-    clientAddress: client.address,
-    records: [{ root: "ab".repeat(32), count: 4, totalPower: 100n }],
-  };
-  const cacheUtxo: UTxO = {
-    ...utxos[1],
-    address: plan.cacheSpend.address,
-    assets: {
-      lovelace: 20_000_000n,
-      [cache.token.policyId + cache.token.name]: 1n,
-    },
-    datum: encodeValidatorCache(cache),
-    scriptRef: {
-      ...plan.mockToken.script,
-      script: applyDoubleCborEncoding(plan.mockToken.script.script),
-    },
-  };
-  const { tx } = await buildMigrationTransaction(lucid, unit, {
-    registry: seed({
-      ...utxos[2],
-      address: plan.implementationRegistry!.address,
-      assets: { lovelace: 20_000_000n, [unit]: 1n },
-      datum: Data.to(registry, Registry),
-    }),
-    registryReference: reference(utxos[3], plan.implementationRegistry!.script),
-    object: seed(client),
-    objectReference: reference(utxos[4], plan.spendClient.script),
-    clientCache: {
-      utxo: seed(cacheUtxo),
-      reference: reference(utxos[5], plan.cacheSpend.script),
-      cache,
-    },
-    validFrom: START,
-    validTo: START + 1000,
-  }, { MoveCore: { role: 1n } });
-  const complete = await tx.complete({ localUPLCEval: true });
-  assert(evaluated.length > 0);
-  for (const result of evaluated) {
-    assertEquals(result.length, 3);
-    assertEquals(result.map((redeemer) => redeemer.redeemer_tag), [
-      "spend",
-      "spend",
-      "spend",
-    ]);
-    assertEquals(
-      new Set(result.map((redeemer) => redeemer.redeemer_index)).size,
-      3,
-    );
-  }
-  await (await complete.sign.withWallet().complete()).submit();
-  emulator.awaitBlock();
-  const output = await lucid.utxoByUnit(
-    cache.token.policyId + cache.token.name,
-  );
-  assert(output);
-  assert(output.scriptRef);
-  assertEquals(
-    validatorToScriptHash(output.scriptRef),
-    validatorToScriptHash(cacheUtxo.scriptRef!),
-  );
-  assertEquals(output.assets, cacheUtxo.assets);
-  assertEquals(
-    output.datum,
-    encodeValidatorCache({
-      ...cache,
-      clientAddress: bech32Address(
-        "Custom",
-        successor.implementation.addresses[1],
-      ),
-    }),
-  );
 });

@@ -98,7 +98,7 @@ async function main() {
   assert(evaluations > 0, 'Gateway must evaluate its returned transaction against compiled scripts');
   const cbor = Buffer.from(response.unsigned_tx!.value).toString('utf8');
   const returnedEvaluation = await emulator.evaluateTx(cbor);
-  assert.equal(returnedEvaluation.length, 4, 'Evaluate the returned host, client, registry and recovery scripts');
+  assert.equal(returnedEvaluation.length, 6, 'Evaluate both guards, both withdrawals, registry and recovery authority');
   const hash = lucid.fromTx(cbor).toHash();
   assert(pending.peek(hash), 'Gateway must register its pending tree update');
   process.stdout.write(cbor);

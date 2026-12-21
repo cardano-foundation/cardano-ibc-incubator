@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execute and independently account for one approved populated devnet handover.
 
-Run begin and finish in separate processes to exercise the interruption boundary.
+Activation can be retried from the authenticated registry after interruption.
 This calls production transaction builders and the real node. It never approves
 code, changes a clock, starts packet workers or infers completion from a journal.
 Gateway must be quiescent; install/export the verified manifest before settlement.
@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('phase', choices=['begin', 'finish'])
     parser.add_argument('--runtime', type=Path, required=True)
     parser.add_argument('--artifacts-dir', type=Path, required=True)
     parser.add_argument('--manifest', type=Path, required=True)
@@ -75,26 +74,12 @@ def main():
         raise RuntimeError('Observed registry belongs to another bridge')
     generation = int(registry['current']['generation'])
     phase = registry['phase']
-    witness = artifacts / f'activation-{prefix}-witness.json'
     outbox = artifacts / f'{prefix}-outbox'
     options = ['--plan', str(plan), '--outbox', str(outbox), '--submit']
-    if args.phase == 'begin':
-        if generation != args.generation - 1 or not isinstance(phase, dict) or 'Proposed' not in phase:
-            raise RuntimeError('Begin requires the canonical approved source generation')
-        # On-chain and production CLI checks enforce maturity and the exact plan.
-        run('begin', control + ['execute', *options, '--max-steps', '1'])
-        observed = inspect()
-        if not isinstance(observed['phase'], dict) or 'Moving' not in observed['phase']:
-            raise RuntimeError('Begin did not establish the canonical migration boundary')
-        capture(manifest, artifacts / f'population-moving-{prefix}.json')
-        print(json.dumps({'generation': args.generation, 'phase': 'Moving',
-                          'instruction': 'Process exits here. Inspect the paused bridge, then invoke finish separately.'}))
-        return
-
-    if generation == args.generation - 1 and isinstance(phase, dict) and 'Moving' in phase:
-        run('resume', control + ['resume', *options, '--max-steps', '20', '--port-witness', str(witness)])
+    if generation == args.generation - 1 and isinstance(phase, dict) and 'Proposed' in phase:
+        run('activate', control + ['activate', *options])
     elif not (generation == args.generation and phase == 'Ready'):
-        raise RuntimeError('Finish requires canonical Moving or the already activated target')
+        raise RuntimeError('Activation requires the approved source or already activated target')
     target = artifacts / f'manifest-{prefix}.json'
     if target.exists():
         raise RuntimeError('Verified target manifest already exists; retain it and reconcile later evidence explicitly')
@@ -102,16 +87,10 @@ def main():
     after = artifacts / f'population-after-{prefix}.json'
     capture(target, after)
     run('conservation', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-population.ts'),
-                               str(artifacts / f'population-before-{prefix}.json'), str(after), str(witness)])
-    transactions = set()
-    for log in [*evidence.glob('begin-*.log'), *evidence.glob('resume-*.log')]:
-        for line in log.read_text().splitlines():
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            if entry.get('action') in ['Begin', 'MoveCore', 'MoveTransferRoot', 'MoveEscrow', 'Activate']:
-                transactions.add(entry['transaction'])
+                               str(artifacts / f'population-before-{prefix}.json'), str(after)])
+    # A confirmation may have been lost. Derive the one activation from
+    # canonical registry custody and check it against the approved input below.
+    transactions = [json.loads(after.read_text())['registryUtxo']['txHash']]
     reports = []
     for transaction in sorted(transactions):
         report = evidence / f'{transaction}.measurement.json'
@@ -135,7 +114,7 @@ def main():
         'canonicalBlockSpan': max(blocks) - min(blocks),
         'confirmationPolicy': 'provider inclusion plus canonical output adoption; no stability-depth guarantee',
         'commandTimings': [json.loads(path.read_text()) for path in sorted(evidence.glob('*.timing.json'))],
-        'scope': 'Measured canonical Begin-to-Activate interval, including interruption; Gateway restart is additional. Local clock acceleration elsewhere is excluded.',
+        'scope': 'Single activation transaction. Approval delay and Gateway restarts are excluded.',
     }
     receipt = {'format': 'populated-migration-handover-v1', 'generation': args.generation,
                'manifest': str(target), 'transactions': sorted(transactions),

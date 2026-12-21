@@ -1556,27 +1556,17 @@ The checks include:
 - Outstanding vouchers and registered transfer shards retain their return
   dependencies. Finalization cannot discard a live transfer root.
 
-Compatible redeployment is a separate protocol. The generated and fixed Aiken
-checks in `validators/migration_adversarial.test.ak` and
-`validators/migration_packet_model.test.ak` are complemented by compiled
-`cardano/offchain/src/migration.test.ts` and `migration-accounting.test.ts`:
+A code upgrade keeps the five spending addresses and all bridge outputs in
+place. Each guard requires the current registry NFT and the selected zero
+withdrawal for its own input. The transfer role can authenticate two inputs
+when reclaiming a shard. A pending proposal leaves ordinary operations open
+subject to emergency restrictions.
 
-- Governance authorizes the exact successor implementation and addresses after
-  the configured delay. Executors cannot substitute their own contracts.
-- Each bounded move preserves authenticated identity, datum, reference script,
-  non-ADA assets and reserves. Fees and additional deposits come from the
-  executor. Pending claims cannot disappear or settle twice.
-- Activation requires all object counters and the committed escrow inventory
-  to be complete. Existing routes, voucher identities and backing survive.
-  Ordinary traffic pauses during handover and cannot bypass the migration gate.
-- A separate emergency quorum can tighten restrictions. Permission restoration
-  requires delayed governance. Shutdown or retirement cannot bypass migration
-  accounting.
-
-The operator/cache regressions and independent guard controls are also required
-by the migration CI jobs. See [compatible redeployment](state-preserving-redeployment.md)
-for retained native runs and the remaining deployment qualifications. This is
-different from replacing a channel connection or recovering a Cosmos client.
+The governance quorum approves the exact implementation hashes. After the
+delay the registry checks publication and activates the approved set in one
+transaction. No other script input may be spent. The previous implementation
+cannot block replacement. See the [architecture decision](adr/1177-aiken-forwarding-upgrades.md)
+and [operator procedure](state-preserving-redeployment.md).
 
 ## Commitment And Wire Compatibility
 

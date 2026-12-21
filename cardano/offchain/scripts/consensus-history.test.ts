@@ -21,7 +21,10 @@ import {
   generateEmulatorAccount,
   generateEmulatorAccountFromPrivateKey,
 } from "@lucid-evolution/provider";
-import { withClientRecoveryApproval } from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
+import {
+  forwardSpend,
+  withClientRecoveryApproval,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/migrationRuntime.ts";
 import { DeploymentIbcTree } from "../src/deployment.ts";
 import { generateTokenName } from "../src/utils.ts";
 import {
@@ -288,6 +291,36 @@ export async function fixture(
     { [clientPolicyId + clientName]: 1n },
     encodeStored(clientDatum),
   );
+  const logic = governedPlan.implementations.slice(0, 2).map((v) => {
+    emulator.chain[validatorToRewardAddress("Preprod", v.script)] = {
+      registeredStake: true,
+      delegation: { poolId: null, rewards: 0n },
+    };
+    return seed(
+      governedPlan.referenceHolder.address,
+      {},
+      Data.void(),
+      v.script,
+    );
+  });
+  function forwarded(h: UTxO, c?: UTxO) {
+    const tx = forwardSpend(
+      lucid.newTx(),
+      "Preprod",
+      h,
+      logic[0],
+      governedPlan.implementations[0].hash,
+    );
+    return c
+      ? forwardSpend(
+        tx,
+        "Preprod",
+        c,
+        logic[1],
+        governedPlan.implementations[1].hash,
+      )
+      : tx;
+  }
   const governedRegistry = seed(governedPlan.implementationRegistry!.address, {
     [
       governedPlan.registry!.token.policy_id + governedPlan.registry!.token.name
@@ -540,7 +573,7 @@ export async function fixture(
       Data.void(),
       governedPlan.cacheMint.script,
     );
-    const created = await lucid.newTx().readFrom([
+    const created = await forwarded(host).readFrom([
       references[0],
       references[1],
       cacheReference,
@@ -712,7 +745,7 @@ export async function fixture(
       requiredSigner =
         getAddressDetails(executor.address).paymentCredential!.hash,
     ) =>
-      lucid.newTx().readFrom([
+      forwarded(host, client).readFrom([
         substitute,
         references[0],
         references[2],
@@ -837,7 +870,7 @@ export async function fixture(
       deployment = {
         hostStateNFT: { policyId: hostPolicy, name: HOST_NAME },
         migration: {
-          profile: "cardano-ibc-compatible-v6",
+          profile: "cardano-ibc-forwarding-v1",
           registryUnit,
           registryAddress: governedPlan.implementationRegistry!.address,
           generation: "1",
@@ -1041,7 +1074,7 @@ export async function fixture(
       Data.void(),
       clientScript,
     );
-    let builder = lucid.newTx().readFrom([
+    let builder = forwarded(host, client).readFrom([
       references[0],
       updateReference,
       clientReference,
@@ -1177,7 +1210,10 @@ export async function fixture(
         ibc_state_root: await tree.getRoot(),
       },
     };
-    const replay = lucid.newTx().readFrom([
+    const replay = forwarded(
+      await lucid.utxoByUnit(hostPolicy + HOST_NAME),
+      await lucid.utxoByUnit(clientPolicyId + clientName),
+    ).readFrom([
       references[0],
       references[2],
       clientReference,
@@ -1271,7 +1307,7 @@ export async function fixture(
       Data.void(),
       clientScript,
     );
-    let builder = lucid.newTx().readFrom([
+    let builder = forwarded(host, client).readFrom([
       references[0],
       updateReference,
       clientReference,
