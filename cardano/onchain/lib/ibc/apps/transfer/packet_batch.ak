@@ -363,6 +363,10 @@ fn validate_local_packet(packet: Packet, channel: ChannelReference) -> Bool {
   }
 }
 
+// Bound time until an undelivered packet becomes eligible for timeout.
+// A remote non-receipt proof is still required, even after this deadline.
+pub const max_send_lifetime_ms = 86_400_000
+
 pub fn validate_send(
   transaction: Transaction,
   _policy: PolicyId,
@@ -406,6 +410,10 @@ pub fn validate_send(
   let latest_height = client.latest_height
   expect Some(latest_timestamp) =
     client_view.timestamp_at_height(client, latest_height)
+  let latest_timeout =
+    (
+      validator_utils.get_tx_valid_from(transaction.validity_range) + max_send_lifetime_ms
+    ) * 1_000_000
   let sequencer_input = input_at(transaction, sequencer_ref)
   expect auth.contain_auth_token(sequencer_input.output, sequencer_token)
   expect
@@ -434,7 +442,7 @@ pub fn validate_send(
     list.all(
       packets,
       fn(packet) {
-        validate_local_packet(packet, channel) && packet.timeout_timestamp > latest_timestamp && packet.timeout_timestamp > valid_to
+        validate_local_packet(packet, channel) && packet.timeout_timestamp > latest_timestamp && packet.timeout_timestamp > valid_to && packet.timeout_timestamp <= latest_timeout
       },
     )
   let assigned =

@@ -1,3 +1,4 @@
+use aiken/interval
 use cardano/address.{from_script}
 use cardano/assets
 use cardano/transaction.{
@@ -13,7 +14,8 @@ use ibc/client/ics_007_tendermint_client/height.{Height}
 use ibc/core/ics_004/types/packet.{Packet}
 use ibc/migration/types.{
   Authority, Emergency, FixedIdentity, Governance, Implementation, Phase,
-  Proposed, Ready, Registry, Replace, registry_token_name,
+  Proposed, Ready, Registry, Repair, Replace, Standard, UpgradeMode,
+  registry_token_name,
 }
 use packet_lane_batch.{OperationPolicies}
 
@@ -127,26 +129,66 @@ fn dispatch_with_registry(
       history_witness: None,
     },
     batch_policy,
-    Transaction { ..placeholder, mint, reference_inputs: [reference] },
+    Transaction {
+      ..placeholder,
+      mint,
+      reference_inputs: [reference],
+      validity_range: interval.between(10, 20),
+    },
   )
 }
 
-test packet_settlement_continues_during_upgrade_delay() {
-  let phase =
-    Proposed {
-      proposal: Replace {
-        source_generation: 1,
-        nonce: 1,
-        target: Implementation {
-          generation: 2,
-          addresses: [],
-          compatibility: #"",
-          implementations: [],
-        },
+fn pending(mode: UpgradeMode, ready_at: Int) -> Phase {
+  Proposed {
+    checked_lanes: 0,
+    proposal: Replace {
+      mode,
+      source_generation: 1,
+      nonce: 1,
+      target: Implementation {
+        generation: 2,
+        addresses: [],
+        compatibility: #"",
+        implementations: [],
       },
-      ready_at: 1,
-      expires_at: 2,
-    }
+    },
+    ready_at,
+    expires_at: 100,
+  }
+}
+
+fn send_with_proposal(mode: UpgradeMode, ready_at: Int) -> Bool {
+  dispatch_with_registry(
+    SendBatch {
+      sequencer_ref: OutputReference {
+        transaction_id: batch_policy,
+        output_index: 0,
+      },
+      intents: [],
+      packets: [],
+      lanes: [],
+    },
+    assets.from_asset(policies.send, "", 1)
+      |> assets.add(policies.send_funds, "", 1),
+    pending(mode, ready_at),
+    0,
+  )
+}
+
+test send_window_ends_before_standard_cutoff() {
+  send_with_proposal(Standard, 21)
+}
+
+test send_window_must_not_overlap_standard_cutoff() fail {
+  send_with_proposal(Standard, 15)
+}
+
+test repair_does_not_pause_new_sends() {
+  send_with_proposal(Repair, 1)
+}
+
+test packet_settlement_continues_during_drain() {
+  let phase = pending(Standard, 1)
   dispatch_with_registry(
     acknowledgement(),
     assets.from_asset(policies.acknowledge, "", 1),

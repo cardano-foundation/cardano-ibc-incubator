@@ -69,6 +69,7 @@ export interface PacketLaneDeployment {
   laneCount: number;
   voucherPolicy?: string;
   issuanceOpen?: boolean;
+  sendCutoff?: bigint;
   historyWitness?: Data;
   channel: UTxO;
   connection: UTxO;
@@ -512,6 +513,44 @@ function channelIdentity(deployment: Pick<PacketLaneDeployment, "channel">) {
   return { port, channelId, counterparty };
 }
 
+// Shared by the Gateway and standalone builder. The fixed packet policy
+// independently enforces the cutoff against the same registry NFT.
+export function packetSendCutoff(registry: UTxO): bigint | undefined {
+  const phase = decode(registry).fields[6];
+  if (!(phase instanceof Constr)) throw new Error("Invalid registry phase");
+  if (phase.index === 0) return undefined;
+  const [proposal, readyAt] = phase.fields;
+  if (phase.index !== 1 || !(proposal instanceof Constr) || typeof readyAt !== "bigint") {
+    throw new Error("Invalid pending proposal");
+  }
+  if (proposal.index !== 0) return undefined;
+  const mode = proposal.fields[3];
+  if (!(mode instanceof Constr) || ![0, 1].includes(mode.index)) {
+    throw new Error("Invalid upgrade mode");
+  }
+  return mode.index === 0 ? readyAt : undefined;
+}
+
+const latestSendTimeout = (validFrom: number) =>
+  (BigInt(validFrom) + 86_400_000n) * 1_000_000n;
+
+export function assertSendWindow(
+  cutoff: bigint | undefined,
+  timeout: bigint,
+  validFrom: number,
+  validTo: number,
+) {
+  if (cutoff !== undefined && BigInt(validTo) >= cutoff) {
+    throw new Error("Outbound transfers are draining for an upgrade. Retry after activation or cancellation.");
+  }
+  if (timeout <= BigInt(validTo) * 1_000_000n) {
+    throw new Error("Intent timeout is too early for batch validity");
+  }
+  if (timeout > latestSendTimeout(validFrom)) {
+    throw new Error("Intent timeout exceeds the 24-hour outbound limit");
+  }
+}
+
 /** Admission spends only the user's funding. It has no protocol state inputs. */
 export async function buildTransferIntent(
   lucid: LucidEvolution,
@@ -683,9 +722,7 @@ export async function buildPacketSendBatch(
       memo: toText(fields[4]),
     };
     const timeout = intent.fields[4] as bigint;
-    if (timeout <= BigInt(validTo) * 1_000_000n) {
-      throw new Error("Intent timeout is too early for batch validity");
-    }
+    assertSendWindow(deployment.sendCutoff, timeout, validFrom, validTo);
     const payload = fromText(stringifyIcs20PacketData(data));
     const sequence = firstSequence + BigInt(index);
     const packet = record(
@@ -1666,6 +1703,7 @@ export function usableTransferIntent(
   input: UTxO,
   deployment: PacketLaneDeployment,
   validTo: number,
+  validFrom?: number,
 ): boolean {
   try {
     const datum = decode(input);
@@ -1678,6 +1716,7 @@ export function usableTransferIntent(
       !/^[0-9a-f]{56}$/.test(datum.fields[2]) ||
       typeof datum.fields[4] !== "bigint" ||
       datum.fields[4] > 0xffffffffffffffffn ||
+      (validFrom !== undefined && datum.fields[4] > latestSendTimeout(validFrom)) ||
       datum.fields[4] <= BigInt(validTo) * 1_000_000n
     ) return false;
     const fields = datum.fields[3];

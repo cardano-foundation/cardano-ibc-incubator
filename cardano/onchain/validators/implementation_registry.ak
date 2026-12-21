@@ -1,6 +1,7 @@
 use aiken/builtin
 use aiken/collection/list
 use aiken/collection/pairs
+use aiken/crypto
 use aiken/primitive/bytearray
 use cardano/address.{Script}
 use cardano/assets
@@ -8,16 +9,23 @@ use cardano/transaction.{
   InlineDatum, Input, OutputReference, Spend, Transaction,
 }
 use ibc/auth.{AuthToken}
+use ibc/core/ics_004/packet_config.{
+  PacketConfig, PacketRegistry, config_token_name,
+}
+use ibc/core/ics_004/packet_lanes
+use ibc/core/ics_004/types/keys
 use ibc/core/ics_025_handler_interface/host_state.{
   HostStateDatum, host_state_token_name,
 }
 use ibc/migration/auth as migration
 use ibc/migration/types.{
-  Activate, Cancel, CancelRestoration, Emergency, ExecuteClientRecovery,
-  GraduateDeployer, NominateDeployer, Propose, ProposeEmergencyRotation,
-  ProposeRestoration, Proposed, Ready, RecoverClient, Registry, RegistryRedeemer,
-  Replace, Restoration, Restore, Restrict, Rotate, RotateAuthority, host_role,
+  Activate, Cancel, CancelRestoration, CheckLanes, Emergency,
+  ExecuteClientRecovery, GraduateDeployer, NominateDeployer, Propose,
+  ProposeEmergencyRotation, ProposeRestoration, Proposed, Ready, RecoverClient,
+  Registry, RegistryRedeemer, Repair, Replace, Restoration, Restore, Restrict,
+  Rotate, RotateAuthority, Standard, host_role,
 }
+use ibc/utils/int as int_utils
 use ibc/utils/validator_utils
 
 fn script_inputs(transaction: Transaction) -> List<Input> {
@@ -80,7 +88,33 @@ fn proposal_ready(transaction: Transaction, registry: Registry) -> Bool {
   }
 }
 
-validator implementation_registry {
+// The one-shot configuration pins the packet state policy. Its registry
+// advances exactly once for each initialized channel, including other ports.
+fn inventory(
+  tx: Transaction,
+  config_policy: ByteArray,
+  host: ByteArray,
+) -> (PacketConfig, Int) {
+  let config =
+    packet_config.reference(
+      tx,
+      AuthToken { policy_id: config_policy, name: config_token_name },
+    )
+  expect config.host_policy == host
+  let input =
+    migration.unique_input(
+      tx.reference_inputs,
+      AuthToken {
+        policy_id: config.state_policy,
+        name: packet_config.registry_token_name,
+      },
+    )
+  expect registry: PacketRegistry =
+    validator_utils.get_inline_datum(input.output)
+  (config, registry.next_channel * config.lane_count)
+}
+
+validator implementation_registry(config_policy: ByteArray) {
   spend(
     datum: Option<Registry>,
     redeemer: RegistryRedeemer,
@@ -253,7 +287,7 @@ validator implementation_registry {
         expect migration.approval_authorized(old, transaction)
         expect
           when proposal is {
-            Replace { source_generation, nonce, target } -> and {
+            Replace { source_generation, nonce, target, .. } -> and {
                 source_generation == old.current.generation,
                 nonce == old.nonce + 1,
                 target.generation == source_generation + 1,
@@ -309,7 +343,7 @@ validator implementation_registry {
         new == Registry {
           ..old,
           nonce: old.nonce + 1,
-          phase: Proposed { proposal, ready_at, expires_at },
+          phase: Proposed { proposal, ready_at, expires_at, checked_lanes: 0 },
         }
       }
       Cancel -> {
@@ -415,17 +449,66 @@ validator implementation_registry {
         expect selected == approved_substitute
         new == Registry { ..old, phase: Ready }
       }
+      CheckLanes { port, count } -> {
+        expect control_only(transaction)
+        expect proposal_ready(transaction, old)
+        expect Proposed { proposal, ready_at, expires_at, checked_lanes } =
+          old.phase
+        expect Replace { mode: Standard, .. } = proposal
+        let (config, total) =
+          inventory(transaction, config_policy, old.host_policy)
+        let start = checked_lanes % config.lane_count
+        expect count > 0 && count <= 16
+        expect
+          checked_lanes + count <= total && start + count <= config.lane_count
+        let channel =
+          keys.format_channel_identifier(
+            int_utils.to_string(checked_lanes / config.lane_count),
+          )
+        // These NFTs can only be issued for the actual port of this channel.
+        let prefix = packet_lanes.lane_token_prefix(port, channel)
+        expect
+          list.all(
+            list.range(start, start + count - 1),
+            fn(lane) {
+              let name =
+                prefix
+                  |> bytearray.concat(bytearray.from_int_big_endian(lane, 4))
+                  |> crypto.sha2_256
+              packet_config.drained_lane(transaction, config, name, lane)
+            },
+          )
+        new == Registry {
+          ..old,
+          phase: Proposed {
+            proposal,
+            ready_at,
+            expires_at,
+            checked_lanes: checked_lanes + count,
+          },
+        }
+      }
       Activate -> {
         expect control_only(transaction)
         expect migration.permitted(old.emergency.mask, 8)
         expect proposal_ready(transaction, old)
         expect Proposed {
-          proposal: Replace { source_generation, nonce, target },
+          proposal: Replace { source_generation, nonce, target, mode },
+          checked_lanes,
           ..
         } = old.phase
         expect source_generation == old.current.generation && nonce == old.nonce
-        // Activation must remain possible even if the outgoing logic rejects
-        // every spend. Only the registry is spent and no implementation runs.
+        // Re-read the live boundary so channels initialized during the scan
+        // cannot be omitted. Only a separately approved repair can skip it.
+        expect
+          when mode is {
+            Repair -> True
+            Standard -> {
+              let (_, total) =
+                inventory(transaction, config_policy, old.host_policy)
+              checked_lanes == total
+            }
+          }
         expect
           list.all(
             target.implementations,

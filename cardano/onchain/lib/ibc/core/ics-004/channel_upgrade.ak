@@ -503,29 +503,7 @@ pub fn lane_drained(context: Context, config: PacketConfig, lane: Int) -> Bool {
       |> bytearray.concat(channel_identity(context))
       |> bytearray.concat(bytearray.from_int_big_endian(lane, 4))
       |> crypto.sha2_256
-  expect Some(input) =
-    list.find(
-      context.transaction.reference_inputs,
-      fn(input) {
-        assets.has_nft(input.output.value, config.state_policy, name)
-      },
-    )
-  // PacketLaneDatum { port_id, channel_id, lane, lane_count, version, root, commitments, .. }
-  expect [_,
-    _,
-    lane_index,
-    lane_count,
-    _,
-    _,
-    commitments, ..] =
-    builtin.snd_pair(
-      builtin.un_constr_data(validator_utils.get_inline_datum(input.output)),
-    )
-  and {
-    builtin.un_i_data(lane_index) == lane,
-    builtin.un_i_data(lane_count) == config.lane_count,
-    builtin.un_map_data(commitments) == [],
-  }
+  packet_config.drained_lane(context.transaction, config, name, lane)
 }
 
 /// Flushing fixes the upgrade timeout and the next sequence this end sends.

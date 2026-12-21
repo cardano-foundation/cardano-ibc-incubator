@@ -172,6 +172,7 @@ export const loadDeploymentPlan = async (
   const implementationRegistry = load(
     "implementation_registry.implementation_registry.spend",
     "runtime",
+    bytes(packetConfig.hash),
   );
   {
     assertGovernance(inputs.migration.governance);

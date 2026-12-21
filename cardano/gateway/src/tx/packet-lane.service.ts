@@ -16,6 +16,8 @@ import { ConfigService } from '@nestjs/config';
 import type { Constr, Data, Network, TxBuilder, UTxO } from '@lucid-evolution/lucid';
 import {
   acknowledgementField,
+  assertSendWindow,
+  packetSendCutoff,
   buildLiquidityRetirement,
   FragmentedPacketLiquidityError,
   buildTransferIntent,
@@ -151,6 +153,7 @@ export class PacketLaneService {
     return {
       operations,
       issuanceOpen: host.control.shutdown === 'Active',
+      sendCutoff: packetSendCutoff(scripts[2]),
       proofVerifier,
       ...(membershipVerifier ? { membershipVerifier } : {}),
       voucherPolicy: manifest.validators.mintVoucher.scriptHash,
@@ -252,16 +255,17 @@ export class PacketLaneService {
       denom = trace.path ? `${trace.path}/${trace.base_denom}` : trace.base_denom;
     }
     if (denom === 'lovelace') denom = this.lucid.LucidImporter.fromText(denom);
-    const unsigned_tx = await this.complete(operator.signer, 'transferIntent', async () =>
-      buildTransferIntent(this.lucid.lucid, deployment, {
+    const unsigned_tx = await this.complete(operator.signer, 'transferIntent', async (from, to) => {
+      assertSendWindow(deployment.sendCutoff, operator.timeoutTimestamp, from, to);
+      return buildTransferIntent(this.lucid.lucid, deployment, {
         amount: operator.token.amount,
         assetUnit: localAssetUnit(denom, deployment),
         fullDenom: denom,
         receiver: operator.receiver,
         timeoutTimestamp: operator.timeoutTimestamp,
         memo: operator.memo,
-      }),
-    );
+      });
+    });
     return { result: 0, unsigned_tx };
   }
 
@@ -432,11 +436,16 @@ export class PacketLaneService {
     // ledger limits. Evaluate it, then retry a single funded request if needed.
     const build = (limit: number) =>
       this.complete(request.signer, 'packetBatch', async (from, to) => {
+        if (deployment.sendCutoff !== undefined && BigInt(to) >= deployment.sendCutoff) {
+          if (request.intent_tx_hash) throw new ConflictException('Outbound transfers are draining. Wait for the upgrade or cancel the funded intent.');
+          noWork = true;
+          throw new Error('Outbound transfers are draining');
+        }
         intents = pending
           .filter(
             (input) =>
               (request.intent_tx_hash || !this.deferredIntents.has(ref(input))) &&
-              usableTransferIntent(input, deployment, to),
+              usableTransferIntent(input, deployment, to, from),
           )
           .slice(0, limit);
         noWork = !intents.length;
@@ -444,7 +453,7 @@ export class PacketLaneService {
           !intents.length ||
           (request.intent_tx_hash && !intents.some((input) => input.txHash === request.intent_tx_hash))
         ) {
-          throw new Error('Requested intent is expired or cannot fund its declared transfer');
+          throw new Error('Requested intent has an invalid timeout or cannot fund its declared transfer');
         }
         return await buildPacketSendBatch(this.lucid.lucid, deployment, intents, from, to);
       });

@@ -1,3 +1,4 @@
+import { packetLaneTokenName } from "@cardano-ibc/tx-builder/dist/packet-lanes";
 import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { blake2b } from "@noble/hashes/blake2b";
@@ -200,6 +201,7 @@ export async function accountingFixture(seedNumber = 462, options: {
   channelCount?: bigint;
   channelIndex?: bigint;
   populateAllChannels?: boolean;
+  initializeLanes?: boolean;
   escrowShards?: number;
 } = {}) {
   const packetEntries = options.packetEntries ?? 2;
@@ -298,6 +300,66 @@ export async function accountingFixture(seedNumber = 462, options: {
       Data.void(),
       { ...script, script: applyDoubleCborEncoding(script.script) },
     );
+  // The operator rehearsal uses initialized transfer channels. Other
+  // accounting tests populate only the historical channel datum path.
+  const initialized = options.initializeLanes ? channelCount : 0n;
+  if (initialized && (!options.populateAllChannels || packetEntries !== 0)) {
+    throw new Error(
+      "Lane fixtures need all channels and empty channel commitments",
+    );
+  }
+  seed(
+    plan.packetConfig.address,
+    {
+      lovelace: 5_000_000n,
+      [plan.packetConfig.hash + fromText("ibc_packet_config")]: 1n,
+    },
+    Data.to(
+      record(
+        plan.packetState.hash,
+        plan.packetBatch.hash,
+        plan.packetGuard.hash,
+        BigInt(plan.packetLaneCount),
+        plan.traceRegistry.hash,
+        plan.hostNft.hash,
+      ),
+    ),
+  );
+  seed(plan.packetState.address, {
+    lovelace: 5_000_000n,
+    [plan.packetState.hash + fromText("ibc_packet_registry")]: 1n,
+  }, Data.to(record(initialized)));
+  const lanes: UTxO[] = [];
+  for (let index = 0n; index < initialized; index++) {
+    const channel = `channel-${index}`;
+    const count = plan.packetLaneCount;
+    for (let i = 0; i < count; i++) {
+      const token = plan.packetState.hash +
+        packetLaneTokenName("transfer", channel, i, count);
+      lanes.push(
+        seed(
+          plan.packetGuard.address,
+          { lovelace: 5_000_000n, [token]: 1n },
+          Data.to(
+            record(
+              fromText("transfer"),
+              fromText(channel),
+              BigInt(i),
+              BigInt(count),
+              0n,
+              EMPTY,
+              new Map(),
+              [],
+              new Map(),
+              record(0n, 0n),
+              record(0n, 0n),
+              new Map(),
+            ),
+          ),
+        ),
+      );
+    }
+  }
   const registryReference = reference(plan.implementationRegistry.script);
   if (!plan.governanceAuthority) {
     throw new Error("missing governance authority");
@@ -502,6 +564,7 @@ export async function accountingFixture(seedNumber = 462, options: {
     seed,
     reference,
     registryReference,
+    lanes,
     transferReference,
     channelReference,
     shards,

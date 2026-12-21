@@ -147,6 +147,7 @@ Deno.test("compiled governance graduates the deployer without its signature and 
       nonce: beforeRegistry.nonce + 1n,
       phase: {
         Proposed: {
+          checked_lanes: 0n,
           proposal: proposal.Propose.proposal,
           ready_at: BigInt(emulator.now() + 1000) +
             beforeRegistry.governance.delay_ms,

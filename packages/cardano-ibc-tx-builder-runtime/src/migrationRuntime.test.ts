@@ -5,6 +5,7 @@ import { normalizeBridgeManifestConfig } from './bridgeManifest';
 import { normalizeBridgeManifest } from './index';
 import assert from 'node:assert/strict';
 import { Constr, credentialToAddress, Data, type LucidEvolution, type UTxO, validatorToScriptHash, type TxBuilder } from '@lucid-evolution/lucid';
+import { assertSendWindow, packetSendCutoff } from './packetLaneTransactions';
 import { migrationReference, StaleImplementationRegistryError, type MigrationRuntimeDeployment, requireMigrationConfig, withClientRecoveryApproval } from './migrationRuntime';
 
 const hash = (n: number) => n.toString(16).padStart(2, '0').repeat(28);
@@ -30,6 +31,27 @@ function fixture(phase = 0, generation = 1n, mask = 0n) {
   const lucid = {config: () => ({network: 'Custom'}), utxoByUnit: async (unit: string) => { assert.equal(unit, registryUnit); return utxo; }} as unknown as LucidEvolution;
   return {deployment, utxo, lucid};
 }
+
+test('only standard code replacements set an outbound cutoff', () => {
+  const {utxo} = fixture();
+  assert.equal(packetSendCutoff(utxo), undefined);
+  const root = Data.from(utxo.datum!) as Constr<Data>;
+  const cutoff = (proposal: Constr<Data>) => {
+    root.fields[6] = new Constr(1, [proposal, 20_000n, 40_000n, 0n]);
+    return packetSendCutoff({...utxo, datum: Data.to(root)});
+  };
+  assert.equal(cutoff(rec(1n, 1n, root.fields[5], new Constr(0, []))), 20_000n);
+  assert.equal(cutoff(rec(1n, 1n, root.fields[5], new Constr(1, []))), undefined);
+  assert.equal(cutoff(new Constr(1, [1n, root.fields[3]])), undefined);
+});
+
+test('packet admission checks both validity bounds and the nanosecond deadline', () => {
+  const last = (10_000n + 86_400_000n) * 1_000_000n;
+  assert.doesNotThrow(() => assertSendWindow(20_000n, last, 10_000, 19_999));
+  assert.throws(() => assertSendWindow(20_000n, last, 10_000, 20_000), /draining/);
+  assert.throws(() => assertSendWindow(undefined, last + 1n, 10_000, 19_999), /24-hour/);
+  assert.throws(() => assertSendWindow(undefined, 19_999_000_000n, 10_000, 19_999), /too early/);
+});
 
 test('runtime references the exact canonical registry before and during approval', async () => {
   for (const phase of [0, 1]) {
@@ -117,7 +139,7 @@ function recoveryFixture() {
   f.utxo.address = address;
   const datum = Data.from(f.utxo.datum!) as Constr<Data>;
   datum.fields[4] = 1n;
-  datum.fields[6] = new Constr(1, [new Constr(3, [1n, 1n, rec(hash(11), 'aa'), rec(hash(11), 'bb')]), 2000n, 10000n]);
+  datum.fields[6] = new Constr(1, [new Constr(3, [1n, 1n, rec(hash(11), 'aa'), rec(hash(11), 'bb')]), 2000n, 10000n, 0n]);
   f.utxo.datum = Data.to(datum);
   const reference: UTxO = {txHash: 'bb'.repeat(32), outputIndex: 0, address: scriptAddress(15), assets: {lovelace: 10_000_000n}, scriptRef: script};
   Object.assign(f.lucid, {

@@ -26,7 +26,8 @@ use ibc/core/ics_004/types/packet.{Packet}
 use ibc/core/ics_004/types/state.{Open}
 use ibc/migration/types.{
   Activate, Authority, Emergency, FixedIdentity, Governance, Implementation,
-  Proposed, Ready, Registry, Replace, minimum_delay_ms, registry_token_name,
+  Proposed, Ready, Registry, Repair, Replace, minimum_delay_ms,
+  registry_token_name,
 }
 use implementation_registry
 
@@ -404,7 +405,9 @@ fn registry(model: Model) -> Registry {
     nonce: model.generation,
     current: implementation(model.generation),
     phase: Proposed {
+      checked_lanes: 0,
       proposal: Replace {
+        mode: Repair,
         source_generation: model.generation,
         nonce: model.generation,
         target: implementation(model.generation + 1),
@@ -476,6 +479,7 @@ fn channel_handover(model: Model, next_datum: ChannelDatum) -> Bool {
       validity_range: interval.between(1000, 2000),
     }
   implementation_registry.implementation_registry.spend(
+    hash(777),
     Some(old),
     Activate,
     reference(1),

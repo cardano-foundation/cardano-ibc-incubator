@@ -300,8 +300,21 @@ class FundingEvidence(unittest.TestCase):
                     'bootstrapWitnessCount': 0, 'minted': {}, 'feeLovelace': '20',
                     'reconstructedTransactionBytes': 100, 'memory': '10', 'steps': '10',
                     'limits': {'bytes': 1000, 'memory': 100, 'steps': 100}} for tx in ['activate']]
-        reports[0].update(inputs=[{'txHash': 'approval', 'outputIndex': 0}], outputs=[after['registryUtxo']])
+        reports[0].update(inputs=[{'txHash': 'approval', 'outputIndex': 0}], outputs=[after['registryUtxo']],
+                          executions=[{'tag': 0, 'index': '0', 'alternative': '3'}])
         self.assertEqual(funding.verify(before, after, reports)['externalPayerSpentLovelace'], '25')
+        check, activate = copy.deepcopy(reports[0]), copy.deepcopy(reports[0])
+        check['transaction'] = 'check'
+        check['outputs'][0]['txHash'] = 'check'
+        check['executions'][0]['alternative'] = '11'
+        activate['inputs'][0]['txHash'] = 'check'
+        check['feeLovelace'] = activate['feeLovelace'] = '10'
+        self.assertEqual(funding.verify(before, after, [activate, check])['transactions'], 2)
+        with self.assertRaisesRegex(ValueError, 'registry continuation'):
+            funding.verify(before, after, [activate])
+        check['executions'][0]['alternative'] = '3'
+        with self.assertRaisesRegex(ValueError, 'Unexpected registry action'):
+            funding.verify(before, after, [check, activate])
         self.assertEqual(funding.payment_key(payer), credential)
         self.assertNotEqual(payer, same_key_base_address)
         self.assertEqual(funding.payment_key(same_key_base_address), credential)

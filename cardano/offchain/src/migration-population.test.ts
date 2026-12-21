@@ -103,6 +103,7 @@ async function hostPlan(
     registryUnit: deployment.migration!.registryUnit,
     proposal: Data.to({
       Replace: {
+        mode: "Standard",
         source_generation: registry.current.generation,
         nonce: registry.nonce + 1n,
         target,

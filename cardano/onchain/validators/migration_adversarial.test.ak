@@ -56,8 +56,8 @@ use ibc/migration/types.{
   ExecuteClientRecovery, FixedIdentity, Governance, GraduateDeployer,
   Implementation, NominateDeployer, Proposal, Propose, ProposeEmergencyRotation,
   ProposeRestoration, Proposed, Ready, RecoverClient, Registry, RegistryRedeemer,
-  Replace, Restoration, Restore, Restrict, Rotate, RotateAuthority,
-  minimum_delay_ms, registry_token_name,
+  Repair, Replace, Restoration, Restore, Restrict, Rotate, RotateAuthority,
+  Standard, minimum_delay_ms, registry_token_name,
 }
 use implementation_registry
 use minting_implementation_registry
@@ -148,14 +148,19 @@ fn siblings() -> List<ByteArray> {
 }
 
 fn proposal() -> Proposal {
-  Replace { source_generation: 1, nonce: 1, target: implementation(2) }
+  Replace {
+    mode: Repair,
+    source_generation: 1,
+    nonce: 1,
+    target: implementation(2),
+  }
 }
 
 fn approved(plan: Proposal) -> Registry {
   Registry {
     ..initial(),
     nonce: 1,
-    phase: Proposed { proposal: plan, ready_at, expires_at },
+    phase: Proposed { checked_lanes: 0, proposal: plan, ready_at, expires_at },
   }
 }
 
@@ -293,6 +298,7 @@ fn transition(
 fn run(case: Case) -> Bool {
   let registry_valid =
     implementation_registry.implementation_registry.spend(
+      hash(777),
       Some(case.old),
       case.action,
       ref(1),
@@ -498,6 +504,41 @@ test approval_cannot_skip_delay() {
   !run(with_registry_output(case, new_registry(activation())))
 }
 
+test standard_approval_cannot_be_switched_to_repair() {
+  let standard =
+    Replace {
+      mode: Standard,
+      source_generation: 1,
+      nonce: 1,
+      target: implementation(2),
+    }
+  let case = propose(standard)
+  expect run(case)
+  !run(with_registry_output(case, approved(proposal())))
+}
+
+test standard_approval_cannot_seed_drain_progress() {
+  let standard =
+    Replace {
+      mode: Standard,
+      source_generation: 1,
+      nonce: 1,
+      target: implementation(2),
+    }
+  let case = propose(standard)
+  let forged =
+    Registry {
+      ..approved(standard),
+      phase: Proposed {
+        proposal: standard,
+        ready_at,
+        expires_at,
+        checked_lanes: 16,
+      },
+    }
+  !run(with_registry_output(case, forged))
+}
+
 test migration_adversarial_approval_rejects_missing_quorum() fail {
   let case = propose(proposal())
   expect
@@ -530,13 +571,15 @@ test migration_adversarial_duplicate_signature_does_not_create_quorum() fail {
 
 test migration_adversarial_approval_rejects_stale_nonce() fail {
   expect Replace { source_generation, target, .. } = proposal()
-  expect run(propose(Replace { source_generation, nonce: 0, target }))
+  expect
+    run(propose(Replace { mode: Repair, source_generation, nonce: 0, target }))
   True
 }
 
 test migration_adversarial_approval_rejects_wrong_source() fail {
   expect Replace { nonce, target, .. } = proposal()
-  expect run(propose(Replace { source_generation: 2, nonce, target }))
+  expect
+    run(propose(Replace { mode: Repair, source_generation: 2, nonce, target }))
   True
 }
 
@@ -544,17 +587,25 @@ test migration_adversarial_approval_rejects_generation_skip() fail {
   expect Replace { source_generation, nonce, .. } = proposal()
   expect
     run(
-      propose(Replace { source_generation, nonce, target: implementation(3) }),
+      propose(
+        Replace {
+          mode: Repair,
+          source_generation,
+          nonce,
+          target: implementation(3),
+        },
+      ),
     )
   True
 }
 
 test migration_adversarial_approval_rejects_dependency_digest_substitution() fail {
-  expect Replace { source_generation, nonce, target } = proposal()
+  expect Replace { source_generation, nonce, target, .. } = proposal()
   expect
     run(
       propose(
         Replace {
+          mode: Repair,
           source_generation,
           nonce,
           target: Implementation { ..target, compatibility: tree.empty_hash },
@@ -565,12 +616,13 @@ test migration_adversarial_approval_rejects_dependency_digest_substitution() fai
 }
 
 test migration_adversarial_approval_rejects_changed_role_address() fail {
-  expect Replace { source_generation, nonce, target } = proposal()
+  expect Replace { source_generation, nonce, target, .. } = proposal()
   expect [_, ..rest] = target.addresses
   expect
     run(
       propose(
         Replace {
+          mode: Repair,
           source_generation,
           nonce,
           target: Implementation {
@@ -593,6 +645,7 @@ test migration_adversarial_approval_rejects_reduced_delay_in_output() fail {
         Registry {
           ..new,
           phase: Proposed {
+            checked_lanes: 0,
             proposal: proposal(),
             ready_at: approval_upper,
             expires_at,

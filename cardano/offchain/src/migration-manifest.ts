@@ -51,6 +51,7 @@ export async function assertBaselineAliases(plan: DeploymentPlan) {
   }
   visit(plan);
   const expectedAliases: Record<string, string> = {
+    packetConfig: "packet_config.mint_packet_config.mint",
     updateClient: "update_staged_client.update_staged_client.withdraw",
     sessionSpend:
       "spending_tendermint_update_session.spend_tendermint_update_session.spend",

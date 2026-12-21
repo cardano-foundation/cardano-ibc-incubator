@@ -25,6 +25,7 @@ export type MigrationInputs = {
   object?: UTxO;
   objectReference?: UTxO;
   successorReferences?: UTxO[];
+  drain?: { references: UTxO[]; total: bigint };
   validFrom: number;
   validTo: number;
   signers?: string[];
@@ -282,7 +283,12 @@ export async function buildMigrationTransaction(
     }
     next.nonce++;
     next.phase = {
-      Proposed: { proposal, ready_at, expires_at: action.Propose.expires_at },
+      Proposed: {
+        proposal,
+        ready_at,
+        expires_at: action.Propose.expires_at,
+        checked_lanes: 0n,
+      },
     };
   } else if (action === "Cancel") {
     if (typeof old.phase !== "object" || !("Proposed" in old.phase)) {
@@ -330,14 +336,33 @@ export async function buildMigrationTransaction(
     objectDatum = Data.to(host, HostStateDatum, { canonical: true });
     destination = object.address;
     next.phase = "Ready";
+  } else if (typeof action === "object" && "CheckLanes" in action) {
+    const approval = ready();
+    const { count } = action.CheckLanes;
+    if (
+      !("Replace" in approval.proposal) ||
+      approval.proposal.Replace.mode !== "Standard" ||
+      !inputs.drain || count < 1n || count > 16n ||
+      approval.checked_lanes + count > inputs.drain.total
+    ) throw new Error("Invalid standard upgrade lane check");
+    references.push(...inputs.drain.references);
+    next.phase = {
+      Proposed: { ...approval, checked_lanes: approval.checked_lanes + count },
+    };
   } else if (action === "Activate") {
-    const { proposal } = ready();
+    const { proposal, checked_lanes } = ready();
     if (!("Replace" in proposal)) {
       throw new Error("Pending proposal is not a code upgrade");
     }
     const { target, source_generation, nonce } = proposal.Replace;
     if (source_generation !== old.current.generation || nonce !== old.nonce) {
       throw new Error("Stale proposal");
+    }
+    if (proposal.Replace.mode === "Standard") {
+      if (!inputs.drain || checked_lanes !== inputs.drain.total) {
+        throw new Error("Standard activation requires a complete packet drain");
+      }
+      references.push(...inputs.drain.references);
     }
     for (const hash of target.implementations) {
       const script = inputs.successorReferences?.find((ref) =>

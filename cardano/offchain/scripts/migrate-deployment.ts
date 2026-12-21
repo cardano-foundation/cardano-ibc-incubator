@@ -15,6 +15,7 @@ import {
   type MigrationArtifact,
   nextMigrationStep,
   prepareMigration,
+  validateMigrationArtifact,
 } from "../src/migration.ts";
 import {
   migrationArtifactDigest,
@@ -57,6 +58,7 @@ export function parseMigrationArgs(args: string[]) {
   }
   const flags: Record<string, string> = {};
   const allowed = new Set([
+    "mode",
     "mask",
     "emergency-authority",
     "manifest",
@@ -86,6 +88,14 @@ export function parseMigrationArgs(args: string[]) {
       }
       flags[key] = value;
     }
+  }
+  if (
+    flags.mode && (!["prepare", "authorize"].includes(command) ||
+      !["standard", "repair"].includes(flags.mode))
+  ) {
+    throw new Error(
+      "--mode standard or --mode repair is only available for prepare and authorize",
+    );
   }
   if (!flags.manifest) {
     throw new Error(
@@ -295,10 +305,12 @@ export async function main(args = Deno.args) {
       lucid,
       deployment,
       await readJson<SuccessorBlueprint>(flags.blueprint),
+      flags.mode === "repair" ? "Repair" : "Standard",
     );
     await writeJson(flags.out, artifact);
     console.log(canonicalMigrationJson({
       path: flags.out,
+      mode: flags.mode ?? "standard",
       sha256: await migrationArtifactDigest(artifact),
       instruction:
         "Review all five applied scripts, complete addresses and the compatibility boundary; back up this artifact before approval.",
@@ -485,8 +497,16 @@ export async function main(args = Deno.args) {
     return;
   }
   const artifact = await readJson<MigrationArtifact>(flags.plan);
+  const mode = validateMigrationArtifact(lucid, observed.registry, artifact)
+    .mode.toLowerCase();
+  if (command === "authorize" && (flags.mode ?? "standard") !== mode) {
+    throw new Error(
+      "Upgrade mode differs from the reviewed plan. A repair skips draining and requires explicit --mode repair at approval.",
+    );
+  }
   console.log(
     canonicalMigrationJson({
+      mode,
       planSha256: await migrationArtifactDigest(artifact),
     }),
   );
@@ -525,17 +545,25 @@ export async function main(args = Deno.args) {
     console.log(canonicalMigrationJson(verified.evidence));
     return;
   }
-  const step = await nextMigrationStep(
-    lucid,
-    deployment,
-    artifact,
-    await timing(),
-  );
-  if (step.complete) {
-    console.log("Already activated. Run verify to export the manifest.");
-    return;
+  // Confirm each checkpoint before reading the next prefix. An interrupted
+  // executor or an offline signer can resume from the canonical registry.
+  for (;;) {
+    const step = await nextMigrationStep(
+      lucid,
+      deployment,
+      artifact,
+      await timing(),
+    );
+    if (step.complete) {
+      console.log("Already activated. Run verify to export the manifest.");
+      return;
+    }
+    await emit(
+      step.tx,
+      step.action === "Activate" ? "activate" : "check-lanes",
+    );
+    if (!flags.submit || step.action === "Activate") return;
   }
-  await emit(step.tx, "activate");
 }
 
 if (import.meta.main) {

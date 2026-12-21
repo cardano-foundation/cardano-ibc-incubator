@@ -1421,7 +1421,8 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
       denom = trace.path ? `${trace.path}/${trace.baseDenom}` : trace.baseDenom;
     }
     if (denom === 'lovelace') denom = Buffer.from(denom).toString('hex');
-    const { buildTransferIntent, localAssetUnit } = await import('./packetLaneTransactions');
+    const { buildTransferIntent, localAssetUnit, packetSendCutoff, assertSendWindow } = await import('./packetLaneTransactions');
+    const registry = await context.lucidService.findUtxoByUnit(context.deployment.migration.registryUnit);
     const unsignedTx = await buildTransferIntent(context.lucid, { channel, guardAddress: packetState.guardAddress }, {
       assetUnit: localAssetUnit(denom, { voucherPolicy: context.deployment.validators.mintVoucher.scriptHash }),
       fullDenom: denom,
@@ -1433,6 +1434,7 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     const walletOverride = { address: sendPacketOperator.signer, utxos: initialWalletUtxos };
 
     const { currentSlot, validFromTime, validToSlot, validToTime } = await timed(logger, scope, 'compute validity window', () => computeTxValidityWindow(context));
+    assertSendWindow(packetSendCutoff(registry), sendPacketOperator.timeoutTimestamp, validFromTime, validToTime);
     if (currentSlot > validToSlot) {
       throw new Error('sendPacket failed: tx time invalid');
     }

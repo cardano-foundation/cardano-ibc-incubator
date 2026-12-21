@@ -4,7 +4,6 @@ for (const shards of [2, 8, 32, 128, 512]) {
   const result = await runOperatorPopulation(
     shards,
     shards === 512 ? 8 : 1,
-    32,
   );
   console.log(JSON.stringify(result));
   results.push(result);
@@ -14,7 +13,7 @@ await Deno.writeTextFile(
   JSON.stringify(
     {
       scope:
-        "Compiled approval and activation with seeded bridge state and published scripts. Excludes publication costs and network confirmation time.",
+        "Compiled approval, drain checks and activation with seeded bridge state and published scripts. Excludes publication costs and network confirmation time.",
       results,
     },
     null,

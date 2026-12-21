@@ -1564,13 +1564,20 @@ The checks include:
 A code upgrade keeps the five spending addresses and all bridge outputs in
 place. Each guard requires the current registry NFT and the selected zero
 withdrawal for its own input. The transfer role can authenticate two inputs
-when reclaiming a shard. A pending proposal leaves ordinary operations open
-subject to emergency restrictions.
+when reclaiming a shard. Governance signs the mode and exact implementation hashes.
 
-The governance quorum approves the exact implementation hashes. After the
-delay the registry checks publication and activates the approved set in one
-transaction. No other script input may be spent. The previous implementation
-cannot block replacement. See the [architecture decision](adr/1177-aiken-forwarding-upgrades.md)
+Once the delay ends, a standard upgrade blocks new outbound ICS-20 packets.
+Each send must expire before the cutoff and sets a packet timeout at most
+24 hours after the start of its validity interval. Settlement and incoming
+packets continue subject to emergency restrictions. Each checkpoint proves
+the next contiguous group of lane NFTs has no packet commitments. Activation
+requires coverage of every lane in the current packet registry. Cancelling a
+proposal discards its progress.
+
+A separately approved repair uses the same delay and can activate with packets
+outstanding. Both modes require the five published scripts. Each checkpoint
+and activation spends only the registry and funding inputs.
+See the [architecture decision](adr/1177-aiken-forwarding-upgrades.md)
 and [operator procedure](state-preserving-redeployment.md).
 
 ## Commitment And Wire Compatibility
