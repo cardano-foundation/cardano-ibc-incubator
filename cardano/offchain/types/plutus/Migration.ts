@@ -115,6 +115,7 @@ export const ProposalSchema = Data.Enum([
       source_generation: Data.Integer(),
       nonce: Data.Integer(),
       target: ImplementationSchema,
+      mode: Data.Enum([Data.Literal("Standard"), Data.Literal("Repair")]),
     }),
   }),
   Data.Object({
@@ -148,6 +149,7 @@ export const PhaseSchema = Data.Enum([
       proposal: ProposalSchema,
       ready_at: Data.Integer(),
       expires_at: Data.Integer(),
+      checked_lanes: Data.Integer(),
     }),
   }),
 ]);
@@ -198,6 +200,9 @@ export const RegistryRedeemerSchema = Data.Enum([
   }),
   Data.Literal("GraduateDeployer"),
   Data.Literal("ExecuteClientRecovery"),
+  Data.Object({
+    CheckLanes: Data.Object({ port: Data.Bytes(), count: Data.Integer() }),
+  }),
 ]);
 export type RegistryRedeemer = Data.Static<typeof RegistryRedeemerSchema>;
 export const RegistryRedeemer =

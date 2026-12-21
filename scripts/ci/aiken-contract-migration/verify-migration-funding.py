@@ -60,7 +60,7 @@ def verify(before, after, reports):
                 'A holder is the executor')
         require(old['credential'] not in snapshot['registry']['governance']['signers'],
                 'Executor has governance authority')
-    require(len(reports) == 1, 'Expected exactly one activation')
+    require(reports, 'Missing activation')
     hashes = {report['transaction'] for report in reports}
     require(len(hashes) == len(reports), 'Duplicate migration transaction')
     require(after['registryUtxo']['txHash'] in hashes, 'Report omits the registry continuation')
@@ -75,6 +75,14 @@ def verify(before, after, reports):
         matches = [r for r in remaining if cursor in [outref(i) for i in r['inputs']]]
         require(len(matches) == 1, 'Missing or ambiguous canonical registry continuation')
         report = matches[0]
+        # RegistryRedeemer.Activate is constructor 3 and CheckLanes is 11.
+        # Every earlier transaction must certify lanes for the same proposal.
+        executions = report['executions']
+        action = '3' if len(remaining) == 1 else '11'
+        require(len(executions) == 1 and executions[0]['tag'] == 0 and
+                executions[0]['alternative'] == action and
+                outref(report['inputs'][int(executions[0]['index'])]) == cursor,
+                'Unexpected registry action during handover')
         destinations = [o for o in report['outputs'] if int(o['assets'].get(unit, 0)) != 0]
         require(len(destinations) == 1 and int(destinations[0]['assets'][unit]) == 1 and
                 destinations[0]['txHash'] == report['transaction'] and
@@ -129,7 +137,7 @@ def verify(before, after, reports):
         require(int(successor['assets']['lovelace']) >= int(original['assets']['lovelace']), 'Per-object infrastructure decrease')
     require(old_objects == new_objects, 'Activation changed bridge custody')
     require(not {outref(o['utxo']) for o in before['objects']}.intersection(
-        outref(i) for i in reports[0]['inputs']), 'Activation spent a bridge object')
+        outref(i) for report in reports for i in report['inputs']), 'Activation spent a bridge object')
     increase = deposits(after) - deposits(before)
     require(increase >= 0, 'Infrastructure deposits decreased')
     spent = wallet_ada(old) - wallet_ada(new)

@@ -455,7 +455,7 @@ export async function checkShutdownDrain(
             fromText("cosmos1receiver"),
             fromText("shutdown"),
           ),
-          BigInt(emulator.now() + 7 * 86_400_000) * 1_000_000n,
+          BigInt(emulator.now() + 86_400_000) * 1_000_000n,
         ),
       ),
     );

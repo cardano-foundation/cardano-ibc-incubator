@@ -27,6 +27,7 @@ import {
   readRegistry,
 } from "./migration-transactions.ts";
 import { type DeploymentTemplate } from "./utils.ts";
+import { nextDrainCheck } from "./migration-drain.ts";
 import { assertBaselineAliases } from "./migration-manifest.ts";
 
 export type MigrationArtifact = {
@@ -163,6 +164,7 @@ export async function prepareMigration(
   lucid: LucidEvolution,
   deployment: DeploymentTemplate,
   successorBlueprint?: SuccessorBlueprint,
+  mode: "Standard" | "Repair" = "Standard",
 ): Promise<MigrationArtifact> {
   const { registry, baseline } = await inspectMigration(lucid, deployment);
   if (registry.phase !== "Ready") {
@@ -191,6 +193,7 @@ export async function prepareMigration(
   }
   const proposal: Proposal = {
     Replace: {
+      mode,
       source_generation: registry.current.generation,
       nonce: registry.nonce + 1n,
       target: successor.implementation,
@@ -359,6 +362,36 @@ export async function nextMigrationStep(
     Data.to(registry.phase.Proposed.proposal, Proposal) !== artifact.proposal
   ) {
     throw new Error("The pending proposal differs from the reviewed upgrade");
+  }
+  if (approved.mode === "Standard") {
+    const pending = registry.phase.Proposed;
+    if (
+      BigInt(timing.validFrom) < pending.ready_at ||
+      BigInt(timing.validTo) > pending.expires_at
+    ) {
+      throw new Error("Approval is delayed or expired");
+    }
+    const drain = await nextDrainCheck(
+      lucid,
+      registry,
+      baseline.packetConfig.hash,
+      pending.checked_lanes,
+    );
+    inputs.drain = drain;
+    if (drain.action) {
+      const { tx, next } = await buildMigrationTransaction(
+        lucid,
+        artifact.registryUnit,
+        inputs,
+        drain.action,
+      );
+      return {
+        complete: false as const,
+        action: "CheckLanes" as const,
+        tx,
+        next,
+      };
+    }
   }
   inputs.successorReferences = await Promise.all(
     approved.target.implementations.map((hash) =>

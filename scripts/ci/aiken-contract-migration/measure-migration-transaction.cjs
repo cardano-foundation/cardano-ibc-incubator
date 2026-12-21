@@ -124,12 +124,12 @@ async function main() {
         const keys = map.keys();
         for (let i = 0; i < keys.len(); i++) {
           const key = keys.get(i), value = map.get(key), units = value.ex_units();
-          executions.push({ tag: key.tag(), index: key.index().toString(), memory: units.mem().toString(), steps: units.steps().toString() });
+          executions.push({ alternative: value.data().as_constr_plutus_data()?.alternative().toString(), tag: key.tag(), index: key.index().toString(), memory: units.mem().toString(), steps: units.steps().toString() });
         }
       } else if (array) {
         for (let i = 0; i < array.len(); i++) {
           const value = array.get(i), units = value.ex_units();
-          executions.push({ tag: value.tag(), index: value.index().toString(), memory: units.mem().toString(), steps: units.steps().toString() });
+          executions.push({ alternative: value.data().as_constr_plutus_data()?.alternative().toString(), tag: value.tag(), index: value.index().toString(), memory: units.mem().toString(), steps: units.steps().toString() });
         }
       } else throw new Error('Unsupported redeemer encoding');
     }

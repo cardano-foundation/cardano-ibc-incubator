@@ -1,4 +1,4 @@
-/** Offline, compiled single-step costs at explicit retained protocol parameters.
+/** Offline, compiled standard upgrade costs at explicit retained protocol parameters.
  * State/NFTs are seeded: this is not evidence of their creation or a populated
  * lifecycle. The real node rehearsal supplies those independent checks. */
 import type { ProtocolParameters } from "@lucid-evolution/lucid";
@@ -66,7 +66,7 @@ const parameters: ProtocolParameters = {
 };
 const measurements = [];
 for (const shards of [2, 32, 512]) {
-  measurements.push(await runOperatorPopulation(shards, 8, 32, parameters));
+  measurements.push(await runOperatorPopulation(shards, 8, parameters));
 }
 const digest = Array.from(
   new Uint8Array(

@@ -18,6 +18,7 @@ import {
 
 jest.mock('@cardano-ibc/tx-builder-runtime/packetLaneTransactions', () => ({
   ...jest.requireActual('@cardano-ibc/tx-builder-runtime/packetLaneTransactions'),
+  packetSendCutoff: jest.fn(),
   buildPacketSendBatch: jest.fn(),
   buildPacketAcknowledgementBatch: jest.fn(),
   buildTransferIntentCancellation: jest.fn(),
@@ -168,6 +169,13 @@ describe('default funded packet batches', () => {
       proof_acked: new Uint8Array([1]),
     }),
   ).finish();
+
+  it('pauses automatic batches and explains why a funded intent is waiting during a drain', async () => {
+    jest.mocked(service.deployment).mockResolvedValue({ guardAddress: 'guard', sendCutoff: 1000n } as any);
+    await expect(service.batch({ ...request, intent_tx_hash: '' })).resolves.toEqual({ stage: 'idle', intent_tx_hashes: [] });
+    await expect(service.batch(request)).rejects.toThrow('Outbound transfers are draining');
+    expect(buildPacketSendBatch).not.toHaveBeenCalled();
+  });
 
   it('builds two already ready acknowledgements in one transaction', async () => {
     jest.spyOn(service as any, 'packet').mockReturnValue({});

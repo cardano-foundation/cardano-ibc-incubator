@@ -1,3 +1,4 @@
+use aiken/builtin
 use aiken/collection/list
 use cardano/address.{Script}
 use cardano/assets.{PolicyId}
@@ -6,8 +7,44 @@ use ibc/apps/transfer/packet_batch.{
   Acknowledge, AcknowledgeBatch, AuthorizedOperation, Consolidate, Receive,
   Reject, RetireEmpty, RetireLanes, SendBatch, Timeout, TimeoutOnClose,
 }
+use ibc/auth.{AuthToken}
 use ibc/migration/auth as migration
+use ibc/migration/types.{
+  Phase, Proposed, Replace, Standard, registry_token_name,
+}
 use ibc/utils/validator_utils
+
+// Only the authenticated registry reference can select a proposal. A send
+// whose validity overlaps the cutoff could be included too late.
+fn packet_allowed(tx: Transaction, policy: PolicyId, sending: Bool) -> Bool {
+  let input =
+    migration.unique_input(
+      tx.reference_inputs,
+      AuthToken { policy_id: policy, name: registry_token_name },
+    )
+  expect [_,
+    _,
+    _,
+    _,
+    _,
+    _,
+    phase_data,
+    emergency,
+    _] =
+    builtin.un_constr_data(validator_utils.get_inline_datum(input.output)).2nd
+  expect [_, _, mask, _] = builtin.un_constr_data(emergency).2nd
+  expect migration.permitted(builtin.un_i_data(mask), 1)
+  if sending {
+    expect phase: Phase = phase_data
+    when phase is {
+      Proposed { proposal: Replace { mode: Standard, .. }, ready_at, .. } ->
+        validator_utils.get_tx_valid_to(tx.validity_range) < ready_at
+      _ -> True
+    }
+  } else {
+    True
+  }
+}
 
 // Canonical transfer packet execution. Channel configuration is read by NFT.
 pub type OperationPolicies {
@@ -35,11 +72,10 @@ validator packet_lane_batch(
     expect authorized.channel_token.policy_id == channel_policy
     // Terminal lane retirement is authorized separately by the shutdown validator.
     expect
-      if authorized.operation != RetireLanes {
-        let registry = migration.active_registry(transaction, registry_policy)
-        migration.permitted(registry.restrictions, 1)
-      } else {
-        True
+      when authorized.operation is {
+        RetireLanes -> True
+        SendBatch { .. } -> packet_allowed(transaction, registry_policy, True)
+        _ -> packet_allowed(transaction, registry_policy, False)
       }
     let delegate =
       when authorized.operation is {

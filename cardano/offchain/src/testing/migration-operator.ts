@@ -18,19 +18,19 @@ import {
 } from "../migration.ts";
 import type { DeploymentTemplate } from "../utils.ts";
 
-/** The population and published scripts are seeded. Both registry transactions
+/** The population and published scripts are seeded. All registry transactions
  * use the production builders and execute compiled validators. */
 export async function runOperatorPopulation(
   shards: number,
   channels = 1,
-  packetEntries = 2,
   protocolParameters?: ProtocolParameters,
 ) {
   const f = await accountingFixture(462, {
     escrowShards: shards,
     channelCount: BigInt(channels),
     populateAllChannels: true,
-    packetEntries,
+    packetEntries: 0,
+    initializeLanes: true,
     protocolParameters,
   });
   const { lucid, emulator, plan } = f;
@@ -73,7 +73,7 @@ export async function runOperatorPopulation(
       registryUnit: f.registryUnit,
       validators,
       proposal: Data.to({
-        Replace: { source_generation: 1n, nonce: 1n, target },
+        Replace: { mode: "Standard", source_generation: 1n, nonce: 1n, target },
       }, Proposal),
     };
   }
@@ -88,6 +88,7 @@ export async function runOperatorPopulation(
     f.host,
     f.root,
     ...f.channels,
+    ...f.lanes,
     ...f.shards.map((s) => s.utxo),
   ]);
   const snapshot = async () =>
@@ -123,19 +124,24 @@ export async function runOperatorPopulation(
   const authorize = await submit(approval.tx);
   await snapshot();
   emulator.awaitSlot(86_500);
+  const checkpoints = [];
+  for (let channel = 0; channel < channels; channel++) {
+    const step = await nextMigrationStep(lucid, deployment, artifact, timing());
+    assert(!step.complete && step.action === "CheckLanes");
+    // Discard the unsigned transaction and retry from the canonical NFT.
+    const retry = await nextMigrationStep(
+      lucid,
+      deployment,
+      structuredClone(artifact),
+      timing(),
+    );
+    assert(!retry.complete && retry.action === "CheckLanes");
+    assertEquals(retry.next, step.next);
+    checkpoints.push(await submit(retry.tx));
+  }
   const step = await nextMigrationStep(lucid, deployment, artifact, timing());
-  assert(!step.complete);
-  // Lose the first unsigned transaction. A fresh read must reproduce the same
-  // activation without a local cursor, inventory, or state witnesses.
-  const retry = await nextMigrationStep(
-    lucid,
-    deployment,
-    structuredClone(artifact),
-    timing(),
-  );
-  assert(!retry.complete);
-  assertEquals(retry.next, step.next);
-  const activation = await submit(retry.tx);
+  assert(!step.complete && step.action === "Activate");
+  const activation = await submit(step.tx);
   await snapshot();
   assert(
     (await nextMigrationStep(lucid, deployment, artifact, timing())).complete,
@@ -152,7 +158,7 @@ export async function runOperatorPopulation(
   return {
     shards,
     channels,
-    packetEntries,
+    checkpoints,
     unchangedOutputs: objects.length,
     authorize,
     activation,

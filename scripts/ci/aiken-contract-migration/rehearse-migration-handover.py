@@ -88,11 +88,17 @@ def main():
     capture(target, after)
     run('conservation', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-population.ts'),
                                str(artifacts / f'population-before-{prefix}.json'), str(after)])
-    # A confirmation may have been lost. Derive the one activation from
-    # canonical registry custody and check it against the approved input below.
-    transactions = [json.loads(after.read_text())['registryUtxo']['txHash']]
+    # Walk the canonical registry spends backwards. An earlier run may
+    # have submitted a checkpoint without recording its confirmation.
+    approved = json.loads((artifacts / f'population-approved-{prefix}.json').read_text())['registryUtxo']
+    cursor = json.loads(after.read_text())['registryUtxo']
+    transactions = []
     reports = []
-    for transaction in sorted(transactions):
+    while (cursor['txHash'], cursor['outputIndex']) != (approved['txHash'], approved['outputIndex']):
+        transaction = cursor['txHash']
+        if transaction in transactions:
+            raise RuntimeError('Repeated registry transaction')
+        transactions.append(transaction)
         report = evidence / f'{transaction}.measurement.json'
         # A previous measurement is not canonical progress evidence. Recheck
         # current inclusion into a new file, preserving every older observation.
@@ -100,7 +106,14 @@ def main():
             report = evidence / f'{transaction}.{uuid.uuid4().hex}.measurement.json'
         run('measure', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/measure-migration-transaction.cjs'),
                         str(runtime), transaction, str(report)])
+        measurement = json.loads(report.read_text())
+        executions = measurement['executions']
+        if len(executions) != 1 or executions[0]['tag'] != 0:
+            raise RuntimeError('Expected exactly one registry spend')
+        cursor = measurement['inputs'][int(executions[0]['index'])]
         reports.append(str(report))
+    transactions.reverse()
+    reports.reverse()
     funding = run('funding', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-funding.py'),
                               str(artifacts / f'population-approved-{prefix}.json'), str(after), *reports])
     measurements = [json.loads(Path(path).read_text()) for path in reports]
@@ -114,10 +127,10 @@ def main():
         'canonicalBlockSpan': max(blocks) - min(blocks),
         'confirmationPolicy': 'provider inclusion plus canonical output adoption; no stability-depth guarantee',
         'commandTimings': [json.loads(path.read_text()) for path in sorted(evidence.glob('*.timing.json'))],
-        'scope': 'Single activation transaction. Approval delay and Gateway restarts are excluded.',
+        'scope': 'Registry checkpoints through activation. Approval delay and Gateway restarts are excluded.',
     }
     receipt = {'format': 'populated-migration-handover-v1', 'generation': args.generation,
-               'manifest': str(target), 'transactions': sorted(transactions),
+               'manifest': str(target), 'transactions': transactions,
                'funding': json.loads(funding.splitlines()[-1]), 'timing': timing,
                'scope': 'Canonical local custody and conservation; post-activation packet settlement is separate'}
     with (evidence / 'result.json').open('x') as output:

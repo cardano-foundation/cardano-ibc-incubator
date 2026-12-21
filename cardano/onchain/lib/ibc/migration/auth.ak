@@ -149,7 +149,7 @@ pub fn client_recovery_approved(
     token, recorded_host, identity, _, nonce, current, phase, emergency, _,
   ] = builtin.un_constr_data(validator_utils.get_inline_datum(input.output)).2nd
   expect Pair(1, [proposal,
-    ready_at, expires_at]) = builtin.un_constr_data(phase)
+    ready_at, expires_at, _]) = builtin.un_constr_data(phase)
   expect Pair(proposal_tag,
   [approved_nonce,
     generation,

@@ -209,7 +209,7 @@ export async function withClientRecoveryApproval(
   const fields = record(datum, 9);
   const phase = fields[6];
   if (!(phase instanceof Constr) || phase.index !== 1) throw new Error('No approved client recovery');
-  const [proposal, readyAt, expiresAt] = record(phase, 3, 1);
+  const [proposal, readyAt, expiresAt] = record(phase, 4, 1);
   if (!(proposal instanceof Constr) || proposal.index !== 3) throw new Error('Approval is not a client recovery');
   const [nonce, generation, subject, substitute] = record(proposal, 4, 3);
   const tokenUnit = (token: Data) => {

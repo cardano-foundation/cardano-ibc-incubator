@@ -93,8 +93,18 @@ pub type ActiveRegistry {
   current: OperationalImplementation,
 }
 
+pub type UpgradeMode {
+  Standard
+  Repair
+}
+
 pub type Proposal {
-  Replace { source_generation: Int, nonce: Int, target: Implementation }
+  Replace {
+    source_generation: Int,
+    nonce: Int,
+    target: Implementation,
+    mode: UpgradeMode,
+  }
   Rotate { nonce: Int, governance: Governance }
   NominateDeployer { nonce: Int, source_generation: Int, successor: ByteArray }
   RecoverClient {
@@ -107,7 +117,13 @@ pub type Proposal {
 
 pub type Phase {
   Ready
-  Proposed { proposal: Proposal, ready_at: Int, expires_at: Int }
+  Proposed {
+    proposal: Proposal,
+    ready_at: Int,
+    expires_at: Int,
+    // A prefix of initialized lanes, in channel order. Reset on every approval.
+    checked_lanes: Int,
+  }
 }
 
 pub type Registry {
@@ -135,4 +151,5 @@ pub type RegistryRedeemer {
   ProposeEmergencyRotation { authority: Authority, expires_at: Int }
   GraduateDeployer
   ExecuteClientRecovery
+  CheckLanes { port: ByteArray, count: Int }
 }

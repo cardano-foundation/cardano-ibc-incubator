@@ -42,6 +42,38 @@ Deno.test("migration CLI requires explicit artifacts, funding and one activation
   );
 });
 
+Deno.test("repair is an explicit preparation and approval choice, never an execution override", () => {
+  const common = [
+    "--manifest",
+    "bridge.json",
+    "--plan",
+    "release.json",
+    "--submit",
+  ];
+  for (const command of ["prepare", "authorize"]) {
+    const args = [
+      command,
+      ...common,
+      "--blueprint",
+      "plutus.json",
+      "--out",
+      "result.json",
+      "--mode",
+    ];
+    assertEquals(parseMigrationArgs([...args, "repair"]).flags.mode, "repair");
+    assertThrows(
+      () => parseMigrationArgs([...args, "immediate"]),
+      Error,
+      "--mode",
+    );
+  }
+  assertThrows(
+    () => parseMigrationArgs(["activate", ...common, "--mode", "repair"]),
+    Error,
+    "--mode",
+  );
+});
+
 Deno.test("durable submission recovers accepted transactions after RPC loss and process restart without a second spend", async () => {
   const seed = "abandon ".repeat(11) + "about";
   const address = walletFromSeed(seed, { network: "Custom" }).address;

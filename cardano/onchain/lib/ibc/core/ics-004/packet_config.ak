@@ -1,3 +1,4 @@
+use aiken/builtin
 use aiken/collection/list
 use cardano/assets.{PolicyId}
 use cardano/transaction.{Transaction}
@@ -47,4 +48,37 @@ pub fn issuance_open(transaction: Transaction, host_policy: PolicyId) -> Bool {
       },
     )
   issuance_open_for_datum(validator_utils.get_inline_datum(input.output))
+}
+
+// Both channel upgrades and code upgrades certify commitments only. Receipts,
+// acknowledgements and backing balances can outlive a release.
+pub fn drained_lane(
+  transaction: Transaction,
+  config: PacketConfig,
+  name: ByteArray,
+  lane: Int,
+) -> Bool {
+  expect Some(input) =
+    list.find(
+      transaction.reference_inputs,
+      fn(input) {
+        assets.has_nft(input.output.value, config.state_policy, name)
+      },
+    )
+  // PacketLaneDatum { port_id, channel_id, lane, lane_count, version, root, commitments, .. }
+  expect [_,
+    _,
+    lane_index,
+    lane_count,
+    _,
+    _,
+    commitments, ..] =
+    builtin.snd_pair(
+      builtin.un_constr_data(validator_utils.get_inline_datum(input.output)),
+    )
+  and {
+    builtin.un_i_data(lane_index) == lane,
+    builtin.un_i_data(lane_count) == config.lane_count,
+    builtin.un_map_data(commitments) == [],
+  }
 }

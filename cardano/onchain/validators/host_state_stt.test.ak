@@ -80,7 +80,8 @@ use ibc/implementation/host_state_stt as host_roots
 use ibc/migration/auth as fixture_migration
 use ibc/migration/types.{
   Authority, Emergency, FixedIdentity, Governance, Implementation, Proposed,
-  Ready, Registry, Replace, Rotate, minimum_delay_ms, registry_token_name,
+  Ready, Registry, Replace, Rotate, Standard, minimum_delay_ms,
+  registry_token_name,
 }
 use ibc/testing/client_registry_fixtures.{RegistryCase}
 use ibc/testing/fuzz_dsl
@@ -5383,7 +5384,8 @@ fn containment_registry(phase: Int) -> Registry {
       quorum: 1,
       delay_ms: minimum_delay_ms,
     }
-  let proposal = Replace { source_generation: 1, nonce: 1, target }
+  let proposal =
+    Replace { mode: Standard, source_generation: 1, nonce: 1, target }
   Registry {
     emergency: Emergency {
       authority: Authority {
@@ -5421,17 +5423,19 @@ fn containment_registry(phase: Int) -> Registry {
       0 -> Ready
       1 ->
         Proposed {
+          checked_lanes: 0,
           proposal,
           ready_at: minimum_delay_ms + 2_000,
           expires_at: minimum_delay_ms * 2,
         }
       3 ->
         Proposed {
+          checked_lanes: 0,
           proposal: Rotate { nonce: 1, governance },
           ready_at: minimum_delay_ms + 2_000,
           expires_at: minimum_delay_ms * 2,
         }
-      _ -> Proposed { proposal, ready_at: 0, expires_at: 500 }
+      _ -> Proposed { checked_lanes: 0, proposal, ready_at: 0, expires_at: 500 }
     },
   }
 }

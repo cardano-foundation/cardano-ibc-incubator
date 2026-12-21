@@ -48,9 +48,11 @@ deno task migrate:deployment authorize --manifest "$MANIFEST" \
 
 Use the configured `MIGRATION_EXECUTOR_SK` for submissions. `publish` updates the operator manifest in place. It records the reference for each candidate before it registers any new withdrawal credentials. Keep using that manifest for shutdown even if you cancel or abandon the release. If publication stops midway, repeat it with the same manifest, plan and outbox. The command reuses existing publications.
 
-Review the ordered role hashes and compatibility commitment before signing. Supply comma-separated governor payment key hashes and an expiry in Unix milliseconds beyond the approval delay. Collect the required signatures on the exported body and submit it. A wallet that can satisfy the quorum can use `--submit` directly.
+Review the upgrade mode, ordered role hashes and compatibility commitment before signing. Supply comma-separated governor payment key hashes and an expiry in Unix milliseconds beyond the approval delay. Collect the required signatures on the exported body and submit it. A wallet that can satisfy the quorum can use `--submit` directly.
 
-After `inspect` shows the intended proposal and its `ready_at` has passed, any funded executor can activate before `expires_at`.
+The default mode is `Standard`. When the delay ends at `ready_at` the bridge stops new outgoing ICS-20 packets automatically. Keep relayers running so incoming transfers, acknowledgements and timeout refunds continue. Owners can cancel funded requests that have not been batched. New outbound packets have a maximum lifetime of 24 hours from the lower validity bound of the send transaction. A stalled counterparty can still prevent a timeout proof.
+
+After `ready_at` any funded executor can run `activate`. With `--submit` the command checks up to 16 lanes per transaction and activates once every initialized channel has been checked. If a lane still has commitments, settle the reported packets and rerun the command. Without `--submit` each invocation exports only the next unsigned transaction. Submit it before requesting another. Use `inspect` to see `checked_lanes` in the pending proposal.
 
 ```sh
 deno task migrate:deployment activate --manifest "$MANIFEST" \
@@ -61,7 +63,9 @@ deno task migrate:deployment verify --manifest "$MANIFEST" \
 
 If interrupted, inspect the registry and repeat the same command with the same plan and outbox. Activation recognizes an already installed target. Keep the verified manifest for the next release and for shutdown. Gateway resolves current implementations from the live registry. Rebuild any pending transaction that referenced an older registry output.
 
-If the new implementation rejects valid spends, prepare a new release from a repaired or previously working blueprint. Follow the same approval and activation procedure. The registry can change the implementation without spending the affected UTxO. It cannot restore earlier state.
+Governance can cancel before activation. After `expires_at` anyone can submit `cancel`. Expiry alone leaves the send restriction in place until cancellation. Cancellation clears the lane checks and leaves the current implementation active.
+
+If broken logic prevents settlement, cancel the standard proposal and prepare a new plan with `--mode repair`. Pass `--mode repair` to `authorize` as well. This explicitly approves activation with outstanding packets after the same quorum and delay. The repair leaves sends open subject to emergency restrictions. The new logic must handle those packets and all existing claims. Activation cannot undo earlier state changes.
 
 ## Light client recovery
 

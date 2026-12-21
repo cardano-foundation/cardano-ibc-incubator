@@ -192,6 +192,7 @@ function replacement(
     Propose: {
       proposal: {
         Replace: {
+          mode: "Standard",
           source_generation: 1n,
           nonce: 1n,
           target: {
