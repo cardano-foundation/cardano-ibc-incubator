@@ -1,4 +1,4 @@
-import { PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketAlreadyClearedError, PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { Controller, UseGuards } from '@nestjs/common';
 import { GrpcMethod } from '@nestjs/microservices';
 import {
@@ -188,7 +188,15 @@ export class TxController {
   }
   @GrpcMethod('CardanoMsg', 'BuildPacketBatch')
   async BuildPacketBatch(data: BuildPacketBatchRequest): Promise<BuildPacketBatchResponse> {
-    return this.packetLaneService.batch(data);
+    try {
+      return await this.packetLaneService.batch(data);
+    } catch (error) {
+      // A cleared packet says nothing about its partner. Retry each acknowledgement separately.
+      if (data.acknowledgements?.length && error instanceof PacketAlreadyClearedError) {
+        return { stage: 'retry_single', intent_tx_hashes: [] };
+      }
+      throw error;
+    }
   }
 
   @GrpcMethod('Msg', 'Transfer')
@@ -198,7 +206,16 @@ export class TxController {
   }
   @GrpcMethod('Msg', 'Acknowledgement')
   async Acknowledgement(data: MsgAcknowledgement): Promise<MsgAcknowledgementResponse> {
-    if (data.packet?.source_port === 'transfer') return this.packetLaneService.settle(data, 'acknowledge');
+    if (data.packet?.source_port === 'transfer') {
+      try {
+        return await this.packetLaneService.settle(data, 'acknowledge');
+      } catch (error) {
+        if (error instanceof PacketAlreadyClearedError) {
+          return { result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP };
+        }
+        throw error;
+      }
+    }
     const response: MsgAcknowledgementResponse = await this.packetService.acknowledgementPacket(data);
     return response;
   }
