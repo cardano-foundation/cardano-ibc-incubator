@@ -45,6 +45,8 @@ export const record = (...fields: Data[]) => new Constr(0, fields);
 export const variant = (index: number, ...fields: Data[]) =>
   new Constr(index, fields);
 export const encode = (data: Data) => Data.to(data);
+// Lucid checks constructor identity. Decode CBOR with the same copy that encodes the redeemer.
+export const decodeHistoryWitness = (cbor: string) => Data.from(cbor);
 export const outRef = (utxo: UTxO) =>
   record(utxo.txHash, BigInt(utxo.outputIndex));
 const copy = (data: Constr<Data>) => Data.from(encode(data)) as Constr<Data>;
