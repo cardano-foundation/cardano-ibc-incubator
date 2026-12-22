@@ -87,23 +87,11 @@ The probabilistic clients already verify the Cardano records that a connection-h
 
 `ibc-go` v8.7.0 treats a counterparty as already upgraded only if its own new connection ID equals the counterparty's ID for that connection. Cardano and a Cosmos chain use different IDs, so a Cosmos channel end in FLUSHCOMPLETE can still time out after Cardano has opened with the new connection. Cardano therefore opens only after its counterparty.
 
-### ICS-29 Fee Middleware
-
-The Cardano relayer endpoint cannot query incentivized packets and its counterparty payee registration method does not register a payee. It therefore does not provide a Cardano-side ICS-29 fee interface.
-
-ICS-29 is also [deprecated in the IBC standards index](https://github.com/cosmos/ibc/blob/main/README.md#app-1), and `ibc-go` v10 removed its fee middleware. For routes to older Cosmos counterparties, relayer compensation must be assessed against that chain's fee configuration and the channel's negotiated capabilities.
-
 ### Host Consensus State Query
 
 Cardano host consensus state queries are not implemented. The relayer endpoint cannot currently answer the standard host consensus state query for Cardano in the way it can for a conventional Cosmos SDK chain. This is a consequence of the same underlying asymmetry discussed elsewhere. Cardano does not expose Tendermint-style per-height consensus states with an `app_hash`. The bridge instead authenticates Cardano IBC state through the Cardano HostState commitment and the relevant Cardano light-client evidence. Any workflow requiring a generic host consensus state query should be treated as unsupported for Cardano today.
 
 This is not currently a target for further development.
-
-### Balance Query
-
-Balance queries through the Hermes Cardano chain endpoint are not implemented. This does not mean Cardano balances are unknowable, since balances can still be inspected through Cardano-specific tooling, Gateway functionality, or local test tooling where available. The unsupported part is the generic relayer balance query interface for Cardano.
-
-As a practical example, commands such as relayer wallet balance checks should not be expected to work uniformly for Cardano the way they do for Cosmos SDK chains. Operational scripts should use Cardano-specific balance inspection paths instead.
 
 ### ICS-31 and Asynchronous Cross-Chain Queries
 
@@ -124,33 +112,6 @@ An upgrade requires an active client. If the client expires before the upgrade i
 Standard IBC client-state upgrades through `MsgUpgradeClient` are not currently supported for the Cardano light client: both the [v8](cosmos/cardano-probabilistic-light-client-v8/upgrade.go) and [v10](cosmos/cardano-probabilistic-light-client-v10/upgrade.go) adapters reject `VerifyUpgradeAndUpdateState`.
 
 [`MsgUpgradeClient`](https://docs.cosmos.network/ibc/v8.5.x/light-clients/developer-guide/upgrades) lets a relayer submit replacement client and consensus states, with proofs that the tracked chain committed to the transition; the installed verifier must validate those proofs before updating the existing client ID. It does not install new verifier code or give the relayer authority to choose arbitrary trusted state. The Cardano client has no implemented proof-verification path for authorizing such a transition; adding one would require defining the Cardano-side commitment, permitted state changes, and activation rules. A Cosmos-style chain revision change is a common use case, but the absence of that convention on Cardano does not itself rule out future client-state upgrades. Separately, Cosmos validators/operators can coordinate a node binary upgrade containing new light-client Go code. That code then handles existing client IDs against their retained database state, provided it can safely interpret that state or the host applies an explicit migration. Normal `MsgUpdateClient` messages resume afterward; no `MsgUpgradeClient` is required to activate the new code. Compatibility of each old-to-new implementation must still be tested, as tracked in [#629](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/629).
-
-#### When to send `MsgUpgradeClient`
-
-Send it to the chain **hosting the client** when a supported, proof-authorized upgrade of the **tracked chain** requires a client-state transition that ordinary `MsgUpdateClient` cannot perform. This preserves the existing client ID and its connections and channels. There is no universal exhaustive list across all light-client types: each implementation defines its allowed transitions. The table below covers every chain-controlled client-state field adopted by the [ibc-go v8.7.0 Tendermint upgrade implementation](https://github.com/cosmos/ibc-go/blob/v8.7.0/modules/light-clients/07-tendermint/upgrade.go), plus its accompanying consensus-state transition. These are supported categories, not separate messages to send for each field; one authorized upgrade can change several together. **None is currently implemented by our Cardano probabilistic client.**
-
-| Reason for an upgrade transition | State affected | When `MsgUpgradeClient` applies |
-| --- | --- | --- |
-| Follow the tracked chain under its upgraded chain identity, such as `chain-b-1` becoming `chain-b-2`. | `ChainId` | The old chain commits to the new identity; a relayer cannot simply rename the chain through an ordinary header update. |
-| Cross an upgrade's revision/height boundary, including a height-counter restart under a higher revision. | `LatestHeight` | The authorized upgraded IBC height must be greater than the current one when comparing revision and height. Advancing to another block within the normal update rules uses `MsgUpdateClient` instead. |
-| Adopt a changed unbonding period on the tracked chain. | `UnbondingPeriod` | The committed replacement must remain compatible with the client's retained trusting period; the upgrade is rejected if the resulting client parameters are invalid. |
-| Adopt changed specifications for verifying the tracked chain's state-commitment proofs. | `ProofSpecs` | The new specifications must be supported by the installed verifier. The upgrade proofs themselves are checked using the old specifications, so this message cannot install a new proof algorithm. |
-| Change where subsequent upgrades will be committed in the tracked chain's state. | `UpgradePath` | The current upgrade must be proved at the existing configured path; the accepted new path governs future upgrades. An empty existing path disables this upgrade mechanism. |
-| Establish the trusted consensus checkpoint from which verification continues after the upgrade. | Consensus-state timestamp and next-validator-set hash | This accompanies the authorized client-state upgrade, rather than providing a way to choose an arbitrary checkpoint or replace validators. In v8 Tendermint, the initial upgraded consensus state has a sentinel root; a subsequent normal header update is needed before it can verify packets. |
-
-These cases require an existing **active** client, authenticated upgrade commitments, and successful verification under the installed implementation's rules. The [v8 client keeper](https://github.com/cosmos/ibc-go/blob/v8.7.0/modules/core/02-client/keeper/client.go) rejects upgrades of inactive clients. The Tendermint implementation preserves the existing `TrustLevel`, `TrustingPeriod`, and `MaxClockDrift`; a relayer cannot use this message to retune them. A future client type could define additional upgrade transitions, but those need their own verification rules and cannot be inferred from this table.
-
-| Situation that does not call for `MsgUpgradeClient` by itself | Applicable mechanism |
-| --- | --- |
-| New blocks, normal validator-set evolution, or a tracked-chain software upgrade that remains compatible with ordinary client updates. | Continue using `MsgUpdateClient`. |
-| Install a new version of our Go verifier on the Cosmos host, or convert its persisted data to a new schema. | Coordinate the host binary upgrade and any required host state migration; test compatibility. |
-| Recover an expired or frozen client. | Use the separately authorized recovery path where supported; this is not an upgrade-proof shortcut. |
-| Switch to an unrelated chain, a different client implementation/type, or an incompatible consensus algorithm. | Design an explicit supported transition or create new clients and routes. The v8 Tendermint upgrade handler requires Tendermint client and consensus state types; the message does not supply replacement code. |
-| Change channel/application parameters or migrate the Cardano IBC script deployment. | Use the relevant channel, application, or deployment migration procedure; this message does not perform those migrations. |
-
-Operational-certificate validation adds information that must be present when a client is created: the certificate number currently in use by each Cardano stake pool and the network limit on a block-signing key's lifetime. Cardano IBC is not live today, so there are no deployed clients or routes to migrate for this change. The first deployment must create every client with this information from its initial Cardano checkpoint. Before allowing the Gateway to create those clients, deploy the upgraded Cosmos light-client code and use Ogmios v6.12.0 or newer.
-
-Proof-based client-state upgrades may be a target for further development.
 
 ## IBC Revision Number & Chain Upgrades
 
@@ -179,18 +140,6 @@ A **software upgrade does not inherently require a revision-number change**. A C
 Earlier versions of the Solidity Eureka contracts exposed an `upgradeClient` mechanism corresponding to the normal IBC idea of upgrading an existing light client, but the current v3 release explicitly removed `upgradeClient` in PR #776. Current Eureka instead exposes a privileged **client migration** mechanism: a new `SP1ICS07Tendermint` contract is deployed with the desired client/consensus state, and `ICS26Router.migrateClient(...)` repoints the existing IBC client ID to that new implementation. Their current operations documentation uses this mechanism both for light-client recovery and for the v2→v3 SP1 migration, with `migrateClient` controlled by the deployment's timelocked administration/governance. Consequently, current Eureka does **not appear to expose the classic ICS-07 trustless `UpgradeClient` path in which the old Cosmos revision cryptographically commits to and authorizes the new revision**. Normal SP1 light-client updates remain constrained to the chain being tracked; if a revision/chain-ID discontinuity must be crossed, the current operational mechanism is instead replacement/migration of the light client under privileged governance. That is an important security-model distinction: standard ICS-07 derives continuity from the old chain's authenticated state, whereas Eureka's current migration mechanism derives authorization for the replacement client from the Ethereum-side migration authority.
 
 
-
-## Denom Display in Wallets
-
-A Cardano `assetName` can contain at most 32 bytes. The bridge's voucher token name uses a four-byte CIP-67 label for fungible tokens (`333`) followed by a 28-byte Blake2b hash of the full denom trace. The [packet decoder](cardano/onchain/lib/ibc/apps/transfer/types/fungible_token_packet_data.ak) and [trace registry](cardano/onchain/lib/ibc/apps/transfer/trace_registry.ak) each limit denomination strings to 256 bytes. A supported trace can therefore still be too long to use directly as an asset name. See the [voucher naming implementation](packages/cardano-ibc-trace-registry/src/voucher.ts).
-
-The first mint of a voucher also creates a [CIP-68](https://cips.cardano.org/cip/cip-68) reference NFT with label `100` under the same policy. Its immutable datum records the full denom trace and the voucher identity. The on-chain policy requires this metadata to match the voucher being minted. Later mints reference the existing metadata rather than creating it again. See the [minting policy](cardano/onchain/validators/minting_voucher.ak).
-
-For `transfer/channel-7/uosmo`, the generated `name` and `ticker` are `uosmo`. These labels come from the last segment of the base denom. They do not establish an official token brand or display precision. The [metadata builder](cardano/onchain/lib/ibc/apps/transfer/voucher_metadata.ak) does not currently supply a `decimals` value.
-
-This removes the need to submit CIP-26 registry entries for every voucher or to pre-register possible routes. Wallets that resolve the CIP-68 metadata can use it for presentation. Other wallets may still show raw asset identifiers or require a registry entry or another metadata integration. Creating metadata on-chain does not guarantee that every wallet will display it.
-
-The full trace remains part of the asset's identity. For example, `transfer/channel-7/uosmo` and `transfer/channel-8/uosmo` produce different voucher token names even though both display labels are `uosmo`. If a redeployment changes the voucher `policyId`, its vouchers are also different Cardano assets. Wallet integrations must resolve the new asset identities rather than assume that matching labels make them interchangeable.
 
 ## ICS-20 Voucher Mint Limits
 
@@ -261,12 +210,6 @@ We haven't settled on a production strategy to mitigate this. Options include ba
 Every IBC state change on Cardano is subject to the same probabilistic settlement guarantees as any other Cardano transaction. On mainnet, reaching the protocol's immutability threshold of `2,160` descendant blocks takes [approximately 12 hours](https://developers.cardano.org/docs/developers/curriculum/fundamentals/consensus-and-ouroboros/#block-diffusion-and-the-security-parameter-k) under normal network conditions. Waiting this long before allowing another blockchain to act on Cardano state would make most practical IBC applications unusable.
 
 Consequently, our light client accepts Cardano state well before it reaches immutability. **This means Cardano IBC operates with weaker settlement guarantees than Cardano consensus itself provides.** If Cardano subsequently rolls back an accepted state change, IBC has no mechanism to reverse the corresponding state changes already executed on another blockchain.
-
-## Constrained by Probabilistic Settlement
-
-On Cosmos SDK chains, state changes from block `H-1` can be proved against the `app_hash` in authenticated header `H` when the required historical state is available. In the maintained Cardano-to-Cosmos direction, a HostState update can be observed immediately but cannot be used until its anchor block satisfies the probabilistic client's compiled acceptance thresholds and the required history and epoch context are available.
-
-Cross-chain latency is therefore driven by block depth, distinct-pool and stake-weight thresholds, history availability, and relayer progress. The Gateway and relayer must consistently treat the accepted anchor block number as the proof height and wait for accepted-height progression rather than assuming the live tip is immediately usable.
 
 ## Stability Client Epoch Context Trust
 
