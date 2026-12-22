@@ -86,7 +86,7 @@ def agreed_tip(net, minimum):
     with ThreadPoolExecutor(len(devkit.NODES)) as pool:
         tips = list(pool.map(net.tip, devkit.NODES))
     first = tips[0]
-    if first['slot'] >= minimum and all(t['hash'] == first['hash'] for t in tips):
+    if first.get('hash') and first.get('slot', -1) >= minimum and all(t.get('hash') == first['hash'] for t in tips):
         return first
 
 
@@ -195,6 +195,12 @@ def restart(net, metadata):
                            lambda: agreed_tip(net, metadata['tip']['slot'] + 1), timeout=600)
     if tip['epoch'] != metadata['tip']['epoch']:
         raise RuntimeError('Restore skipped a Cardano epoch')
+    # DevKit waits for a new block before starting its HTTP services. The
+    # node sockets can already report a shared tip while Ogmios is offline.
+    profile.wait_for('restored Ogmios block production',
+                     lambda: profile.block_production_ready(net.endpoint('DEVKIT_OGMIOS_PORT')), timeout=600)
+    profile.wait_for('restored Kupo', lambda: profile.http(net.endpoint('DEVKIT_KUPO_PORT') + '/health'),
+                     timeout=300)
     profile.wait_for('saved chain point after restart', lambda: indexed(net, metadata['tip']), timeout=300)
     run('node', HERE / 'migration-genesis-history.cjs', net.root, '--check')
     capture_epoch(net, tip)
