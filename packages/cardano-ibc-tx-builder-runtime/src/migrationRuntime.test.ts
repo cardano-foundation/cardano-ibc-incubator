@@ -32,6 +32,21 @@ function fixture(phase = 0, generation = 1n, mask = 0n) {
   return {deployment, utxo, lucid};
 }
 
+test('the signing manifest exports only the five active script hashes and reference inputs in role order', () => {
+  const { deployment } = fixture();
+  const roles = [21, 22, 23, 24, 25].map((n, outputIndex) => ({
+    scriptHash: hash(n), refUtxo: { txHash: '12'.repeat(32), outputIndex },
+  }));
+  const manifest = { ...deployment.migration, inactiveImplementations: roles,
+    implementations: roles.map(role => ({...role, script: 'abcd', refUtxo: {...role.refUtxo, datum: '1234'}})) };
+  const config = requireMigrationConfig(manifest);
+  assert.deepEqual(config.implementations, roles);
+  assert.ok(!('inactiveImplementations' in config));
+  for (const invalid of [roles.slice(1), [...roles.slice(1), roles[1]], [...roles.slice(1), {...roles[0], refUtxo: roles[1].refUtxo}]]) {
+    assert.throws(() => requireMigrationConfig({...manifest, implementations: invalid}), /Invalid implementation/);
+  }
+});
+
 test('only standard code replacements set an outbound cutoff', () => {
   const {utxo} = fixture();
   assert.equal(packetSendCutoff(utxo), undefined);

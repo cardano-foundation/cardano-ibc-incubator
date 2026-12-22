@@ -17,6 +17,7 @@ export type MigrationRuntimeConfig = {
   generation: string;
   compatibility: string;
   originalAddresses: string[];
+  implementations?: { scriptHash: string; refUtxo: OutRef }[];
 };
 
 export type MigrationRuntimeDeployment = {
@@ -35,6 +36,16 @@ export function requireMigrationConfig(value: unknown): MigrationRuntimeConfig {
     !Array.isArray(input.originalAddresses) || input.originalAddresses.length !== 5 || input.originalAddresses.some((a) => typeof a !== 'string' || !a)) {
     throw new Error('Unsupported or incomplete migration manifest; export the verified upgrade-capable deployment');
   }
+  // Hermes pins these five references in registry role order. Do not publish
+  // script bytes, inactive credentials or the rest of the operator inventory.
+  const roles = input.implementations;
+  if (roles !== undefined && (!Array.isArray(roles) || roles.length !== 5 ||
+    roles.some(role => typeof role?.scriptHash !== 'string' || !/^[0-9a-f]{56}$/.test(role.scriptHash) ||
+      typeof role.refUtxo?.txHash !== 'string' || !/^[0-9a-f]{64}$/.test(role.refUtxo.txHash) ||
+      !Number.isSafeInteger(role.refUtxo.outputIndex) || role.refUtxo.outputIndex < 0) ||
+    new Set(roles.map(role => role.scriptHash)).size !== roles.length ||
+    new Set(roles.map(role => role.refUtxo.txHash + '#' + role.refUtxo.outputIndex)).size !== roles.length
+  )) throw new Error('Invalid implementation references in bridge manifest');
   // Gateway discovery returns only the address and out-ref needed to build a vote.
   const authority = input.governanceAuthority;
   if (authority !== undefined && (
@@ -43,6 +54,9 @@ export function requireMigrationConfig(value: unknown): MigrationRuntimeConfig {
     !Number.isSafeInteger(authority.refUtxo.outputIndex) || authority.refUtxo.outputIndex < 0
   )) throw new Error('Invalid governance authority reference in bridge manifest');
   return {
+    ...(roles && { implementations: roles.map(({scriptHash, refUtxo}) => ({
+      scriptHash, refUtxo: { txHash: refUtxo.txHash, outputIndex: refUtxo.outputIndex },
+    })) }),
     ...(authority && { governanceAuthority: {
       address: authority.address,
       refUtxo: { txHash: authority.refUtxo.txHash, outputIndex: authority.refUtxo.outputIndex },

@@ -61,7 +61,7 @@ deno task migrate:deployment verify --manifest "$MANIFEST" \
   --plan "$PLAN" --out "$NEXT_MANIFEST"
 ```
 
-If interrupted, inspect the registry and repeat the same command with the same plan and outbox. Activation recognizes an already installed target. Keep the verified manifest for the next release and for shutdown. Gateway resolves current implementations from the live registry. Rebuild any pending transaction that referenced an older registry output.
+If interrupted, inspect the registry and repeat the same command with the same plan and outbox. Activation recognizes an already installed target. Keep the verified manifest for the next release and for shutdown. Gateway resolves current implementations from the live registry. After activation, export the verified public manifest and reload it in Hermes. Hermes checks each forwarding withdrawal against the five implementation hashes and reference inputs pinned in that manifest. A relayer using the previous release will reject transactions that spend a changed role. Rebuild any pending transaction that referenced an older registry output.
 
 Governance can cancel before activation. After `expires_at` anyone can submit `cancel`. Expiry alone leaves the send restriction in place until cancellation. Cancellation clears the lane checks and leaves the current implementation active.
 

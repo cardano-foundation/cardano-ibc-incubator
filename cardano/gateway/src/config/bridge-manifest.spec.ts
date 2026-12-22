@@ -5,6 +5,7 @@ import {
   CONSENSUS_HISTORY_FORMAT,
   ICS20_PACKET_CODEC,
   bridgeManifestsEqual,
+  createBridgeManifest,
   loadBridgeConfigFromEnv,
   normalizeBridgeManifestConfig,
   normalizeDeploymentConfig,
@@ -138,6 +139,23 @@ function buildStagedDeploymentFixture() {
 }
 
 describe('bridge manifest normalization', () => {
+  it('keeps complete implementation credentials for shutdown and exports only signing references', () => {
+    const deployment = buildDeploymentFixture();
+    const implementations = Array.from({ length: 5 }, (_, outputIndex) => ({
+      ...buildValidator('implementation-' + outputIndex),
+      scriptHash: ('0' + outputIndex).repeat(28),
+      refUtxo: { txHash: 'ff'.repeat(32), outputIndex, assets: { lovelace: '1000000' } },
+    }));
+    Object.assign(deployment.migration, { implementations, inactiveImplementations: [buildValidator('retired')] });
+    const persisted = createBridgeManifest(deployment, { chain_id: 'cardano-devnet', network_magic: 42, network: 'Custom' });
+    const { bridgeManifest, deployment: reloaded } = normalizeBridgeManifestConfig(JSON.parse(JSON.stringify(persisted)));
+    expect(reloaded.migration).toMatchObject(deployment.migration);
+    expect(bridgeManifest.migration).not.toHaveProperty('inactiveImplementations');
+    expect(bridgeManifest.migration.implementations).toEqual(
+      implementations.map(({ scriptHash, refUtxo: { txHash, outputIndex } }) => ({ scriptHash, refUtxo: { txHash, outputIndex } })),
+    );
+  });
+
   it('retains an optional membership verifier through both manifest formats', () => {
     const source = buildDeploymentFixture();
     const membership = buildValidator('verifyMembership');
