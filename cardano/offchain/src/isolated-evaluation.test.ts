@@ -34,7 +34,7 @@ Deno.test("isolated evaluator matches local budgets for every redeemer after a s
   const config = batcher.config();
   const utxos = Object.values(f.emulator.ledger)
     .filter((entry) => !entry.spent).map((entry) => entry.utxo);
-  const slots = SLOT_CONFIG_NETWORK[config.network!];
+  const slots = config.slotConfig ?? SLOT_CONFIG_NETWORK[config.network!];
   const local = await createCardanoScalusEvaluator().evaluate({
     tx: tx.to_cbor_hex(),
     additionalUTxOs: utxos,
