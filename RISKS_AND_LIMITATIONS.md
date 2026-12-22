@@ -4,7 +4,7 @@ Author: Julius Tranquilli, https://github.com/jtranq
 
 This document covers fundamental limitations of Cardano consensus and the risks of relaying IBC packets between Cardano and Cosmos chains.
 
-**Reviewed against [`main` at `ebd46039`](https://github.com/cardano-foundation/cardano-ibc-incubator/commit/ebd460396605d1cfa1664989cf43f6019dee62d7) on December 22, 2026.** The maintained light client is `08-cardano-probabilistic`. We removed the older Mithril light client but still rely on [Mithril for stake distributions](#dependence-on-mithril-stake-certificates).
+**Reviewed against [`main` at `ebd46039`](https://github.com/cardano-foundation/cardano-ibc-incubator/commit/ebd460396605d1cfa1664989cf43f6019dee62d7) on December 22, 2026.** The maintained light client is `08-cardano-probabilistic`.
 
 ## Fundamental Limitations of Cardano
 
