@@ -50,6 +50,8 @@ import { getChannelIdByTokenName } from '../../shared/helpers/channel';
 import { HISTORY_SERVICE, HistoryService } from './history.service';
 import {
   assertProofContextHostState,
+  assertStateQueryContext,
+  resolveStateQueryContext,
   resolveProofContextForQuery,
   resolveProofHeightForCurrentRoot,
 } from './proof-context';
@@ -332,28 +334,37 @@ export class ChannelService {
     try {
       const [mintChannelPolicyId, channelTokenName] = this.lucidService.getChannelTokenUnit(BigInt(channelId));
       const channelTokenUnit = mintChannelPolicyId + channelTokenName;
-      const proofContext = await this.getProofContext('queryChannel', options.queryHeight);
+      const proofContext =
+        options.includeProof === false ? undefined : await this.getProofContext('queryChannel', options.queryHeight);
+      const stateContext =
+        proofContext ??
+        (await resolveStateQueryContext({
+          logger: this.logger,
+          historyService: this.historyService,
+          lucidService: this.lucidService,
+          context: 'queryChannel',
+          requestedHeight: options.queryHeight,
+        }));
       const utxo = await this.historyService.findUtxoByUnitAtOrBeforeBlockNo(
         channelTokenUnit,
-        proofContext.proofHeight,
+        stateContext.proofHeight,
       );
       const channelDatumDecoded: ChannelDatum = await decodeChannelDatum(utxo.datum!, this.lucidService.LucidImporter);
       assertChannelBoundToPort(channelDatumDecoded.port, portId, channelId);
 
-      // Generate ICS-23 proof from the IBC state tree
-      // Channel path: channelEnds/ports/{portId}/channels/{channelId}
-      const ibcPath = `channelEnds/ports/${portId}/channels/channel-${channelId}`;
-      await assertProofContextHostState(proofContext, this.historyService, this.lucidService);
-      const tree = proofContext.tree;
-      let channelProof: Buffer;
-      try {
-        const existenceProof = tree.generateProof(ibcPath);
-        channelProof = serializeExistenceProof(existenceProof);
-
-        this.logger.log(`Generated ICS-23 proof for channel ${channelId}, proof size: ${channelProof.length} bytes`);
-      } catch (error) {
-        this.logger.error(`Failed to generate ICS-23 proof for ${ibcPath}: ${error.message}`);
-        throw new GrpcInternalException(`Proof generation failed: ${error.message}`);
+      let channelProof: Buffer = Buffer.alloc(0);
+      if (proofContext) {
+        const ibcPath = `channelEnds/ports/${portId}/channels/channel-${channelId}`;
+        await assertProofContextHostState(proofContext, this.historyService, this.lucidService);
+        try {
+          channelProof = serializeExistenceProof(proofContext.tree.generateProof(ibcPath));
+          this.logger.log(`Generated ICS-23 proof for channel ${channelId}, proof size: ${channelProof.length} bytes`);
+        } catch (error) {
+          this.logger.error(`Failed to generate ICS-23 proof for ${ibcPath}: ${error.message}`);
+          throw new GrpcInternalException(`Proof generation failed: ${error.message}`);
+        }
+      } else {
+        await assertStateQueryContext(stateContext, this.historyService);
       }
 
       const response: QueryChannelResponse = {
@@ -385,7 +396,7 @@ export class ChannelService {
         proof: channelProof, // ICS-23 Merkle proof
         proof_height: {
           revision_number: 0,
-          revision_height: proofContext.proofHeight,
+          revision_height: stateContext.proofHeight,
         },
       } as unknown as QueryChannelResponse;
       return response;

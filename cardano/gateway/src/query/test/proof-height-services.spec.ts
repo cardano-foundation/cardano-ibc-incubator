@@ -1294,6 +1294,31 @@ describe('state-only query authentication', () => {
     }
   });
 
+  function readChannel(deps: ReturnType<typeof makeDeps>, queryHeight?: bigint) {
+    const service = new ChannelService(
+      deps.logger, deps.configService, deps.lucidService, {} as KupoService,
+      deps.historyService, deps.ibcTreeCacheService as any, deps.treeStore,
+    );
+    return service.queryChannel({ port_id: 'mock', channel_id: 'channel-0' }, { includeProof: false, queryHeight });
+  }
+
+  it.each([undefined, HISTORICAL_HEIGHT])('reads channel state at %s without waiting for the live root', async (height) => {
+    const deps = makeDeps();
+    const expected = height ?? LATEST_ACCEPTED_HEIGHT;
+    const response = await readChannel(deps, height);
+    expect(deps.mocks.historyService.findUtxoByUnitAtOrBeforeBlockNo).toHaveBeenCalledWith(CHANNEL_TOKEN_UNIT, expected);
+    expect(deps.mocks.lucidService.findUtxoAtHostStateNFT).not.toHaveBeenCalled();
+    expect(deps.treeStore.getCurrentTree).not.toHaveBeenCalled();
+    expect(response.proof_height?.revision_height).toBe(expected);
+    expect(response.proof).toHaveLength(0);
+  });
+
+  it('rejects a state-only channel read if the stability descendants changed', async () => {
+    const deps = makeDeps();
+    deps.mocks.historyService.findBlockByHeight.mockResolvedValue({ hash: 'accepted-anchor' } as never);
+    await expect(readChannel(deps)).rejects.toThrow('Canonical stability descendants changed');
+  });
+
   it('rejects a rollback during a state-only client read', async () => {
     const deps = makeDeps();
     deps.mocks.historyService.findBlockByHeight.mockResolvedValue({ hash: 'replaced' } as never);

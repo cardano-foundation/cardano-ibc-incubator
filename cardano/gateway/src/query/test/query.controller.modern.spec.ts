@@ -205,6 +205,15 @@ describe('QueryController (modern)', () => {
     await expectDelegation('queryChannels', channelServiceMock, 'queryChannels', { pagination: {} }, { channels: [] });
   });
 
+  it('forwards a proof-free channel read at the requested height', async () => {
+    const metadata = new Metadata();
+    metadata.set('x-cardano-include-proof', 'false');
+    metadata.set('x-cosmos-block-height', '123');
+    const request = { port_id: 'transfer', channel_id: 'channel-1' };
+    await controller.queryChannel(request, metadata);
+    expect(channelServiceMock.queryChannel).toHaveBeenCalledWith(request, { includeProof: false, queryHeight: 123n });
+  });
+
   it('delegates queryChannel to ChannelService', async () => {
     await expectDelegation(
       'queryChannel',
