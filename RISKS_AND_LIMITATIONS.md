@@ -8,16 +8,16 @@ This document covers fundamental limitations of Cardano consensus and the risks 
 
 ## Fundamental Limitations of Cardano
 
-In this table Cosmos refers to a typical Cosmos SDK chain running CometBFT. A ❌ means Cardano does not provide the capability natively.
+In this table Cosmos refers to a typical Cosmos SDK chain running CometBFT.
 
 | Capability | Ethereum | Cosmos | Cardano |
 |---|---|---|---|
-| Authenticated access to consensus participants | [Beacon state commitments](https://github.com/ethereum/consensus-specs/blob/master/specs/altair/beacon-chain.md#beaconstate) | [Validator set commitments](https://github.com/cometbft/cometbft/blob/v0.38.x/spec/core/data_structures.md#header) | ❌ |
-| Explicit consensus finality | [Casper FFG](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/#finality) | [BFT commits](https://github.com/cometbft/cometbft/blob/v0.38.x/spec/core/data_structures.md#commit) | ❌ |
-| Authenticated ledger state root | [`stateRoot`](https://ethereum.org/en/developers/docs/blocks/) | [`app_hash`](https://github.com/cometbft/cometbft/blob/v0.38.x/spec/core/data_structures.md#header) | ❌ |
-| Native state membership and non-membership proofs | [Merkle Patricia proofs](https://eips.ethereum.org/EIPS/eip-1186) | [ICS-23 proofs](https://github.com/cosmos/ibc/tree/main/spec/core/ics-023-vector-commitments) | ❌ |
-| Efficient light client synchronization | [Sync committees](https://ethereum.org/en/developers/docs/nodes-and-clients/light-clients/) | [Skipping verification](https://github.com/cometbft/cometbft/blob/v0.38.x/light/verifier.go#L17-L31) | ❌ |
-| Economic penalties for equivocation | [Slashing](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/rewards-and-penalties/) | [Slashing](https://github.com/cosmos/cosmos-sdk/tree/v0.53.4/x/slashing) | ❌ |
+| Authenticated access to consensus participants | [Beacon state commitments](https://github.com/ethereum/consensus-specs/blob/master/specs/altair/beacon-chain.md#beaconstate) | [Validator set commitments](https://github.com/cometbft/cometbft/blob/v0.38.x/spec/core/data_structures.md#header) | No analogy |
+| Explicit consensus finality | [Casper FFG](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/#finality) | [BFT commits](https://github.com/cometbft/cometbft/blob/v0.38.x/spec/core/data_structures.md#commit) | No analogy |
+| Authenticated ledger state root | [`stateRoot`](https://ethereum.org/en/developers/docs/blocks/) | [`app_hash`](https://github.com/cometbft/cometbft/blob/v0.38.x/spec/core/data_structures.md#header) | No analogy |
+| Native state membership and non-membership proofs | [Merkle Patricia proofs](https://eips.ethereum.org/EIPS/eip-1186) | [ICS-23 proofs](https://github.com/cosmos/ibc/tree/main/spec/core/ics-023-vector-commitments) | No analogy |
+| Efficient light client synchronization | [Sync committees](https://ethereum.org/en/developers/docs/nodes-and-clients/light-clients/) | [Skipping verification](https://github.com/cometbft/cometbft/blob/v0.38.x/light/verifier.go#L17-L31) | No analogy |
+| Economic penalties for equivocation | [Slashing](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/rewards-and-penalties/) | [Slashing](https://github.com/cosmos/cosmos-sdk/tree/v0.53.4/x/slashing) | No analogy |
 
 ### No Authenticated Access to Epoch Stake Distribution
 
