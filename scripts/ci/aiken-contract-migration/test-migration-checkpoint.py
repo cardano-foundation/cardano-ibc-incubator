@@ -164,6 +164,25 @@ class NetworkCheckpoint(unittest.TestCase):
             self.assertFalse((runtime / 'bridge-manifest.json').exists())
             self.assertEqual(json.loads((root / 'files/clock-state.json').read_text())['offset'], -500000)
 
+    def test_restart_waits_for_live_ogmios_and_kupo_before_genesis_replay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            net = Mock(root=Path(temp), endpoint=lambda port: 'http://' + port)
+            self.fixture(net.root)
+            net.root = net.root / 'files'
+            point = {'epoch': 0, 'slot': 86468, 'hash': 'saved'}
+            net.tip.return_value = dict(point, slot=86490, hash='new')
+            health = [ConnectionResetError(), {'connectionStatus': 'disconnected'},
+                      {'connectionStatus': 'connected', 'lastKnownTip': {'height': 13}},
+                      ConnectionRefusedError(), {'status': 'ok'}]
+            with patch.object(network, 'require_profile'), patch.object(network, 'indexed', return_value=True), \
+                    patch.object(network, 'capture_epoch'), patch.object(network.time, 'sleep'), \
+                    patch.object(network.profile, 'http', side_effect=health) as get, \
+                    patch.object(network, 'run', side_effect=lambda *args: self.assertEqual(get.call_count, 5)) as replay:
+                network.restart(net, {'phase': 'warming', 'tip': point})
+            replay.assert_called_once_with('node', network.HERE / 'migration-genesis-history.cjs', net.root, '--check')
+            self.assertEqual([call.args[0] for call in get.call_args_list],
+                             ['http://DEVKIT_OGMIOS_PORT/health'] * 3 + ['http://DEVKIT_KUPO_PORT/health'] * 2)
+
     def test_warming_snapshot_cannot_be_deployed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
