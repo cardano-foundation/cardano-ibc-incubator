@@ -21,6 +21,8 @@ The implementation adheres to the [inter-blockchain communication protocol](http
 >
 > The implementation is pre-production. Production readiness depends on independent security review and validation in the host application. The source code and software artifacts in this repository are subject to your own discretion and risk, and are not suggested as adequate for a production bridge deployment.
 >
+> **It is strongly recommended that all integrators, partners and developers read [`RISKS_AND_LIMITATIONS.md`](RISKS_AND_LIMITATIONS.md) in full before making any architectural, integration or deployment decisions involving Cardano IBC.**
+>
 > While we strive for high functionality and user satisfaction, unforeseen issues may arise due to the experimental nature of this project.
 
 ## Index
