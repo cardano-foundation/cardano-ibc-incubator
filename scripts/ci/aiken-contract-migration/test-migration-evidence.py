@@ -24,8 +24,39 @@ def load(name):
 
 oracle = load('verify-migration-traffic-balances')
 traffic = load('migration-rehearsal-traffic')
+clock = load('advance-migration-clock')
 funding = load('verify-migration-funding')
 rehearsal = load('test-populated-migration')
+
+
+class RehearsalClock(unittest.TestCase):
+    def test_epoch_ten_fork_stays_inside_yaci_rollback_window(self):
+        # The failed five-pool rehearsal jumped from slot 4235694 to 4322099.
+        slot = 4235694
+        boundary = 4320000
+        first = clock.clock_step(20000000, 86400, slot, 432000)
+        landing = slot + first + 5
+        self.assertLess(landing, boundary)
+        crossing = clock.clock_step(20000000, 86400, landing, 432000)
+        self.assertGreater(landing + crossing, boundary)
+        self.assertLessEqual(crossing + 180, 2160)
+
+    def test_full_pool_aging_keeps_each_boundary_reversible(self):
+        for lag in [0, 20, 180]:
+            slot = 0
+            target = 20000000
+            steps = 0
+            while slot < target:
+                step = clock.clock_step(target - slot, 86400, slot, 432000)
+                self.assertTrue(0 < step <= min(86400, target - slot))
+                next_slot = slot + step + lag
+                if next_slot // 432000 != slot // 432000:
+                    self.assertLessEqual(next_slot - slot, 2160)
+                slot = next_slot
+                steps += 1
+            self.assertLess(steps, 350)
+        self.assertEqual(clock.clock_step(10000, 300, 419, 600), 300)
+        self.assertEqual(clock.clock_step(15, 86400, 431995, 432000), 15)
 
 
 class ProviderBindings(unittest.TestCase):
