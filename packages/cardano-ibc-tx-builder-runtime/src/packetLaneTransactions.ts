@@ -231,6 +231,8 @@ export async function buildPacketBalanceCompaction(
   return { tx, inputs, datums };
 }
 
+export class PacketAlreadyClearedError extends Error {}
+
 export class PacketAlreadyReceivedError extends Error {
   constructor() {
     super("Packet already received");
@@ -926,11 +928,23 @@ async function packetCompletionLane(
   const tree = await resolveLaneTree(deployment, input);
   const key =
     `commitments/ports/${port}/channels/${channelId}/sequences/${sequence}`;
-  const siblings = await tree.getSiblings(key);
-  tree.set(key, "");
   if (!(datum.fields[6] as Map<bigint, string>).delete(sequence)) {
+    // Only a previously sent packet can have cleared. Check both live outputs
+    // together so a send racing this lookup cannot look like a completed ack.
+    if (!refund && sequence > 0n) {
+      const sequencer = await lucid.utxoByUnit(
+        deployment.statePolicy + sendSequencerTokenName(port, channelId),
+      );
+      const next = decode(sequencer).fields[3];
+      if (typeof next === "bigint" && sequence < next) {
+        await requireUnspent(lucid, [input, sequencer]);
+        throw new PacketAlreadyClearedError("Packet commitment already cleared");
+      }
+    }
     throw new Error("Packet commitment is absent");
   }
+  const siblings = await tree.getSiblings(key);
+  tree.set(key, "");
   if (refund) {
     const data = JSON.parse(toText(String(packet.fields[5])));
     addLaneBalance(

@@ -25,6 +25,7 @@ import {
   buildPacketTimeout,
   buildTransferIntent,
   encode,
+  PacketAlreadyClearedError,
   record,
   sha256,
   voucherTokenName,
@@ -548,8 +549,10 @@ export async function checkPacketFundsCase(sample: FundsCase) {
     if (kind !== "ack") {
       if (voucher) voucherSupply += sent.amount;
       else escrow -= sent.amount;
+      await assertRejects(build, Error, "commitment is absent");
+    } else {
+      await assertRejects(build, PacketAlreadyClearedError);
     }
-    await assertRejects(build, Error, "commitment is absent");
     await audit();
   };
   if (voucher) {
