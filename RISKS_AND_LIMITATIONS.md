@@ -239,6 +239,14 @@ Skipping heights adds a pass over the trusted validator set and checks that enou
 
 Cardano block headers commit to the contents of each block but contain no Merkle root representing the resulting ledger state. Consequently, proving that a UTxO was created does not establish that it remains unspent at a subsequent height. This limitation fundamentally shapes the architecture of Cardano IBC, necessitating our own authenticated state commitments, on-chain validators that enforce their evolution and a light client that inspects intervening transaction bodies to track relevant state transitions. It is a significant contributor to the protocol’s implementation complexity, verification costs, relayer bandwidth requirements and audit surface.
 
+## No Authenticated Access to Epoch Stake Distribution as a Core Limitation of Cardano Consensus
+
+**Cardano consensus as it exists today makes it impossible for an IBC light client to independently verify the stake distribution used for leader election from Cardano block headers alone.** This is a fundamental limitation of Cardano itself. Any implementation of Cardano IBC would encounter exactly the same problem.
+
+Our light client needs this information both to verify slot leader eligibility and to calculate probabilistic settlement. Without reconstructing Cardano's ledger state we currently depend on Mithril to certify each epoch's stake distribution. This introduces additional trust assumptions and a critical dependency on Mithril's availability.
+
+Until Cardano provides [authenticated access to consensus state](https://github.com/cardano-foundation/CIPs/pull/1377), interoperability protocols are forced to work around this limitation. We consider addressing this at the consensus level a fundamental requirement for Cardano to properly support trust-minimized interoperability with other blockchains.
+
 ## UTXO Contention
 
 TLDR: Root-changing IBC transactions are serialized through the canonical HostState UTxO. This is a throughput and liveness constraint independent of the selected Cardano light-client mode. Sharding or carefully constrained batching remains future work.
