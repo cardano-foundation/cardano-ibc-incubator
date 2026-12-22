@@ -228,6 +228,13 @@ export async function buildPacketBalanceCompaction(
   return { tx, inputs, datums };
 }
 
+export class PacketAlreadyReceivedError extends Error {
+  constructor() {
+    super("Packet already received");
+    this.name = "PacketAlreadyReceivedError";
+  }
+}
+
 export class PacketLaneAccountingCapacityError extends Error {
   constructor() {
     super(
@@ -1431,8 +1438,10 @@ export async function buildPacketReceive(
     `receipts/ports/${port}/channels/${channelId}/sequences/${sequence}`;
   const ackKey =
     `acks/ports/${port}/channels/${channelId}/sequences/${sequence}`;
-  if (tree.get(receiptKey) || tree.get(ackKey)) {
-    throw new Error("Packet already received");
+  // Only a receipt in this lane makes a retried receive a no-op.
+  if (tree.get(receiptKey)) throw new PacketAlreadyReceivedError();
+  if (tree.get(ackKey)) {
+    throw new Error("Packet acknowledgement exists without a receipt");
   }
   const receiptSiblings = tree.getSiblings(receiptKey);
   tree.set(receiptKey, "01");
