@@ -79,10 +79,6 @@ This describes the protocol design at that date. It does not establish a latency
 
 The following IBC features are not currently supported by the Cardano bridge path.
 
-#### Nonzero Connection Delays
-
-Cardano IBC supports [on-chain enforcement of connection delays](docs/INVARIANTS.md#connection-delay-anchors). However, [Hermes](https://github.com/cardano-foundation/hermes-relayer/blob/0c09eeb8d76d08f319468b1e0b2c2133c4042311/crates/relayer/src/link/relay_path.rs#L2308-L2339) currently relies on an [unimplemented Cardano host consensus state query](https://github.com/cardano-foundation/hermes-relayer/blob/0c09eeb8d76d08f319468b1e0b2c2133c4042311/crates/relayer/src/chain/cardano/endpoint.rs#L3550-L3557) to determine when the delay has elapsed. Consequently, connections with nonzero delay periods are currently unsupported by our relayer.
-
 #### ICS-31 and Asynchronous Cross-Chain Queries
 
 The [Cardano endpoint in Hermes](https://github.com/cardano-foundation/hermes-relayer/blob/0c09eeb8d76d08f319468b1e0b2c2133c4042311/crates/relayer/src/chain/cardano/endpoint.rs#L3837-L3847) does not support ICS-31 queries, where a relayer fetches a result and proof directly from the remote chain. Our [Cheqd integration](cardano/gateway/src/api/cheqd-icq.service.ts) sends requests in IBC packets and receives results in acknowledgements, so the counterparty must support [asynchronous queries](cosmos/async-icq-v10/README.md) on `icq-1` channels and allow the requested query.

@@ -71,6 +71,8 @@ import {
 import {
   QueryBridgeManifestRequest,
   QueryBridgeManifestResponse,
+  QueryPacketDelayRequest,
+  QueryPacketDelayResponse,
   QueryEventsRequest,
   QueryEventsResponse,
 } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/query';
@@ -98,6 +100,11 @@ export class QueryController {
     private readonly denomTraceService: DenomTraceService,
     private readonly bridgeManifestService: BridgeManifestService,
   ) {}
+
+  @GrpcMethod('Query', 'PacketDelay')
+  async queryPacketDelay(request: QueryPacketDelayRequest): Promise<QueryPacketDelayResponse> {
+    return this.connectionService.queryPacketDelay(request);
+  }
 
   @GrpcMethod('Query', 'ClientState')
   async queryClientState(request: QueryClientStateRequest, metadata?: Metadata): Promise<QueryClientStateResponse> {
