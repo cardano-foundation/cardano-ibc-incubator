@@ -1,3 +1,4 @@
+import { PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { Controller, UseGuards } from '@nestjs/common';
 import { GrpcMethod } from '@nestjs/microservices';
 import {
@@ -35,6 +36,7 @@ import {
   MsgChannelOpenTryResponse,
   MsgRecvPacket,
   MsgRecvPacketResponse,
+  ResponseResultType,
   MsgTimeout,
   MsgTimeoutOnClose,
   MsgTimeoutOnCloseResponse,
@@ -77,6 +79,8 @@ import {
   MsgPrunePacketHistoryResponse,
 } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/tx';
 import { validateAndFormatPrunePacketHistoryParams } from './helper/packet.validate';
+import { GATEWAY_GRPC_ERROR_CODE, gatewayGrpcError, GrpcUnavailableException } from '../exception/grpc_exceptions';
+import { PacketInputsBusyError } from './tx-input-reservations';
 import { HostStateHeartbeatService } from './host-state-heartbeat.service';
 import { GrpcAuthGuard } from '../security/grpc-auth.guard';
 import { HistoricalReadOnlyGuard } from '../security/historical-read-only.guard';
@@ -166,7 +170,19 @@ export class TxController {
   }
   @GrpcMethod('Msg', 'RecvPacket')
   async RecvPacket(data: MsgRecvPacket): Promise<MsgRecvPacketResponse> {
-    if (data.packet?.destination_port === 'transfer') return this.packetLaneService.settle(data, 'receive');
+    if (data.packet?.destination_port === 'transfer') {
+      try {
+        return await this.packetLaneService.settle(data, 'receive');
+      } catch (error) {
+        if (error instanceof PacketAlreadyReceivedError) {
+          return { result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP };
+        }
+        if (error instanceof PacketInputsBusyError) {
+          throw new GrpcUnavailableException(gatewayGrpcError(GATEWAY_GRPC_ERROR_CODE.PACKET_INPUTS_BUSY, error.message));
+        }
+        throw error;
+      }
+    }
     const response: MsgRecvPacketResponse = await this.packetService.recvPacket(data);
     return response;
   }

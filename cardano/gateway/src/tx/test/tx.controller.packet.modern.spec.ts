@@ -1,3 +1,8 @@
+import { PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { ResponseResultType } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
+import { status } from '@grpc/grpc-js';
+import { GrpcUnavailableException } from '../../exception/grpc_exceptions';
+import { PacketInputsBusyError } from '../tx-input-reservations';
 import { PacketLaneService } from '../packet-lane.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TxController } from '../tx.controller';
@@ -101,6 +106,27 @@ describe('TxController - Packet (modern)', () => {
     expect(packetServiceMock.acknowledgementPacket).not.toHaveBeenCalled();
     expect(packetServiceMock.timeoutPacket).not.toHaveBeenCalled();
     expect(packetServiceMock.timeoutOnClosePacket).not.toHaveBeenCalled();
+  });
+
+  it('returns a no-op without a transaction only for a receive with an existing receipt', async () => {
+    const request = { packet: { destination_port: 'transfer' } } as any;
+    const other = new Error('Packet already received');
+    packetLaneMock.settle.mockRejectedValueOnce(new PacketAlreadyReceivedError()).mockRejectedValueOnce(other);
+    await expect(controller.RecvPacket(request)).resolves.toEqual({ result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP });
+    await expect(controller.RecvPacket(request)).rejects.toBe(other);
+  });
+
+  it('identifies only reserved transfer inputs as retryable on receive', async () => {
+    const request = { packet: { destination_port: 'transfer' } } as any;
+    const other = new Error('reserved');
+    packetLaneMock.settle.mockRejectedValueOnce(new PacketInputsBusyError('reserved')).mockRejectedValueOnce(other);
+
+    const error = await controller.RecvPacket(request).catch((e) => e);
+    expect(error).toBeInstanceOf(GrpcUnavailableException);
+    const payload = error.getError();
+    expect(payload.code).toBe(status.UNAVAILABLE);
+    expect(JSON.parse(payload.message).error.code).toBe('PACKET_INPUTS_BUSY');
+    await expect(controller.RecvPacket(request)).rejects.toBe(other);
   });
 
   it('delegates Acknowledgement to PacketService', async () => {
