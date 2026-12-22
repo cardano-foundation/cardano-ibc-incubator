@@ -215,6 +215,7 @@ export class QueryController {
   @GrpcMethod('Query', 'Channel')
   async queryChannel(request: QueryChannelRequest, metadata?: Metadata): Promise<QueryChannelResponse> {
     const response: QueryChannelResponse = await this.channelService.queryChannel(request, {
+      includeProof: getIncludeProofFromMetadata(metadata),
       queryHeight: getQueryHeightFromMetadata(metadata),
     });
     return response as unknown as QueryChannelResponse;
