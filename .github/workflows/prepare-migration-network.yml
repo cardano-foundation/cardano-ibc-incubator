@@ -1,0 +1,46 @@
+name: Prepare the migration rehearsal network
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/prepare-migration-network.yml'
+      - '.github/workflows/migration-network-stage.yml'
+      - 'scripts/ci/aiken-contract-migration/migration_network.py'
+      - 'scripts/ci/aiken-contract-migration/restore-migration-checkpoint.py'
+
+permissions:
+  contents: read
+
+# At one block per 20 seconds, k=2160 takes about twelve hours. Each
+# hosted job resumes the same epoch-zero ledgers on an isolated runner.
+jobs:
+  first:
+    uses: ./.github/workflows/migration-network-stage.yml
+    with:
+      stage: warm-1
+  second:
+    needs: first
+    uses: ./.github/workflows/migration-network-stage.yml
+    with:
+      previous: warm-1
+      stage: warm-2
+  third:
+    if: github.event_name == 'workflow_dispatch'
+    needs: second
+    uses: ./.github/workflows/migration-network-stage.yml
+    with:
+      previous: warm-2
+      stage: warm-3
+  fourth:
+    needs: third
+    uses: ./.github/workflows/migration-network-stage.yml
+    with:
+      previous: warm-3
+      stage: warm-4
+  certify:
+    needs: fourth
+    uses: ./.github/workflows/migration-network-stage.yml
+    with:
+      previous: warm-4
+      stage: certified-network

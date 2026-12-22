@@ -1,0 +1,57 @@
+name: Prepare a Cardano network stage
+
+on:
+  workflow_call:
+    inputs:
+      previous:
+        type: string
+        default: ''
+      stage:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install genesis replay dependencies
+        run: |
+          npm ci --prefix cardano/gateway --ignore-scripts --no-audit --no-fund
+          python3 scripts/ci/aiken-contract-migration/test-migration-checkpoint.py
+      - uses: actions/download-artifact@v8.0.2
+        if: inputs.previous != ''
+        with:
+          name: ${{ inputs.previous }}
+          path: ${{ runner.temp }}/previous
+      - name: Continue forging or certify the mature network
+        env:
+          # Pull requests exercise one real save and cross-runner restore.
+          WARM_SECONDS: ${{ github.event_name == 'pull_request' && '0' || '14400' }}
+          PREVIOUS: ${{ inputs.previous }}
+          STAGE: ${{ inputs.stage }}
+        run: |
+          args=(warm --seconds "$WARM_SECONDS")
+          if [[ "$STAGE" == "certified-network" ]]; then args=(certify); fi
+          if [[ -n "$PREVIOUS" ]]; then args+=(--checkpoint "$RUNNER_TEMP/previous"); fi
+          python3 scripts/ci/aiken-contract-migration/migration_network.py "${args[@]}" --out "$RUNNER_TEMP/network"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ inputs.stage }}
+          path: ${{ runner.temp }}/network
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: ${{ inputs.stage == 'certified-network' && 30 || 1 }}
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: ${{ inputs.stage }}-diagnostics
+          path: .deployment-smoke/**/startup-diagnostics-*.log
+          include-hidden-files: true

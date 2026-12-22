@@ -25,6 +25,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from migration_network import MITHRIL, devkit, require_certificates
+
 ROOT = Path(__file__).resolve().parents[3]
 _clock_spec = importlib.util.spec_from_file_location('migration_clock_profile', Path(__file__).with_name('migration-clock-profile.py'))
 _clock = importlib.util.module_from_spec(_clock_spec)
@@ -328,6 +330,8 @@ def main():
                     current_tip = json.loads(run('verify-mature-history', compose + ['exec', '-T', 'devkit',
                         'cardano-cli', 'conway', 'query', 'tip', '--testnet-magic', '42']))
                     _clock.require_mature_history(genesis, current_tip)
+                    run('verify-uninitialized', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/assert-uninitialized-rehearsal.cjs'),
+                        str(runtime), str(artifacts)])
                 else:
                     run('pool-aging', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/advance-migration-clock.py'),
                         '--runtime', str(runtime), '--project', project, '--file-clock', '--pool-aging',
@@ -345,6 +349,8 @@ def main():
                     '--clock-offset-seconds', str(offset())])
                 wait_http(True)
                 run('wallet-population', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/migration-wallet.ts'), str(runtime)])
+                require_certificates(devkit.MigrationRuntime(runtime, project, offset(), genesis['epochLength'],
+                                                              2637, 2742, existing=True))
                 run('connection', hermes(['create', 'connection', '--a-chain', 'cardano-devnet', '--b-chain', 'migration-462-1']))
                 for index in range(2):
                     run('channel-' + str(index), hermes(['create', 'channel', '--a-chain', 'cardano-devnet',
@@ -500,7 +506,7 @@ def main():
         # Public logs from this explicitly owned network only; retain the node
         # and indexer view when startup or later canonical evidence fails.
         try:
-            run('startup-diagnostics', compose + ['logs', '--no-color', '--tail', '400', 'devkit', 'history'])
+            run('startup-diagnostics', compose + ['logs', '--no-color', '--tail', '400', 'devkit', 'history', 'nonce', *MITHRIL])
         except Exception:
             pass
         raise

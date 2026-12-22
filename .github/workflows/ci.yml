@@ -38,6 +38,7 @@ jobs:
     needs: docs-update
     uses: ./.github/workflows/migration-rehearsal.yml
     permissions:
+      actions: read
       contents: read
 
   aiken-changes:
@@ -690,6 +691,7 @@ jobs:
           node --test scripts/ci/aiken-contract-migration/test-migration-packet-evidence.cjs
           node --test scripts/ci/aiken-contract-migration/test-owned-sdk-rehearsal.cjs
           python3 scripts/ci/aiken-contract-migration/test-deployment-references.py
+          python3 scripts/ci/aiken-contract-migration/test-migration-checkpoint.py
       - name: Check Lucid transaction compatibility
         run: |
           npm run --prefix cardano/gateway test:lucid-wallet

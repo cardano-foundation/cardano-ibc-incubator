@@ -30,9 +30,11 @@ function assertNoIbcState(host, clients, connections, channels) {
 async function main() {
   const runtime = fs.realpathSync(process.argv[2]);
   const providers = ownedRuntimeProviders(runtime, true);
-  const result = JSON.parse(fs.readFileSync(path.join(runtime, 'result.json'), 'utf8'));
-  assert.equal(result.artifacts, runtime, 'Pool aging requires the original owned baseline');
-  const manifest = JSON.parse(fs.readFileSync(path.join(runtime, 'bridge-manifest.json'), 'utf8'));
+  const artifacts = process.argv[3] ? fs.realpathSync(process.argv[3]) : runtime;
+  const result = JSON.parse(fs.readFileSync(path.join(artifacts, 'result.json'), 'utf8'));
+  assert.equal(result.networkRuntime, runtime, 'Deployment belongs to another network');
+  assert.equal(result.artifacts, artifacts, 'Deployment artifacts do not match the selected baseline');
+  const manifest = JSON.parse(fs.readFileSync(path.join(artifacts, 'bridge-manifest.json'), 'utf8'));
   const host = manifest.host_state_nft, unit = host.policy_id + '.' + host.token_name;
   async function json(url) {
     const deadline = Date.now() + 60000;

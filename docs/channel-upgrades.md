@@ -80,6 +80,23 @@ Release remains blocked until a composed migration passes on local v8 and the ex
 
 The owned-runtime helpers `capture-channel-migration.cjs` and `channel-migration-intent.ts` retain observations of the actual lanes, backing and an unsent funded intent. Their unit tests establish the evidence checks. They do not establish that the complete migration has passed.
 
-Repeated local runs can restore a cold pre-IBC checkpoint with `restore-migration-checkpoint.py --checkpoint <saved-checkpoint> --runtime <new-owned-runtime> --project cardano-deployment-test-<new-id>`. This copies the original signed chain history into new Docker volumes instead of repeating six months of pool aging. It requires the same compiled deployment and verifies the genesis, clock evidence and every volume checksum. It refuses to overwrite a runtime or volume. The checkpoint's images must remain available locally. The normal bootstrap still checks the live deployment references and absence of IBC clients and channels. The restore leaves services stopped and preserves their port settings, so stop the previous owned project before starting the replacement.
+## Reusing a mature Cardano network
 
-When the contracts change, restore with `--network-only` and deploy the new blueprint with `test-cardano-migration-deployment.py --existing-network` into a new `--artifacts-dir` on that network. The rehearsal rejects the saved bridge as a baseline in this mode. Only the mature chain history is reused. The fresh deployment has its own bridge identity and does not inherit vouchers or backing from the saved contracts.
+Advancing the clock through 46 epochs can leave a network only a few hundred blocks deep. Mithril needs a completed immutable file before it can certify stake. The [network preparation workflow](../.github/workflows/prepare-migration-network.yml) lets the five pools forge in epoch zero until the aggregator and both signers have that history. Four consecutive jobs each allow up to four hours. Each resumes the same chain. The last job advances through the epochs and waits for signer registrations, nonces and certificates at each boundary.
+
+Run **Prepare the migration rehearsal network** manually on `main` once. The [populated rehearsal](../.github/workflows/migration-rehearsal.yml) uses the latest successful manual run on `main`. Prepare it again if the artifact expires after 30 days or the network configuration changes. Pull requests exercise a shorter save and restore across two runners. That check leaves the network in epoch zero and cannot supply a rehearsal checkpoint.
+
+To do the same locally, use the [rehearsal dependencies](../.github/workflows/migration-rehearsal.yml) and run these commands from the repository root. Use a new output directory for every command. The first command can take most of a day.
+
+```sh
+network=scripts/ci/aiken-contract-migration/migration_network.py
+python3 "$network" warm --out .deployment-smoke/warm
+python3 "$network" certify --checkpoint .deployment-smoke/warm --out .deployment-smoke/certified
+python3 "$network" deploy --checkpoint .deployment-smoke/certified --out .deployment-smoke/baseline
+```
+
+Use `warm --seconds 14400` to stop after four hours. Resume with `warm --checkpoint <previous-output> --out <new-output>` until the nodes have completed immutable files. Each checkpoint contains disposable pool keys, Docker images and databases. Restore only trusted checkpoints on the same platform. Keep the original network stopped while reusing its ports.
+
+Each `deploy` starts a separate project at the saved network time. It checks the original chain point and both Mithril certificates before deploying the selected blueprint. Use `networkRuntime` and `artifacts` from the new `result.json` for `test-populated-migration.py`. That driver starts Cosmos and checks that the new bridge and counterparty have no foreign clients, connections or channels. The light client still verifies the certificates when Hermes creates the connection.
+
+Older checkpoints that include a deployment can still be restored with [the original restore command](../scripts/ci/aiken-contract-migration/restore-migration-checkpoint.py). They require the original images locally. Use `--network-only` and a new deployment directory when the contracts change.
