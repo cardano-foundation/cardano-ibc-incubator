@@ -1,6 +1,7 @@
 import { normalizeWalletLookup } from './walletLookup';
 import {
   credentialToAddress,
+  type Data as PlutusData,
   type LucidEvolution,
   type UTxO,
 } from "@lucid-evolution/lucid";
@@ -214,7 +215,7 @@ async function decodeHostStateDatum(
   return Data.from(encoded, HostStateDatumSchema as any);
 }
 
-async function decodeClientDatum(
+export async function decodeClientDatum(
   encoded: string,
   Lucid: typeof import('@lucid-evolution/lucid'),
 ) {
@@ -283,7 +284,7 @@ async function decodeClientDatum(
     token: AuthTokenSchema,
     history_root: Data.Bytes({ minLength: 32, maxLength: 32 }),
   });
-  return Data.from(encoded, ClientDatumSchema as any);
+  return Data.from(encoded, ClientDatumSchema as any) as PlutusData.Static<typeof ClientDatumSchema>;
 }
 
 async function decodeConsensusStateDatum(
@@ -314,7 +315,7 @@ async function decodeConsensusStateDatum(
   return Data.from(encoded, ConsensusStateDatumSchema as any);
 }
 
-async function decodeConnectionDatum(
+export async function decodeConnectionDatum(
   encoded: string,
   Lucid: typeof import('@lucid-evolution/lucid'),
 ) {
@@ -352,7 +353,7 @@ async function decodeConnectionDatum(
     state: ConnectionEndSchema,
     token: AuthTokenSchema,
   });
-  return Data.from(encoded, ConnectionDatumSchema as any);
+  return Data.from(encoded, ConnectionDatumSchema as any) as PlutusData.Static<typeof ConnectionDatumSchema>;
 }
 
 
@@ -1084,23 +1085,23 @@ export class LucidIbcAdapter {
   }
 
   public getClientTokenUnit(clientId: string): string {
-    const mintClientPolicyId = this.deployment.validators.mintClientStt.scriptHash;
-    const clientTokenName = LucidIbcAdapter.generateTokenName(
-      this.deployment.hostStateNFT,
-      CLIENT_PREFIX,
-      BigInt(clientId),
-    );
-    return mintClientPolicyId + clientTokenName;
+    return LucidIbcAdapter.clientTokenUnit(this.deployment, BigInt(clientId));
+  }
+
+  static clientTokenUnit(deployment: DeploymentConfig, sequence: bigint): string {
+    return deployment.validators.mintClientStt.scriptHash +
+      LucidIbcAdapter.generateTokenName(deployment.hostStateNFT, CLIENT_PREFIX, sequence);
   }
 
   public getConnectionTokenUnit(connectionId: bigint): [string, string] {
-    const mintConnectionPolicyId = this.deployment.validators.mintConnectionStt.scriptHash;
-    const connectionTokenName = LucidIbcAdapter.generateTokenName(
-      this.deployment.hostStateNFT,
-      CONNECTION_TOKEN_PREFIX,
-      connectionId,
-    );
-    return [mintConnectionPolicyId, connectionTokenName];
+    return LucidIbcAdapter.connectionTokenUnit(this.deployment, connectionId);
+  }
+
+  static connectionTokenUnit(deployment: DeploymentConfig, sequence: bigint): [string, string] {
+    return [
+      deployment.validators.mintConnectionStt.scriptHash,
+      LucidIbcAdapter.generateTokenName(deployment.hostStateNFT, CONNECTION_TOKEN_PREFIX, sequence),
+    ];
   }
 
   public getChannelTokenUnit(channelId: bigint): [string, string] {

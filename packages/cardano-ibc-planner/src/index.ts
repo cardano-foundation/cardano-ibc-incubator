@@ -17,14 +17,25 @@ export type TransferRouteAvailabilityRequest = {
   signal?: AbortSignal;
 };
 
+export type TransferChannelEnd = {
+  chainId: string;
+  deploymentId?: string;
+  connectionId: string;
+  clientId: string;
+  portId: string;
+  channelId: string;
+};
+
+export type TransferChannelPair = {
+  source: TransferChannelEnd;
+  destination: TransferChannelEnd;
+};
+
 export type TransferRouteAvailabilityResponse = {
   status: 'available' | 'unavailable' | 'unknown';
   chains: string[];
   routes: string[];
-  channelPair?: {
-    source: { portId: string; channelId: string };
-    destination: { portId: string; channelId: string };
-  };
+  channelPair?: TransferChannelPair;
   failureCode?:
     | 'invalid-request'
     | 'unsupported-route'
@@ -52,6 +63,7 @@ export type TransferRouteDiagnostics = {
 
 export type TransferPlanResponse = {
   foundRoute: boolean;
+  channelPair?: TransferChannelPair;
   mode: 'same-chain' | 'native-forward' | 'unwind' | 'unwind-then-forward' | null;
   chains: string[];
   routes: string[];
@@ -79,8 +91,12 @@ export type TransferPlanResponse = {
 
 export type TransferPlannerClientConfig = {
   cardanoChainId: string;
+  /** Pin the expected deployment when reading channels from a separate Gateway. */
+  cardanoDeploymentId?: string;
   cardanoRestEndpoint?: string;
-  /** A standalone reader provides channel ends without Gateway's legacy fallback. */
+  /** The Gateway can read its own channel ends without an HTTP request. */
+  readCardanoChannels?: () => Promise<unknown[]>;
+  /** Standalone channel reader backed by the local bridge manifest. */
   cardanoChannelEndsUrl?: string;
   counterpartyChainId: string;
   counterpartyRestEndpoint: string;
@@ -109,15 +125,13 @@ export type TransferPlannerClient = {
 };
 
 const QUERY_CHANNELS_PREFIX_URL = '/ibc/core/channel/v1/channels';
-const QUERY_ALL_CHANNELS_URL =
-  `${QUERY_CHANNELS_PREFIX_URL}?pagination.count_total=true&pagination.limit=10000`;
 const QUERY_CARDANO_CHANNELS_URL =
   '/api/cardano/channel-ends?key=&offset=0&limit=10000&countTotal=true&reverse=false';
-const QUERY_LEGACY_CARDANO_CHANNELS_URL =
-  '/api/channels?key=&offset=0&limit=10000&countTotal=true&reverse=false';
 export const DEFAULT_ROUTE_DISCOVERY_TIMEOUT_MS = 10_000;
 
 type QueryChannelResponse = {
+  connection_hops: unknown;
+  route: unknown;
   channel_id: string;
   port_id: string;
   state: string | number;
@@ -129,25 +143,22 @@ type QueryChannelResponse = {
 
 type QueryClientStateResponse = {
   identified_client_state?: {
+    client_id?: string;
     client_state?: {
       chain_id?: string;
+      host_state_nft_policy_id?: string;
+      host_state_nft_token_name?: string;
     };
   };
 };
 
 type CounterpartyChannelResponse = {
+  connection_hops: unknown;
   state: string | number;
   counterparty: {
     channel_id: string;
     port_id: string;
   };
-};
-
-type DirectChannelPair = {
-  cardanoPort: string;
-  cardanoChannel: string;
-  counterpartyPort: string;
-  counterpartyChannel: string;
 };
 
 type PlannerConfig = Omit<
@@ -308,20 +319,9 @@ export function createTransferPlannerClient(
         };
       }
 
-      if (!resolvedConfig.cardanoChannelEndsUrl && !resolvedConfig.cardanoRestEndpoint?.trim()) {
-        return {
-          status: 'unknown',
-          chains,
-          routes: [],
-          failureCode: 'discovery-failed',
-          failureMessage:
-            'A Cardano channel endpoint is required to verify both ends of the IBC channel pair.',
-        };
-      }
-
       try {
         const directPair = await withRouteDiscoveryTimeout(
-          (signal) => fetchDirectChannelPair(resolvedConfig, signal),
+          (signal) => fetchDirectChannelPair(resolvedConfig, isCardanoToCounterparty, signal),
           resolvedConfig.routeDiscoveryTimeoutMs,
           request.signal,
         );
@@ -335,33 +335,11 @@ export function createTransferPlannerClient(
           };
         }
 
-        const sourceChannel = isCardanoToCounterparty
-          ? {
-              portId: directPair.cardanoPort,
-              channelId: directPair.cardanoChannel,
-            }
-          : {
-              portId: directPair.counterpartyPort,
-              channelId: directPair.counterpartyChannel,
-            };
-        const destinationChannel = isCardanoToCounterparty
-          ? {
-              portId: directPair.counterpartyPort,
-              channelId: directPair.counterpartyChannel,
-            }
-          : {
-              portId: directPair.cardanoPort,
-              channelId: directPair.cardanoChannel,
-            };
-
         return {
           status: 'available',
           chains,
-          routes: [`${sourceChannel.portId}/${sourceChannel.channelId}`],
-          channelPair: {
-            source: sourceChannel,
-            destination: destinationChannel,
-          },
+          routes: [`${directPair.source.portId}/${directPair.source.channelId}`],
+          channelPair: directPair,
         };
       } catch (error) {
         const failureCode =
@@ -433,46 +411,25 @@ export function createTransferPlannerClient(
       }
 
       const directPair = await withRouteDiscoveryTimeout(
-        (signal) => fetchDirectChannelPair(resolvedConfig, signal),
+        (signal) => fetchDirectChannelPair(resolvedConfig, isCardanoToCounterparty, signal),
         resolvedConfig.routeDiscoveryTimeoutMs,
       );
-      if (isCardanoToCounterparty) {
-        if (!directPair) {
-          return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
-        }
-        return {
-          foundRoute: true,
-          mode: 'native-forward',
-          chains: [fromChainId, toChainId],
-          routes: [`transfer/${directPair.cardanoChannel}`],
-          tokenTrace: {
-            kind: 'native',
-            path: '',
-            baseDenom: tokenDenom,
-            fullDenom: tokenDenom,
-          },
-        };
+      if (!directPair) {
+        return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
       }
-
-      if (isCounterpartyToCardano) {
-        if (!directPair) {
-          return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
-        }
-        return {
-          foundRoute: true,
-          mode: 'native-forward',
-          chains: [fromChainId, toChainId],
-          routes: [`transfer/${directPair.counterpartyChannel}`],
-          tokenTrace: {
-            kind: tokenDenom.startsWith('ibc/') ? 'ibc_voucher' : 'native',
-            path: '',
-            baseDenom: tokenDenom,
-            fullDenom: tokenDenom,
-          },
-        };
-      }
-
-      return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
+      return {
+        foundRoute: true,
+        mode: 'native-forward',
+        chains: [fromChainId, toChainId],
+        routes: [`${directPair.source.portId}/${directPair.source.channelId}`],
+        channelPair: directPair,
+        tokenTrace: {
+          kind: isCounterpartyToCardano && tokenDenom.startsWith('ibc/') ? 'ibc_voucher' : 'native',
+          path: '',
+          baseDenom: tokenDenom,
+          fullDenom: tokenDenom,
+        },
+      };
     },
   };
 }
@@ -506,46 +463,26 @@ function noDirectRoute(
 
 async function fetchDirectChannelPair(
   config: PlannerConfig,
-  signal?: AbortSignal,
-): Promise<DirectChannelPair | null> {
-  if (config.cardanoChannelEndsUrl || config.cardanoRestEndpoint?.trim()) {
-    const channels = await fetchOpenCardanoChannels(config, signal);
-    const candidates = [...channels].sort((a, b) =>
-      compareChannelId(b.channel_id, a.channel_id),
-    );
-    let firstQueryError: unknown;
-    for (const candidate of candidates) {
+  fromCardano: boolean,
+  signal: AbortSignal,
+): Promise<TransferChannelPair | null> {
+  const channels = await fetchOpenCardanoChannels(config, signal);
+  channels.sort((a, b) => compareChannelId(b.channel_id, a.channel_id));
+  let firstQueryError: unknown;
+  for (const candidate of channels) {
+    throwIfAborted(signal);
+    try {
+      const pair = await verifyChannelPair(config, candidate, signal);
+      if (pair) {
+        return fromCardano ? pair : { source: pair.destination, destination: pair.source };
+      }
+    } catch (error) {
       throwIfAborted(signal);
-      try {
-        if (await isMatchingOpenCounterpartyChannel(config, candidate, signal)) {
-          return {
-            cardanoPort: candidate.port_id,
-            cardanoChannel: candidate.channel_id,
-            counterpartyPort: candidate.counterparty.port_id,
-            counterpartyChannel: candidate.counterparty.channel_id,
-          };
-        }
-      } catch (error) {
-        throwIfAborted(signal);
-        firstQueryError ??= error;
-      }
+      firstQueryError ??= error;
     }
-    if (firstQueryError) {
-      throw firstQueryError;
-    }
-    return null;
   }
-
-  const channels = await fetchOpenCounterpartyChannels(config, signal);
-  const selected = selectLatestChannel(channels);
-  return selected
-    ? {
-        cardanoPort: selected.counterparty.port_id,
-        cardanoChannel: selected.counterparty.channel_id,
-        counterpartyPort: selected.port_id,
-        counterpartyChannel: selected.channel_id,
-      }
-    : null;
+  if (firstQueryError) throw firstQueryError;
+  return null;
 }
 
 function normalizeRestEndpoint(endpoint: string): string {
@@ -562,126 +499,105 @@ async function fetchOpenCardanoChannels(
   signal?: AbortSignal,
 ): Promise<QueryChannelResponse[]> {
   throwIfAborted(signal);
-  if (config.cardanoChannelEndsUrl) {
-    const url = config.cardanoChannelEndsUrl;
-    const data = await fetchJson<{ channels?: unknown }>(url, config.fetchImpl, signal);
-    return parseChannelList(data.channels, url).filter(isOpenTransferChannel);
+  if (config.readCardanoChannels) {
+    const channels = await config.readCardanoChannels();
+    return parseChannelList(channels, 'Cardano').filter(isOpenTransferChannel);
   }
-  const restEndpoint = normalizeRestEndpoint(config.cardanoRestEndpoint!);
-  let url = `${restEndpoint}${QUERY_CARDANO_CHANNELS_URL}`;
-  let data: { channels?: unknown };
-  try {
-    data = await fetchJson<{ channels?: unknown }>(
-      url,
-      config.fetchImpl,
-      signal,
-    );
-  } catch (error) {
-    throwIfAborted(signal);
-    if (!(error instanceof RouteDiscoveryHttpError) || error.status !== 404) {
-      throw error;
-    }
-
-    url = `${restEndpoint}${QUERY_LEGACY_CARDANO_CHANNELS_URL}`;
-    data = await fetchJson<{ channels?: unknown }>(
-      url,
-      config.fetchImpl,
-      signal,
-    );
+  const url = config.cardanoChannelEndsUrl || (config.cardanoRestEndpoint?.trim() &&
+    normalizeRestEndpoint(config.cardanoRestEndpoint) + QUERY_CARDANO_CHANNELS_URL);
+  if (!url) {
+    throw new Error('A Cardano channel endpoint is required to verify both ends of the IBC channel pair.');
   }
+  const data = await fetchJson<{ channels?: unknown }>(url, config.fetchImpl, signal);
   return parseChannelList(data.channels, url).filter(isOpenTransferChannel);
 }
 
-async function isMatchingOpenCounterpartyChannel(
+function connectionHop(hops: unknown, url: string): string {
+  if (!Array.isArray(hops) || hops.length !== 1 || typeof hops[0] !== 'string' ||
+      !/^connection-\d+$/.test(hops[0])) {
+    throw new RouteDiscoveryResponseError(url, 'one connection hop is required.');
+  }
+  return hops[0];
+}
+
+// Cosmos REST encodes protobuf bytes as base64. Deployment IDs in the
+// Cardano bridge manifest use the same HostState NFT in hexadecimal.
+function nftHex(value: unknown, url: string): string {
+  if (typeof value !== 'string' || !value || value.length > 44) {
+    throw new RouteDiscoveryResponseError(url, 'invalid HostState NFT.');
+  }
+  return Array.from(atob(value), (ch) => ch.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+}
+
+async function verifyChannelPair(
   config: PlannerConfig,
-  cardanoChannel: QueryChannelResponse,
-  signal?: AbortSignal,
-): Promise<boolean> {
+  candidate: QueryChannelResponse,
+  signal: AbortSignal,
+): Promise<TransferChannelPair | null> {
+  const { route, counterparty } = candidate;
+  const hop = connectionHop(candidate.connection_hops, candidate.channel_id);
+  if (!isRecord(route) || typeof route.deployment_id !== 'string' || !route.deployment_id ||
+      typeof route.client_id !== 'string' || !route.client_id ||
+      typeof route.counterparty_chain_id !== 'string' || !route.counterparty_chain_id ||
+      typeof route.counterparty_connection_id !== 'string' || !route.counterparty_connection_id ||
+      typeof route.counterparty_client_id !== 'string' || !route.counterparty_client_id) {
+    throw new RouteDiscoveryResponseError(candidate.channel_id, 'missing Cardano connection or client identity.');
+  }
+  if (route.counterparty_chain_id !== config.counterpartyChainId ||
+      (config.cardanoDeploymentId && route.deployment_id !== config.cardanoDeploymentId)) {
+    return null;
+  }
+
   const restEndpoint = normalizeRestEndpoint(config.counterpartyRestEndpoint);
-  const channelId = encodeURIComponent(cardanoChannel.counterparty.channel_id);
-  const portId = encodeURIComponent(cardanoChannel.counterparty.port_id);
-  const url = `${restEndpoint}${QUERY_CHANNELS_PREFIX_URL}/${channelId}/ports/${portId}`;
+  const url = `${restEndpoint}${QUERY_CHANNELS_PREFIX_URL}/${counterparty.channel_id}/ports/${counterparty.port_id}`;
   let data: { channel?: unknown };
   try {
-    data = await fetchJson<{ channel?: unknown }>(
-      url,
-      config.fetchImpl,
-      signal,
-    );
+    data = await fetchJson(url, config.fetchImpl, signal);
   } catch (error) {
     throwIfAborted(signal);
-    if (error instanceof RouteDiscoveryHttpError && error.status === 404) {
-      return false;
-    }
+    if (error instanceof RouteDiscoveryHttpError && error.status === 404) return null;
     throw error;
   }
   const channel = parseCounterpartyChannel(data.channel, url);
-  return Boolean(
-    isOpenChannelState(channel.state) &&
-      channel.counterparty.channel_id === cardanoChannel.channel_id &&
-      channel.counterparty.port_id === cardanoChannel.port_id,
-  );
-}
+  if (!isOpenChannelState(channel.state) ||
+      channel.counterparty.channel_id !== candidate.channel_id ||
+      channel.counterparty.port_id !== candidate.port_id ||
+      connectionHop(channel.connection_hops, url) !== route.counterparty_connection_id) return null;
 
-async function fetchOpenCounterpartyChannels(
-  config: PlannerConfig,
-  signal?: AbortSignal,
-): Promise<QueryChannelResponse[]> {
-  const channels: QueryChannelResponse[] = [];
-  let firstQueryError: unknown;
-  let nextKey: string | undefined;
-
-  do {
-    throwIfAborted(signal);
-    const url = nextKey
-      ? `${config.counterpartyRestEndpoint}${QUERY_ALL_CHANNELS_URL}&pagination.key=${encodeURIComponent(nextKey)}`
-      : `${config.counterpartyRestEndpoint}${QUERY_ALL_CHANNELS_URL}`;
-    const data: {
-      channels?: unknown;
-      pagination?: { next_key?: string };
-    } = await fetchJson<{
-      channels?: unknown;
-      pagination?: { next_key?: string };
-    }>(url, config.fetchImpl, signal);
-
-    for (const channel of parseChannelList(data.channels, url)) {
-      throwIfAborted(signal);
-      if (!isOpenTransferChannel(channel)) {
-        continue;
-      }
-      try {
-        const clientState = await fetchClientStateFromChannel(
-          config.counterpartyRestEndpoint,
-          channel.channel_id,
-          channel.port_id,
-          config.fetchImpl,
-          signal,
-        );
-        const clientChainId =
-          clientState?.identified_client_state?.client_state?.chain_id;
-        if (!clientChainId) {
-          throw new RouteDiscoveryResponseError(
-            `${config.counterpartyRestEndpoint}${QUERY_CHANNELS_PREFIX_URL}/${channel.channel_id}/ports/${channel.port_id}/client_state`,
-            'identified client chain_id is required.',
-          );
-        }
-        if (clientChainId === config.cardanoChainId) {
-          channels.push(channel);
-        }
-      } catch (error) {
-        throwIfAborted(signal);
-        firstQueryError ??= error;
-      }
-    }
-
-    nextKey = data.pagination?.next_key;
-  } while (nextKey);
-
-  if (channels.length === 0 && firstQueryError) {
-    throw firstQueryError;
+  // ibc-go resolves the client through the channel's connection hop.
+  const clientUrl = `${url}/client_state`;
+  const response = await fetchJson<QueryClientStateResponse>(clientUrl, config.fetchImpl, signal);
+  const client = response.identified_client_state;
+  const state = client?.client_state;
+  if (typeof client?.client_id !== 'string' || !client.client_id ||
+      typeof state?.chain_id !== 'string' || !state.chain_id) {
+    throw new RouteDiscoveryResponseError(clientUrl, 'identified client and chain_id are required.');
   }
+  if (client.client_id !== route.counterparty_client_id || state.chain_id !== config.cardanoChainId) return null;
+  const policy = nftHex(state.host_state_nft_policy_id, clientUrl);
+  const name = nftHex(state.host_state_nft_token_name, clientUrl);
+  if (policy.length !== 56 || !name || name.length > 64) {
+    throw new RouteDiscoveryResponseError(clientUrl, 'invalid HostState NFT.');
+  }
+  if (route.deployment_id !== `${state.chain_id}:${policy}.${name}`) return null;
 
-  return channels;
+  return {
+    source: {
+      chainId: state.chain_id,
+      deploymentId: route.deployment_id,
+      connectionId: hop,
+      clientId: route.client_id,
+      portId: candidate.port_id,
+      channelId: candidate.channel_id,
+    },
+    destination: {
+      chainId: route.counterparty_chain_id,
+      connectionId: route.counterparty_connection_id,
+      clientId: client.client_id,
+      portId: counterparty.port_id,
+      channelId: counterparty.channel_id,
+    },
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -715,6 +631,8 @@ function parseChannelList(
     }
 
     return {
+      route: candidate.route,
+      connection_hops: candidate.connection_hops,
       channel_id: candidate.channel_id,
       port_id: candidate.port_id,
       state,
@@ -746,6 +664,7 @@ function parseCounterpartyChannel(
   }
 
   return {
+    connection_hops: value.connection_hops,
     state,
     counterparty: {
       channel_id: counterparty.channel_id,
@@ -762,31 +681,6 @@ function isOpenTransferChannel(channel: QueryChannelResponse): boolean {
     /^channel-\d+$/.test(channel.channel_id) &&
     /^channel-\d+$/.test(channel.counterparty.channel_id)
   );
-}
-
-async function fetchClientStateFromChannel(
-  restUrl: string,
-  channelId: string,
-  portId: string,
-  fetchImpl: typeof fetch,
-  signal?: AbortSignal,
-): Promise<QueryClientStateResponse> {
-  return fetchJson<QueryClientStateResponse>(
-    `${restUrl}${QUERY_CHANNELS_PREFIX_URL}/${channelId}/ports/${portId}/client_state`,
-    fetchImpl,
-    signal,
-  );
-}
-
-function selectLatestChannel(
-  channels: QueryChannelResponse[],
-): QueryChannelResponse | undefined {
-  return channels.reduce<QueryChannelResponse | undefined>((selected, channel) => {
-    if (!selected) return channel;
-    return compareChannelId(channel.channel_id, selected.channel_id) > 0
-      ? channel
-      : selected;
-  }, undefined);
 }
 
 function compareChannelId(a: string, b: string): number {

@@ -6,6 +6,8 @@ import {
   type TransferPlannerClientConfig,
   type ResolvedCardanoAssetTrace,
 } from '@cardano-ibc/planner';
+import { QueryChannelsRequest } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/query';
+import { ChannelService } from '~@/query/services/channel.service';
 import { DenomTraceService } from '~@/query/services/denom-trace.service';
 import { parseVoucherAssetName } from '~@/shared/helpers/voucher-asset';
 
@@ -18,6 +20,7 @@ export class PlannerClientService {
   constructor(
     private readonly configService: ConfigService,
     private readonly denomTraceService: DenomTraceService,
+    private readonly channelService: ChannelService,
   ) {}
 
   getClient(): TransferPlannerClient {
@@ -29,12 +32,17 @@ export class PlannerClientService {
   }
 
   private buildConfig(): TransferPlannerClientConfig {
+    const cardanoRestEndpoint = this.configService.get<string>('cardanoRestEndpoint') ||
+      process.env.CARDANO_REST_ENDPOINT;
     return {
       cardanoChainId:
         this.configService.get<string>('cardanoChainId') || 'cardano-devnet',
-      cardanoRestEndpoint:
-        this.configService.get<string>('cardanoRestEndpoint') ||
-        process.env.CARDANO_REST_ENDPOINT,
+      cardanoDeploymentId: this.configService.get('bridgeManifest')?.deployment_id,
+      cardanoRestEndpoint,
+      readCardanoChannels: cardanoRestEndpoint?.trim() ? undefined : async () => {
+        const request = QueryChannelsRequest.fromJSON({ pagination: { limit: 10000 } });
+        return (await this.channelService.listTransferChannelEnds(request)).channels;
+      },
       counterpartyChainId: this.requireConfig(
         'counterpartyChainId',
         'COUNTERPARTY_CHAIN_ID',

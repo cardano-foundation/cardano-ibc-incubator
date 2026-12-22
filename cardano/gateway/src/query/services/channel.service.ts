@@ -1,3 +1,6 @@
+import { resolveChannelRoutes } from '@cardano-ibc/tx-builder/dist/transfer-route';
+import type { ConnectionDatum } from '../../shared/types/connection/connection-datum';
+import type { ClientDatum } from '../../shared/types/client-datum';
 import { packetLaneTokenName, sendSequencerTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -237,6 +240,26 @@ export class ChannelService {
       earliest_pending_packet_sequence: earliestPendingPacketSequence,
       pending_packet_commitment_sequences: pendingSequences.map((sequence) => sequence.toString()),
       next_sequence_send: nextSequenceSend.toString(),
+    };
+  }
+
+  async listTransferChannelEnds(request: QueryChannelsRequest) {
+    const { channels, pagination } = await this.listCurrentChannelEnds(request);
+    const resolved = await resolveChannelRoutes(channels, {
+      deployment: this.configService.getOrThrow('deployment'),
+      cardanoChainId: this.configService.getOrThrow('bridgeManifest').cardano.chain_id,
+      outputs: (address, policy) => this.kupoService.queryUtxosAtAddressByPolicyAndTokenPrefix(address, policy),
+      connectionUnit: (id) => this.lucidService.getConnectionTokenUnit(id).join(''),
+      clientUnit: (id) => this.lucidService.getClientTokenUnit(id.toString()),
+      decodeConnection: (datum) => this.lucidService.decodeDatum<ConnectionDatum>(datum, 'connection'),
+      decodeClient: (datum) => this.lucidService.decodeDatum<ClientDatum>(datum, 'client'),
+    });
+    return {
+      channels: resolved.map((channel) => ({
+        ...(IdentifiedChannel.toJSON(channel) as Record<string, unknown>),
+        route: channel.route,
+      })),
+      pagination,
     };
   }
 
