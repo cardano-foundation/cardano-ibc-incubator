@@ -256,6 +256,12 @@ Every IBC transaction that changes committed state must spend the current HostSt
 
 We haven't settled on a production strategy to mitigate this. Options include batching multiple IBC updates into a single HostState-spending transaction, which I think is an uglier solution,  or alternatively sharding committed IBC state into multiple independently-spendable state UTxOs (and adjusting the commitment model and light client verification accordingly) so unrelated flows do not contend on a single global input. This will likely be a complex and challenging solution but I believe is the more "correct" path forward.
 
+## Cardano Settlement Time as a Core Limitation of Interoperability
+
+Every IBC state change on Cardano is subject to the same probabilistic settlement guarantees as any other Cardano transaction. On mainnet, reaching the protocol's immutability threshold of `2,160` descendant blocks takes [approximately 12 hours](https://developers.cardano.org/docs/developers/curriculum/fundamentals/consensus-and-ouroboros/#block-diffusion-and-the-security-parameter-k) under normal network conditions. Waiting this long before allowing another blockchain to act on Cardano state would make most practical IBC applications unusable.
+
+Consequently, our light client accepts Cardano state well before it reaches immutability. **This means Cardano IBC operates with weaker settlement guarantees than Cardano consensus itself provides.** If Cardano subsequently rolls back an accepted state change, IBC has no mechanism to reverse the corresponding state changes already executed on another blockchain.
+
 ## Constrained by Probabilistic Settlement
 
 On Cosmos SDK chains, state changes from block `H-1` can be proved against the `app_hash` in authenticated header `H` when the required historical state is available. In the maintained Cardano-to-Cosmos direction, a HostState update can be observed immediately but cannot be used until its anchor block satisfies the probabilistic client's compiled acceptance thresholds and the required history and epoch context are available.
