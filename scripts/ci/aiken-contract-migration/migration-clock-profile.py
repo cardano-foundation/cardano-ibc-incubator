@@ -13,6 +13,10 @@ import time
 UTC = datetime.timezone.utc
 REHEARSAL_START = datetime.datetime(2025, 12, 29, tzinfo=UTC)
 POOL_AGING_SECONDS = 20_000_000
+# Pool maturity is reached early in epoch 46. A fresh setup needs a new
+# HostState block, and a heartbeat is only valid from the midpoint onward.
+EPOCH_SECONDS = 432_000
+BOOTSTRAP_SLOT = (POOL_AGING_SECONDS // EPOCH_SECONDS) * EPOCH_SECONDS + EPOCH_SECONDS // 2 + 300
 
 
 def require_mature_history(genesis, tip):
@@ -38,7 +42,7 @@ def require_aging_headroom(genesis, now=None):
     if start.tzinfo is None:
         raise ValueError('Migration rehearsal genesis systemStart must include its UTC offset')
     current = time.time() if now is None else now
-    if start.timestamp() + POOL_AGING_SECONDS + 259200 > current:
+    if start.timestamp() + BOOTSTRAP_SLOT + 259200 > current:
         raise ValueError(
             'Genesis leaves insufficient clock headroom for real pool aging and the rehearsal. '
             'Create a fresh owned rehearsal with --clock-offset-seconds "$(python3 '
