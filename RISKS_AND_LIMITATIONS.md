@@ -79,11 +79,9 @@ This describes the protocol design at that date. It does not establish a latency
 
 The following IBC features are not currently supported by the Cardano bridge path.
 
-#### Host Consensus State Query
+#### Nonzero Connection Delays
 
-Cardano host consensus state queries are not implemented. The relayer endpoint cannot currently answer the standard host consensus state query for Cardano in the way it can for a conventional Cosmos SDK chain. This is a consequence of the same underlying asymmetry discussed elsewhere. Cardano does not expose Tendermint-style per-height consensus states with an `app_hash`. The bridge instead authenticates Cardano IBC state through the Cardano HostState commitment and the relevant Cardano light-client evidence. Any workflow requiring a generic host consensus state query should be treated as unsupported for Cardano today.
-
-This is not currently a target for further development.
+Cardano IBC supports [on-chain enforcement of connection delays](docs/INVARIANTS.md#connection-delay-anchors). However, [Hermes](https://github.com/cardano-foundation/hermes-relayer/blob/0c09eeb8d76d08f319468b1e0b2c2133c4042311/crates/relayer/src/link/relay_path.rs#L2308-L2339) currently relies on an [unimplemented Cardano host consensus state query](https://github.com/cardano-foundation/hermes-relayer/blob/0c09eeb8d76d08f319468b1e0b2c2133c4042311/crates/relayer/src/chain/cardano/endpoint.rs#L3550-L3557) to determine when the delay has elapsed. Consequently, connections with nonzero delay periods are currently unsupported by our relayer.
 
 #### ICS-31 and Asynchronous Cross-Chain Queries
 
