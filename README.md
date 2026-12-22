@@ -25,20 +25,6 @@ The implementation adheres to the [inter-blockchain communication protocol](http
 >
 > While we strive for high functionality and user satisfaction, unforeseen issues may arise due to the experimental nature of this project.
 
-## Index
-
-- [Documentation](docs/README.md)
-- [Status](#status)
-- [Trust Model & Security Considerations](#trust-model--security-considerations)
-- [Overview](#overview)
-- [Architecture](#architecture)
-- [Getting Started](#getting-started)
-- [Testing Against Cosmos Chains](#testing-against-cosmos-chains)
-- [Demo: Direct Cosmos Routes](#demo-direct-cosmos-routes)
-- [Demo: Cross-chain Token Transfer](#demo-cross-chain-token-transfer)
-- [Additional Resources](#additional-resources)
-- [Contributing](#contributing)
-
 ## Status
 
 | Area | Status | Notes |
@@ -72,22 +58,9 @@ The light client itself never makes a network call. The Gateway gathers everythi
 
 ![Hermes, the Gateway, and the Cardano data services, showing the exact call made to each service and the header or transaction field it fills](docs/assets/mechanics/gateway-data-sources.gif)
 
-The older Mithril light client, `08-cardano-mithril`, has been removed. Mithril now certifies the stake distributions of the probabilistic client.
+Mithril certifies the stake distributions of the probabilistic client.
 
 See [Cardano protocol assumptions](docs/cardano-protocol-assumptions.md) for the values the bridge reads from the ledger and the changes that require an upgrade or redeployment.
-
-## Overview
-The repository is organized around these main areas:
-
-- `cardano`: Cardano on-chain validators, off-chain deployment code, and the Gateway.
-- `cosmos`: The [standalone async-ICQ host](cosmos/async-icq-v10/README.md), [dormant VesselOracle module](cosmos/vesseloracle-v10/README.md), shared Cardano light-client core, and ibc-go v8 and v10 adapters. The v8 adapter targets Cosmos SDK 0.50; the async-ICQ host, VesselOracle, and v10 adapters target Cosmos SDK 0.53.
-- `proto-types`: Shared protobuf contracts and generated TypeScript bindings, including the [dormant VesselOracle integration contract](cosmos/vesseloracle-v10/README.md#cardano-gateway-integration).
-- `relayer`: A [Hermes](https://hermes.informal.systems/) fork with a native Cardano `ChainEndpoint` implementation.
-- `caribic`: The CLI for configuring, starting, stopping, and testing the local bridge stack.
-- `chains`: Managed Cardano and counterparty-chain runtime configuration, including the [pinned ibc-go compatibility profiles](chains/cosmos/README.md).
-- `dapps`: Optional transfer and explorer frontends.
-- `packages` and `proto-types`: Shared application packages and generated protocol bindings.
-- `docs`, `studies`, and `manifests`: Design documentation, analysis, and tracked deployment artifacts.
 
 ## Architecture
 
@@ -207,17 +180,6 @@ cargo run check
 
 The command does not currently validate Node.js or Rust/Cargo; verify those separately with `node --version` and `cargo --version`.
 
-#### OS and Architecture Considerations
-
-This project uses Docker containers that require platform-specific images depending on your operating system and CPU architecture. Some Docker images (such as Kupo) support multiple architectures (AMD64/x86_64 and ARM64), but Docker may not automatically select the correct one.
-
-**If you encounter issues with containers crashing immediately or OOM (Out-Of-Memory) errors**, you may need to explicitly specify the platform in the Docker Compose configuration:
-
-- **ARM64 (Apple Silicon, M1/M2/M3 Macs)**: Ensure images specify `platform: linux/arm64`
-- **AMD64/x86_64 (Intel/AMD processors)**: Use `platform: linux/amd64` or omit the platform (defaults to AMD64)
-
-Local Cardano images are pinned in `chains/cardano/devkit/Dockerfile` and `chains/cardano/devkit/compose.yaml`.
-
 ### Running a local Cardano network
 
 Local Cardano uses Yaci DevKit. See the [Caribic guide](caribic/README.md#local-cardano-network) for migration, startup timing and current limitations.
@@ -312,35 +274,6 @@ caribic chain start --chain cosmos --network v8-classic
 caribic setup route --from cardano --to cosmos --to-network v8-classic
 caribic demo token-transfer --chain cosmos --network v8-classic
 ```
-
-## Useful commands for local networks
-
-#### Local account configuration
-
-Configure funding addresses in `cardano.bootstrap_addresses`.
-
-#### Test IBC primitives and lifecycles
-
-For current end-to-end timeout and packet lifecycle validation, use the maintained integration suite:
-
-```sh
-caribic start --clean
-caribic --verbose 5 test
-```
-
-## Additional Resources
-
-- [ELI5: What is IBC?](https://medium.com/the-interchain-foundation/eli5-what-is-ibc-def44d7b5b4c)
-- [IBC-Go Documentation](https://ibc.cosmos.network/v8/)
-- [ICS 20: The Transfer Module](https://ibc.cosmos.network/v8/apps/transfer/overview/)
-
-## Troubleshooting
-
-### Cardano Node DiffusionError: Network.Socket.bind permission denied
-
-If you encounter an error like `DiffusionError Network.Socket.bind: permission denied (Operation not permitted)` when starting the Cardano node, see the [Cardano Forum thread on this issue](https://forum.cardano.org/t/first-time-starting-a-node-diffusionerrored/63585).
-
-If this doesn't resolve the issue, this is typically related to Docker runtime configuration. If using Colima on macOS, ensure you're using VirtioFS mount type by recreating Colima with `colima delete` followed by `colima start --vm-type=vz --mount-type=virtiofs --network-address`, and verify the cardano-node is configured to bind to `0.0.0.0` rather than a specific IP address.
 
 ## Kudos to the Developers in the Cardano Ecosystem
 
