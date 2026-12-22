@@ -20,6 +20,23 @@ export function getProcessedHeight(processedTimeNs: bigint): bigint {
   return processedTimeNs / expectedTimePerBlock;
 }
 
+// Cardano derives the proof height used for delay checks from the transaction's
+// lower validity bound. Both checks must pass at the start of the selected slot.
+export function earliestPacketTime(
+  processedTime: bigint,
+  processedHeight: bigint,
+  delay: bigint,
+  clock: { zeroTime: number; slotLength: number },
+): bigint {
+  const byTime = processedTime + delay;
+  const byHeight = (processedHeight + getBlockDelay(delay)) * BigInt(MAX_EXPECTED_TIME_PER_BLOCK);
+  const first = byTime > byHeight ? byTime : byHeight;
+  const start = BigInt(clock.zeroTime) * 1_000_000n;
+  const slot = BigInt(clock.slotLength) * 1_000_000n;
+  if (first <= start) return start;
+  return start + ((first - start + slot - 1n) / slot) * slot;
+}
+
 export function getHeightMapValue<T>(
   map: Map<{ revisionNumber: bigint; revisionHeight: bigint }, T>,
   height: { revisionNumber: bigint; revisionHeight: bigint },

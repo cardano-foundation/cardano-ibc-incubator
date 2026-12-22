@@ -1,6 +1,11 @@
 import { resolveStateQueryContext, assertStateQueryContext } from './proof-context';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Network } from '@lucid-evolution/lucid';
+import type { QueryPacketDelayRequest, QueryPacketDelayResponse } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/query';
+import { State } from '../../shared/types/connection/state';
+import { getHeightMapValue, earliestPacketTime } from '../../shared/helpers/verify';
+import { queryLedgerTime } from '../../shared/helpers/time';
 import { ConnectionDatum, decodeConnectionDatum } from 'src/shared/types/connection/connection-datum';
 import { LucidService } from 'src/shared/modules/lucid/lucid.service';
 import { KupoService } from '../../shared/modules/kupo/kupo.service';
@@ -32,6 +37,7 @@ import { convertHex2String, fromHex } from '../../shared/helpers/hex';
 import { validQueryConnectionParam } from '../helpers/connection.validate';
 import {
   GrpcInternalException,
+  GrpcFailedPreconditionException,
   GrpcInvalidArgumentException,
   GrpcNotFoundException,
 } from '~@/exception/grpc_exceptions';
@@ -57,6 +63,43 @@ export class ConnectionService {
     @Inject(IbcTreeCacheService) private ibcTreeCacheService: IbcTreeCacheService,
     private readonly ibcTreeStore: IbcTreeStateStore,
   ) {}
+
+  // Use the same connection, consensus history and slot clock as the packet builder.
+  async queryPacketDelay(request: QueryPacketDelayRequest): Promise<QueryPacketDelayResponse> {
+    const height = {
+      revisionNumber: BigInt(request.revision_number?.toString() ?? '0'),
+      revisionHeight: BigInt(request.revision_height?.toString() ?? '0'),
+    };
+    const connection = /^connection-(0|[1-9]\d{0,19})$/.exec(request.connection_id);
+    const client = /^07-tendermint-(0|[1-9]\d{0,19})$/.exec(request.client_id);
+    if (!connection || !client || height.revisionHeight <= 0n || height.revisionNumber < 0n) {
+      throw new GrpcInvalidArgumentException('Expected a Cardano connection, Tendermint client and proof height');
+    }
+
+    const unit = this.lucidService.getConnectionTokenUnit(BigInt(connection[1])).join('');
+    const utxo = await this.lucidService.findUtxoByUnit(unit);
+    const { state } = await this.lucidService.decodeDatum<ConnectionDatum>(utxo.datum!, 'connection');
+    if (state.state !== State.Open || convertHex2String(state.client_id) !== request.client_id) {
+      throw new GrpcFailedPreconditionException('Connection is not open for the requested client');
+    }
+    const clientUtxo = await this.lucidService.findUtxoByUnit(this.lucidService.getClientTokenUnit(client[1]));
+    const { clientDatum } = await this.lucidService.resolveClientAtHeights(clientUtxo, [height]);
+    const time = getHeightMapValue(clientDatum.state.processedTimes, height);
+    const processedHeight = getHeightMapValue(clientDatum.state.processedHeights, height);
+    if (time == null || processedHeight == null || time < 0n || processedHeight < 0n || state.delay_period < 0n) {
+      throw new GrpcFailedPreconditionException('Missing or invalid processing metadata for the packet proof');
+    }
+
+    const network = this.configService.getOrThrow<Network>('cardanoNetwork');
+    const clock = this.lucidService.LucidImporter.SLOT_CONFIG_NETWORK[network];
+    const { currentLedgerTime } = await queryLedgerTime(this.configService.getOrThrow('ogmiosEndpoint'), clock);
+    const now = BigInt(currentLedgerTime) * 1_000_000n;
+    const earliest = earliestPacketTime(time, processedHeight, state.delay_period, clock);
+    if (earliest > 0xffff_ffff_ffff_ffffn) {
+      throw new GrpcFailedPreconditionException('Packet delay exceeds the timestamp range');
+    }
+    return { earliest_valid_time_ns: state.delay_period === 0n ? now : earliest, current_time_ns: now };
+  }
 
   private async getQueryHeight(): Promise<bigint> {
     return requireAcceptedQueryHeight(() =>

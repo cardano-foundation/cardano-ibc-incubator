@@ -4,6 +4,35 @@ import { BinaryReader, BinaryWriter } from "../../../binary";
 import { isSet, DeepPartial, Exact, Rpc } from "../../../helpers";
 export const protobufPackage = "ibc.cardano.v1";
 /**
+ * @name QueryPacketDelayRequest
+ * @package ibc.cardano.v1
+ * @see proto type: ibc.cardano.v1.QueryPacketDelayRequest
+ */
+export interface QueryPacketDelayRequest {
+  connection_id: string;
+  client_id: string;
+  /**
+   * The full Tendermint consensus height used by the packet proof.
+   */
+  revision_number: bigint;
+  revision_height: bigint;
+}
+/**
+ * @name QueryPacketDelayResponse
+ * @package ibc.cardano.v1
+ * @see proto type: ibc.cardano.v1.QueryPacketDelayResponse
+ */
+export interface QueryPacketDelayResponse {
+  /**
+   * Earliest slot start satisfying both delay checks, in Unix nanoseconds.
+   */
+  earliest_valid_time_ns: bigint;
+  /**
+   * Start of the current Cardano tip slot, in Unix nanoseconds.
+   */
+  current_time_ns: bigint;
+}
+/**
  * QueryEventsRequest is the request type for the Query/Events RPC method.
  * @name QueryEventsRequest
  * @package ibc.cardano.v1
@@ -201,6 +230,163 @@ export interface BridgeManifestModules {
   transfer?: BridgeManifestModule;
   mock?: BridgeManifestModule;
 }
+function createBaseQueryPacketDelayRequest(): QueryPacketDelayRequest {
+  return {
+    connection_id: "",
+    client_id: "",
+    revision_number: BigInt(0),
+    revision_height: BigInt(0),
+  };
+}
+/**
+ * @name QueryPacketDelayRequest
+ * @package ibc.cardano.v1
+ * @see proto type: ibc.cardano.v1.QueryPacketDelayRequest
+ */
+export const QueryPacketDelayRequest = {
+  typeUrl: "/ibc.cardano.v1.QueryPacketDelayRequest",
+  encode(message: QueryPacketDelayRequest, writer: BinaryWriter = BinaryWriter.create()): BinaryWriter {
+    if (message.connection_id !== "") {
+      writer.uint32(10).string(message.connection_id);
+    }
+    if (message.client_id !== "") {
+      writer.uint32(18).string(message.client_id);
+    }
+    if (message.revision_number !== BigInt(0)) {
+      writer.uint32(24).uint64(message.revision_number);
+    }
+    if (message.revision_height !== BigInt(0)) {
+      writer.uint32(32).uint64(message.revision_height);
+    }
+    return writer;
+  },
+  decode(input: BinaryReader | Uint8Array, length?: number): QueryPacketDelayRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseQueryPacketDelayRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          message.connection_id = reader.string();
+          break;
+        case 2:
+          message.client_id = reader.string();
+          break;
+        case 3:
+          message.revision_number = reader.uint64();
+          break;
+        case 4:
+          message.revision_height = reader.uint64();
+          break;
+        default:
+          reader.skipType(tag & 7);
+          break;
+      }
+    }
+    return message;
+  },
+  fromJSON(object: any): QueryPacketDelayRequest {
+    const obj = createBaseQueryPacketDelayRequest();
+    if (isSet(object.connection_id)) obj.connection_id = String(object.connection_id);
+    if (isSet(object.client_id)) obj.client_id = String(object.client_id);
+    if (isSet(object.revision_number)) obj.revision_number = BigInt(object.revision_number.toString());
+    if (isSet(object.revision_height)) obj.revision_height = BigInt(object.revision_height.toString());
+    return obj;
+  },
+  toJSON(message: QueryPacketDelayRequest): unknown {
+    const obj: any = {};
+    message.connection_id !== undefined && (obj.connection_id = message.connection_id);
+    message.client_id !== undefined && (obj.client_id = message.client_id);
+    message.revision_number !== undefined &&
+      (obj.revision_number = (message.revision_number || BigInt(0)).toString());
+    message.revision_height !== undefined &&
+      (obj.revision_height = (message.revision_height || BigInt(0)).toString());
+    return obj;
+  },
+  fromPartial<I extends Exact<DeepPartial<QueryPacketDelayRequest>, I>>(object: I): QueryPacketDelayRequest {
+    const message = createBaseQueryPacketDelayRequest();
+    message.connection_id = object.connection_id ?? "";
+    message.client_id = object.client_id ?? "";
+    if (object.revision_number !== undefined && object.revision_number !== null) {
+      message.revision_number = BigInt(object.revision_number.toString());
+    }
+    if (object.revision_height !== undefined && object.revision_height !== null) {
+      message.revision_height = BigInt(object.revision_height.toString());
+    }
+    return message;
+  },
+};
+function createBaseQueryPacketDelayResponse(): QueryPacketDelayResponse {
+  return {
+    earliest_valid_time_ns: BigInt(0),
+    current_time_ns: BigInt(0),
+  };
+}
+/**
+ * @name QueryPacketDelayResponse
+ * @package ibc.cardano.v1
+ * @see proto type: ibc.cardano.v1.QueryPacketDelayResponse
+ */
+export const QueryPacketDelayResponse = {
+  typeUrl: "/ibc.cardano.v1.QueryPacketDelayResponse",
+  encode(message: QueryPacketDelayResponse, writer: BinaryWriter = BinaryWriter.create()): BinaryWriter {
+    if (message.earliest_valid_time_ns !== BigInt(0)) {
+      writer.uint32(8).uint64(message.earliest_valid_time_ns);
+    }
+    if (message.current_time_ns !== BigInt(0)) {
+      writer.uint32(16).uint64(message.current_time_ns);
+    }
+    return writer;
+  },
+  decode(input: BinaryReader | Uint8Array, length?: number): QueryPacketDelayResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseQueryPacketDelayResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          message.earliest_valid_time_ns = reader.uint64();
+          break;
+        case 2:
+          message.current_time_ns = reader.uint64();
+          break;
+        default:
+          reader.skipType(tag & 7);
+          break;
+      }
+    }
+    return message;
+  },
+  fromJSON(object: any): QueryPacketDelayResponse {
+    const obj = createBaseQueryPacketDelayResponse();
+    if (isSet(object.earliest_valid_time_ns))
+      obj.earliest_valid_time_ns = BigInt(object.earliest_valid_time_ns.toString());
+    if (isSet(object.current_time_ns)) obj.current_time_ns = BigInt(object.current_time_ns.toString());
+    return obj;
+  },
+  toJSON(message: QueryPacketDelayResponse): unknown {
+    const obj: any = {};
+    message.earliest_valid_time_ns !== undefined &&
+      (obj.earliest_valid_time_ns = (message.earliest_valid_time_ns || BigInt(0)).toString());
+    message.current_time_ns !== undefined &&
+      (obj.current_time_ns = (message.current_time_ns || BigInt(0)).toString());
+    return obj;
+  },
+  fromPartial<I extends Exact<DeepPartial<QueryPacketDelayResponse>, I>>(
+    object: I,
+  ): QueryPacketDelayResponse {
+    const message = createBaseQueryPacketDelayResponse();
+    if (object.earliest_valid_time_ns !== undefined && object.earliest_valid_time_ns !== null) {
+      message.earliest_valid_time_ns = BigInt(object.earliest_valid_time_ns.toString());
+    }
+    if (object.current_time_ns !== undefined && object.current_time_ns !== null) {
+      message.current_time_ns = BigInt(object.current_time_ns.toString());
+    }
+    return message;
+  },
+};
 function createBaseQueryEventsRequest(): QueryEventsRequest {
   return {
     since_height: BigInt(0),
@@ -1678,6 +1864,8 @@ export const BridgeManifestModules = {
 };
 /** Query provides defines the gRPC querier service for Cardano-specific queries */
 export interface Query {
+  /** PacketDelay reports when a Cardano transaction may use the specified proof. */
+  PacketDelay(request: QueryPacketDelayRequest): Promise<QueryPacketDelayResponse>;
   /** Events queries IBC events from Cardano blocks since a given height */
   Events(request: QueryEventsRequest): Promise<QueryEventsResponse>;
   /**
@@ -1690,8 +1878,14 @@ export class QueryClientImpl implements Query {
   private readonly rpc: Rpc;
   constructor(rpc: Rpc) {
     this.rpc = rpc;
+    this.PacketDelay = this.PacketDelay.bind(this);
     this.Events = this.Events.bind(this);
     this.BridgeManifest = this.BridgeManifest.bind(this);
+  }
+  PacketDelay(request: QueryPacketDelayRequest): Promise<QueryPacketDelayResponse> {
+    const data = QueryPacketDelayRequest.encode(request).finish();
+    const promise = this.rpc.request("ibc.cardano.v1.Query", "PacketDelay", data);
+    return promise.then((data) => QueryPacketDelayResponse.decode(new BinaryReader(data)));
   }
   Events(request: QueryEventsRequest): Promise<QueryEventsResponse> {
     const data = QueryEventsRequest.encode(request).finish();

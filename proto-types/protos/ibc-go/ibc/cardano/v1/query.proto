@@ -10,6 +10,9 @@ import "ibc/core/types/v1/block.proto";
 
 // Query provides defines the gRPC querier service for Cardano-specific queries
 service Query {
+  // PacketDelay reports when a Cardano transaction may use the specified proof.
+  rpc PacketDelay(QueryPacketDelayRequest) returns (QueryPacketDelayResponse);
+
   // Events queries IBC events from Cardano blocks since a given height
   rpc Events(QueryEventsRequest) returns (QueryEventsResponse) {
     option (google.api.http).get = "/ibc/cardano/v1/events";
@@ -20,6 +23,21 @@ service Query {
   rpc BridgeManifest(QueryBridgeManifestRequest) returns (QueryBridgeManifestResponse) {
     option (google.api.http).get = "/ibc/cardano/v1/bridge_manifest";
   }
+}
+
+message QueryPacketDelayRequest {
+  string connection_id = 1;
+  string client_id = 2;
+  // The full Tendermint consensus height used by the packet proof.
+  uint64 revision_number = 3;
+  uint64 revision_height = 4;
+}
+
+message QueryPacketDelayResponse {
+  // Earliest slot start satisfying both delay checks, in Unix nanoseconds.
+  uint64 earliest_valid_time_ns = 1;
+  // Start of the current Cardano tip slot, in Unix nanoseconds.
+  uint64 current_time_ns = 2;
 }
 
 // QueryEventsRequest is the request type for the Query/Events RPC method.

@@ -240,6 +240,8 @@ header and must be rejected, checking these invariants:
 
 On Cardano, a Tendermint client update records its finite upper validity bound as the processing time. A proof uses its lower validity bound. For a delay `D`, the proof can pass only when `proof.valid_from >= update.valid_to + D`. Block delay uses heights derived from those bounds with `max_expected_time_per_block`, so rounding can require a longer wait. Each zero delay skips its own check. Negative delays are rejected.
 
+If an update lands at `12:00` and its validity window ends at `12:05`, a one-minute delay means the proof must wait until at least `12:06`. For nonzero delays Hermes calls the Gateway's [`PacketDelay` query](../proto-types/protos/ibc-go/ibc/cardano/v1/query.proto) with the exact proof height. The Gateway uses the processing time and height recorded for that update to find the first slot that satisfies both checks. Hermes keeps the packet queued until the Cardano tip reaches that slot.
+
 The Gateway normalizes both bounds to slot starts. Header clock-drift checks and pruning use the lower bound. Client and trusted-state expiry use the upper bound. The [validator tests](../cardano/onchain/validators/client_delay.test.ak) exercise membership and non-membership at the delay boundary, and the [cached-update tests](../cardano/offchain/scripts/tendermint-cache.test.ts) check signed processing metadata.
 
 Deploy the validator and Gateway together with fresh clients and connections. Updates preserve historical metadata and recovery copies the substitute’s metadata. If a migration imports consensus states recorded with the old lower bound, discard or conservatively re-anchor their processing metadata before enabling nonzero delays.
