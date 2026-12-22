@@ -117,16 +117,6 @@ The Gateway splits verification across transactions when the selected quorum nee
 
 The client can [freeze](cardano/onchain/validators/spending_multitx_client.test.ak) if it verifies two conflicting headers. [Recovery](cardano/onchain/validators/recover_client.test.ak) requires authorization and a compatible active substitute client.
 
-### UTXO Contention
-
-Two relayers acknowledging different transfers can still try to spend the same UTxO. The [current deployment](cardano/offchain/src/deployment-plan.ts) uses `16` packet lanes per transfer channel. The [lane number](cardano/onchain/lib/ibc/core/ics-004/packet_lanes.ak) is `sequence % lane_count`. On the same channel, packets `1` and `17` both use lane `1`. If both transactions try to spend the same lane output, only one can succeed. The other relayer must rebuild its transaction against the new output.
-
-Packets `1` and `2` use different lanes, so their acknowledgements can proceed independently. A single relayer can also ask the Gateway to [batch both acknowledgements](cardano/gateway/src/tx/packet-lane.service.ts) in one transaction when both indicate success and their proofs use the same height.
-
-**Sends on the same channel still share a single sequencer UTxO.** It holds the next packet sequence number. The [send builder](packages/cardano-ibc-tx-builder-runtime/src/packetLaneTransactions.ts) can include up to two funded transfers in one transaction. The next batch must spend the sequencer output created by the previous batch even if it uses different lanes.
-
-Returns and refunds on different lanes can still compete for the same [escrow deposit](cardano/onchain/lib/ibc/apps/transfer/liquidity.ak). Client, connection and channel updates also share a single `HostState` UTxO. Ordinary ICS-20 packet transactions read it as a reference input. If an update spends that output first, the pending packet transaction must be rebuilt.
-
 ### Dependence on Mithril Stake Certificates
 
 **One missing Mithril stake distribution certificate can halt verification of new Cardano state indefinitely across every channel that uses the affected client.** The client [requires consecutive certified stake distributions](cosmos/cardano-probabilistic-light-client-core/state/mithril_stake.go). If a distribution is never certified, [later certificates cannot fill the gap](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1347). For example, a transfer of a Cosmos native token to Cardano can time out while the sender's funds remain in escrow. A refund still requires proof that Cardano did not receive the packet.
