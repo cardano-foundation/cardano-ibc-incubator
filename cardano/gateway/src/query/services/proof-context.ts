@@ -240,9 +240,10 @@ async function resolveStabilityAcceptedProofHeightForCurrentRoot({
   );
 }
 
-// State-only reads pin the same accepted canonical height without loading a tree.
+// State-only reads load the datum at the accepted height. A newer live HostState
+// need not be stable yet because these reads never use its tree.
 export async function resolveStateQueryContext(deps: ProofContextDeps & { requestedHeight?: bigint }) {
-  if (!deps.requestedHeight) return resolveProofAnchorForCurrentRoot(deps);
+  if (!deps.requestedHeight) return latestPacketProofAnchor(deps.historyService, deps.logger);
   const evidence = await loadStakeWeightedStabilityEvidenceByHeight({
     historyService: deps.historyService,
     height: deps.requestedHeight,
@@ -252,11 +253,17 @@ export async function resolveStateQueryContext(deps: ProofContextDeps & { reques
 }
 
 export async function assertStateQueryContext(
-  context: { proofHeight: bigint; anchorBlockHash?: string },
+  context: { proofHeight: bigint; anchorBlockHash?: string; lastDescendant?: { height: number; hash: string } },
   historyService: HistoryService,
 ): Promise<void> {
   const block = await historyService.findBlockByHeight(context.proofHeight);
   if (!context.anchorBlockHash || block?.hash !== context.anchorBlockHash) {
     throw new StaleIbcTreeStateError('Canonical anchor changed during state-only query');
+  }
+  if (context.lastDescendant) {
+    const descendant = await historyService.findBlockByHeight(BigInt(context.lastDescendant.height));
+    if (descendant?.hash !== context.lastDescendant.hash) {
+      throw new StaleIbcTreeStateError('Canonical stability descendants changed during state-only query');
+    }
   }
 }
