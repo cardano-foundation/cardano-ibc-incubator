@@ -19,6 +19,22 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 
+
+def clock_step(remaining, maximum, slot, epoch_length):
+    """Keep the first block of each epoch close to its predecessor."""
+    step = min(remaining, maximum, epoch_length - 30)
+    # Yaci Store 2.0.7 ignores rollbacks farther than 2,160 slots. A fork
+    # right after a day-long jump can leave its epoch nonce on the losing
+    # block. Land near the boundary first, then cross it with room for
+    # ordinary block production and indexer lag. This fixture uses 1s slots.
+    distance = epoch_length - slot % epoch_length
+    if step <= 1200 or step + 1200 < distance:
+        return step
+    if distance > 1200:
+        return min(step, distance - 900)
+    return min(step, distance + 240)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--runtime', type=Path, required=True)
@@ -119,9 +135,14 @@ def main():
                          lambda: synchronized_producers(before['slot']+advance-20))
         epoch = int(after['epoch'])
         def nonce_indexed():
-            sql = f"SELECT count(*) FROM epoch_nonce n JOIN block b ON b.number=n.block AND b.slot=n.slot AND b.epoch=n.epoch WHERE n.epoch BETWEEN 0 AND {epoch}"
-            count = subprocess.check_output(compose+['exec','-T','history-db','psql','-U','yaci','-d','yaci_store','-Atc',sql],text=True).strip()
-            return count == str(epoch+1)
+            sql = f"""SELECT e.epoch FROM generate_series(0, {epoch}) e(epoch)
+                LEFT JOIN epoch_nonce n ON n.epoch=e.epoch
+                LEFT JOIN block b ON b.number=n.block AND b.slot=n.slot AND b.epoch=n.epoch
+                GROUP BY e.epoch HAVING count(b.number) <> 1 ORDER BY e.epoch"""
+            missing = subprocess.check_output(compose+['exec','-T','history-db','psql','-U','yaci','-d','yaci_store','-Atc',sql],text=True).split()
+            if missing:
+                raise RuntimeError('Expected one canonical nonce for each of these epochs: ' + ', '.join(missing))
+            return True
         wait('complete canonical epoch nonce history',nonce_indexed)
         subprocess.run(['python3', str(ROOT/'scripts/ci/aiken-contract-migration/capture-migration-stake.py'), '--runtime', str(runtime), '--project', args.project, '--reuse-canonical-epoch'], check=True)
         state['offset'] = offset
@@ -161,7 +182,7 @@ def main():
         # Large jumps can leave the local chain outside the node's forecast or
         # caught-up window. Require an accepted block after each bounded jump;
         # never change consensus/genesis settings to make a jump succeed.
-        advance = min(remaining, args.step_seconds, int(genesis['epochLength'])-30)
+        advance = clock_step(remaining, args.step_seconds, int(before['slot']), int(genesis['epochLength']))
         offset = state['offset']+advance
         advanced += advance
         if advanced > max_advance or offset > 0:
