@@ -1,4 +1,4 @@
-import { PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketAlreadyClearedError, PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { ResponseResultType } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
 import { status } from '@grpc/grpc-js';
 import { GrpcUnavailableException } from '../../exception/grpc_exceptions';
@@ -127,6 +127,22 @@ describe('TxController - Packet (modern)', () => {
     expect(payload.code).toBe(status.UNAVAILABLE);
     expect(JSON.parse(payload.message).error.code).toBe('PACKET_INPUTS_BUSY');
     await expect(controller.RecvPacket(request)).rejects.toBe(other);
+  });
+
+  it('only skips transfer acknowledgements that the builder identified as cleared', async () => {
+    const request = { packet: { source_port: 'transfer' } } as any;
+    const other = new Error('Packet commitment is absent');
+    packetLaneMock.settle.mockRejectedValueOnce(new PacketAlreadyClearedError()).mockRejectedValueOnce(other);
+    await expect(controller.Acknowledgement(request)).resolves.toEqual({ result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP });
+    await expect(controller.Acknowledgement(request)).rejects.toBe(other);
+  });
+
+  it('splits a partly cleared acknowledgement batch instead of skipping both packets', async () => {
+    packetLaneMock.batch.mockRejectedValueOnce(new PacketAlreadyClearedError());
+    await expect(controller.BuildPacketBatch({
+      signer: 'relayer', port_id: 'transfer', channel_id: 'channel-0',
+      acknowledgements: [new Uint8Array([1]), new Uint8Array([2])],
+    })).resolves.toEqual({ stage: 'retry_single', intent_tx_hashes: [] });
   });
 
   it('delegates Acknowledgement to PacketService', async () => {

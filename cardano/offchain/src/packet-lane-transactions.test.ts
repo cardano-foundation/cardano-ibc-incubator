@@ -38,6 +38,7 @@ import {
   buildTransferIntentCancellation,
   encode,
   FragmentedPacketLiquidityError,
+  PacketAlreadyClearedError,
   PacketLaneAccountingCapacityError,
   PacketLaneHistory,
   record,
@@ -1201,8 +1202,7 @@ Deno.test("same-lane sends use sequential witnesses and stale packet completions
         f.emulator.now(),
         f.emulator.now() + 60_000,
       ),
-    Error,
-    "absent",
+    PacketAlreadyClearedError,
   );
 });
 
