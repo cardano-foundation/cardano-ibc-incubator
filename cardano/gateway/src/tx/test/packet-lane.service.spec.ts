@@ -1,10 +1,13 @@
 import { ogmiosRequest } from '../../shared/helpers/ogmios';
 jest.mock('../../shared/helpers/ogmios', () => ({ ogmiosRequest: jest.fn() }));
+import * as Lucid from '@lucid-evolution/lucid';
+import { consensusHistoryWitnessSchema } from '../../shared/types/consensus-state-datum';
 import { PacketInputsBusyError } from '../tx-input-reservations';
 import { PacketLaneService } from '../packet-lane.service';
 import { MsgAcknowledgement, MsgTransfer } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
 import { BuildPacketBatchRequest as PacketBatchCodec } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/tx';
 import {
+  encode,
   PacketLaneAccountingCapacityError,
   buildPacketSendBatch,
   buildPacketAcknowledgementBatch,
@@ -14,11 +17,9 @@ import {
 } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 
 jest.mock('@cardano-ibc/tx-builder-runtime/packetLaneTransactions', () => ({
-  PacketLaneAccountingCapacityError: jest.requireActual('@cardano-ibc/tx-builder-runtime/packetLaneTransactions')
-    .PacketLaneAccountingCapacityError,
+  ...jest.requireActual('@cardano-ibc/tx-builder-runtime/packetLaneTransactions'),
   buildPacketSendBatch: jest.fn(),
   buildPacketAcknowledgementBatch: jest.fn(),
-  record: jest.requireActual('@cardano-ibc/tx-builder-runtime/packetLaneTransactions').record,
   buildTransferIntentCancellation: jest.fn(),
   buildPacketBalanceCompaction: jest.fn(),
   usableTransferIntent: jest.fn(),
@@ -179,6 +180,29 @@ describe('default funded packet batches', () => {
     expect(buildPacketAcknowledgementBatch).toHaveBeenCalledTimes(1);
     expect(buildPacketSendBatch).not.toHaveBeenCalled();
     expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the runtime serialize the Gateway history witness for both acknowledgements', async () => {
+    const witness = {
+      record: {
+        clientToken: { policyId: 'ab'.repeat(28), name: '00' },
+        height: { revisionNumber: 1n, revisionHeight: 10n },
+        consensusState: { timestamp: 2n, next_validators_hash: 'ab'.repeat(32), root: { hash: 'cd'.repeat(32) } },
+        processedTime: 3n, processedHeight: 4n,
+      },
+      siblings: ['ef'.repeat(32)],
+    };
+    const lucid = service['lucid'];
+    jest.replaceProperty(lucid, 'LucidImporter', Lucid);
+    jest.mocked(lucid.resolveClientAtHeights).mockResolvedValue({ clientUtxo: {}, historyWitnesses: [witness] } as any);
+    jest.spyOn(service as any, 'proof').mockReturnValue({});
+    await service.batch({
+      ...request, intent_tx_hash: '', acknowledgements: [acknowledgement(1n), acknowledgement(2n)],
+    });
+    const [, deployment] = jest.mocked(buildPacketAcknowledgementBatch).mock.calls[0];
+    expect(encode(deployment.historyWitness!)).toBe(
+      Lucid.Data.to(witness as never, consensusHistoryWitnessSchema(Lucid) as never),
+    );
   });
 
   it('rejects incompatible acknowledgement proof heights before building', async () => {

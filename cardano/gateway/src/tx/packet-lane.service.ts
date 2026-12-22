@@ -27,6 +27,7 @@ import {
   selectPacketLiquidity,
   buildPacketAcknowledgement,
   buildPacketAcknowledgementBatch,
+  decodeHistoryWitness,
   buildPacketTimeout,
   buildPacketTimeoutOnClose,
   buildPacketRejection,
@@ -480,6 +481,19 @@ export class PacketLaneService {
     return { stage: 'idle', intent_tx_hashes: [] };
   }
 
+  private async resolvePacketClient(deployment: PacketLaneDeployment, height: Height): Promise<void> {
+    const { clientUtxo, historyWitnesses } = await this.lucid.resolveClientAtHeights(deployment.client, [
+      { revisionNumber: height.revision_number, revisionHeight: height.revision_height },
+    ]);
+    deployment.client = clientUtxo;
+    const [witness] = historyWitnesses;
+    if (witness) {
+      const lucid = this.lucid.LucidImporter;
+      const cbor = lucid.Data.to(witness as never, consensusHistoryWitnessSchema(lucid) as never);
+      deployment.historyWitness = decodeHistoryWitness(cbor);
+    }
+  }
+
   private async acknowledgementBatch(request: BuildPacketBatchRequest): Promise<BuildPacketBatchResponse> {
     if (this.config.getOrThrow<DeploymentConfig>('deployment').packetState.acknowledgementBatchSize !== 2) {
       throw new Error('Deployed packet contracts do not support acknowledgement batches');
@@ -500,16 +514,7 @@ export class PacketLaneService {
       }
     }
     const deployment = await this.deployment(request.channel_id);
-    const resolved = await this.lucid.resolveClientAtHeights(deployment.client, [
-      { revisionNumber: height.revision_number, revisionHeight: height.revision_height },
-    ]);
-    deployment.client = resolved.clientUtxo;
-    if (resolved.historyWitnesses[0]) {
-      const { Data } = this.lucid.LucidImporter;
-      deployment.historyWitness = Data.from(Data.to(
-        resolved.historyWitnesses[0] as never, consensusHistoryWitnessSchema(this.lucid.LucidImporter) as never,
-      ));
-    }
+    await this.resolvePacketClient(deployment, height);
     const unsigned_tx = await this.complete(request.signer, 'packetAcknowledgementBatch', async (from, to) =>
       await buildPacketAcknowledgementBatch(this.lucid.lucid, deployment, packets.map(entry => ({
         packet: this.packet({
@@ -631,19 +636,7 @@ export class PacketLaneService {
     const deployment = await this.deployment(channel);
     const packet = this.packet(p);
     const proofHeight = rpcHeight(request.proof_height);
-    const resolved = await this.lucid.resolveClientAtHeights(deployment.client, [
-      { revisionNumber: proofHeight.revision_number, revisionHeight: proofHeight.revision_height },
-    ]);
-    deployment.client = resolved.clientUtxo;
-    if (resolved.historyWitnesses[0]) {
-      const { Data } = this.lucid.LucidImporter;
-      deployment.historyWitness = Data.from(
-        Data.to(
-          resolved.historyWitnesses[0] as never,
-          consensusHistoryWitnessSchema(this.lucid.LucidImporter) as never,
-        ),
-      );
-    }
+    await this.resolvePacketClient(deployment, proofHeight);
     const height = record(proofHeight.revision_number, proofHeight.revision_height);
     const proof = this.proof(
       kind === 'receive'
