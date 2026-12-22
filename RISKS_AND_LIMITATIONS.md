@@ -5,7 +5,27 @@ Author: Julius Tranquilli, https://github.com/jtranq
 This document tracks engineering challenges caused by asymmetries between Cardano and Cosmos, including differences in transaction semantics and consensus algorithms. These also include some fundamental limitations and shortcomings of Cardano consensus with respect to interoperability primitives. 
 **Reviewed against [`main` at `107866a9`](https://github.com/cardano-foundation/cardano-ibc-incubator/commit/107866a998fb8a469c5b11379ee32f692815009b) on September 10, 2026.** The maintained Cardano light client is `08-cardano-probabilistic`. The older Mithril client has been removed.
 
-## Introduction
+## Fundamental Limitations of Cardano
+
+### No Authenticated Access to Epoch Stake Distribution
+
+**Cardano consensus as it exists today makes it impossible for an IBC light client to independently verify the stake distribution used for leader election from Cardano block headers alone.** This is a fundamental limitation of Cardano itself. Any implementation of Cardano IBC would encounter exactly the same problem.
+
+Our light client needs this information both to verify slot leader eligibility and to calculate probabilistic settlement. Without reconstructing Cardano's ledger state we currently depend on Mithril to certify each epoch's stake distribution. This introduces additional trust assumptions and a critical dependency on Mithril's availability.
+
+Until Cardano provides [authenticated access to consensus state](https://github.com/cardano-foundation/CIPs/pull/1377), interoperability protocols are forced to work around this limitation. We consider addressing this at the consensus level a fundamental requirement for Cardano to properly support trust-minimized interoperability with other blockchains.
+
+### Cardano Settlement Time
+
+Every IBC state change on Cardano is subject to the same probabilistic settlement guarantees as any other Cardano transaction. On mainnet, reaching the protocol's immutability threshold of `2,160` descendant blocks takes [approximately 12 hours](https://developers.cardano.org/docs/developers/curriculum/fundamentals/consensus-and-ouroboros/#block-diffusion-and-the-security-parameter-k) under normal network conditions. Waiting this long before allowing another blockchain to act on Cardano state would make most practical IBC applications unusable.
+
+Consequently, our light client accepts Cardano state well before it reaches immutability. **This means Cardano IBC operates with weaker settlement guarantees than Cardano consensus itself provides.** If Cardano subsequently rolls back an accepted state change, IBC has no mechanism to reverse the corresponding state changes already executed on another blockchain.
+
+### No Ledger State Root in Cardano Block Headers
+
+Cardano block headers commit to the contents of each block but contain no Merkle root representing the resulting ledger state. Consequently, proving that a UTxO was created does not establish that it remains unspent at a subsequent height. This limitation fundamentally shapes the architecture of Cardano IBC, necessitating our own authenticated state commitments, on-chain validators that enforce their evolution and a light client that inspects intervening transaction bodies to track relevant state transitions. It is a significant contributor to the protocol’s implementation complexity, verification costs, relayer bandwidth requirements and audit surface.
+
+## Consensus Background
 
 Ouroboros and Tendermint differ in how blocks are produced and in the evidence a light client can verify. When bridging Cardano and Cosmos, we need to understand both who produced a block and what evidence makes its state acceptable to the other chain.
 
@@ -53,19 +73,19 @@ The STT architecture addresses the application-state commitment problem, but it 
 
 This describes the protocol design at that date. It does not establish a latency improvement for this bridge. Lowering the client's acceptance thresholds would require a separate analysis of the deployed protocol and the evidence this client verifies.
 
-# Asymmetries and Architectural Considerations
+## Asymmetries and Architectural Considerations
 
-## Unimplemented / Not Supported
+### Unimplemented / Not Supported
 
 The following IBC features are not currently supported by the Cardano bridge path.
 
-### Host Consensus State Query
+#### Host Consensus State Query
 
 Cardano host consensus state queries are not implemented. The relayer endpoint cannot currently answer the standard host consensus state query for Cardano in the way it can for a conventional Cosmos SDK chain. This is a consequence of the same underlying asymmetry discussed elsewhere. Cardano does not expose Tendermint-style per-height consensus states with an `app_hash`. The bridge instead authenticates Cardano IBC state through the Cardano HostState commitment and the relevant Cardano light-client evidence. Any workflow requiring a generic host consensus state query should be treated as unsupported for Cardano today.
 
 This is not currently a target for further development.
 
-### ICS-31 and Asynchronous Cross-Chain Queries
+#### ICS-31 and Asynchronous Cross-Chain Queries
 
 [ICS-31](https://github.com/cosmos/ibc/blob/main/spec/app/ics-031-crosschain-queries/README.md) describes queries where a relayer reads the remote chain through RPC and submits the result with a proof to the querying chain. It does not require an IBC packet round trip or a transaction on the queried chain. The [Hermes Cardano endpoint](https://github.com/cardano-foundation/hermes-relayer/blob/e20533b9bebb209d0f8485e7bd2ba7f1b2d805c7/crates/relayer/src/chain/cardano/endpoint.rs#L2937) returns an unsupported error for this query interface.
 
@@ -73,7 +93,7 @@ The Cheqd integration uses a separate asynchronous query design. It sends query 
 
 Adding another counterparty requires compatible host wiring, allowed query paths, and application-specific data handling. The packet transport can be reused. Each integration still needs testing on the intended route, and the asynchronous query support does not implement the Hermes ICS-31 interface.
 
-### Client Upgrade
+#### Client Upgrade
 
 The Aiken Tendermint client hosted on Cardano now has a proof-backed upgrade path for both client deployments. It requires a fresh deployment and further live-chain testing and security review.
 
@@ -85,11 +105,11 @@ Standard IBC client-state upgrades through `MsgUpgradeClient` are not currently 
 
 [`MsgUpgradeClient`](https://docs.cosmos.network/ibc/v8.5.x/light-clients/developer-guide/upgrades) lets a relayer submit replacement client and consensus states, with proofs that the tracked chain committed to the transition; the installed verifier must validate those proofs before updating the existing client ID. It does not install new verifier code or give the relayer authority to choose arbitrary trusted state. The Cardano client has no implemented proof-verification path for authorizing such a transition; adding one would require defining the Cardano-side commitment, permitted state changes, and activation rules. A Cosmos-style chain revision change is a common use case, but the absence of that convention on Cardano does not itself rule out future client-state upgrades. Separately, Cosmos validators/operators can coordinate a node binary upgrade containing new light-client Go code. That code then handles existing client IDs against their retained database state, provided it can safely interpret that state or the host applies an explicit migration. Normal `MsgUpdateClient` messages resume afterward; no `MsgUpgradeClient` is required to activate the new code. Compatibility of each old-to-new implementation must still be tested, as tracked in [#629](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/629).
 
-## Channel Upgrade Limitations
+### Channel Upgrade Limitations
 
 An [ICS-20 channel upgrade](docs/channel-upgrades.md) changes only the connection and preserves the channel ID, version, ordering, vouchers and escrow. The existing light client must still be able to verify the upgrade and the counterparty must support the handshake, which [`ibc-go` v10 removed](https://github.com/cosmos/ibc-go/blob/v10.2.0/CHANGELOG.md). We still need to [test the full migration against Injective](docs/channel-upgrades.md#before-release) before release.
 
-## IBC Revision Number & Chain Upgrades
+### IBC Revision Number & Chain Upgrades
 
 An **IBC revision number** is the first component of an IBC height, `Height(revision_number, revision_height)`, and exists so that a chain can reset its native block height without making heights ambiguous.
 
@@ -117,13 +137,13 @@ Earlier versions of the Solidity Eureka contracts exposed an `upgradeClient` mec
 
 
 
-## ICS-20 Voucher Mint Limits
+### ICS-20 Voucher Mint Limits
 
 Cardano’s signed 64-bit mint limit restricts 18-decimal assets (INJ, ETH, WETH) to approximately 9.22 tokens per transaction. Six-decimal assets (USDC, ATOM) are effectively unaffected, with a limit of approximately 9.22 trillion tokens.
 
 This is particularly restrictive for lower-value assets, as 9.22 ETH or WETH can represent over $10,000 while 9.22 INJ can represent less than $100.
 
-## Underlying Cryptography
+### Underlying Cryptography
 
 When a Cosmos SDK chain sends a transfer to Cardano, our Tendermint light client authenticates a header at height `H`. Its `app_hash` commits to the application state after block `H-1`. Cardano checks the ICS-23 proof of the packet commitment against that root.
 
@@ -133,7 +153,7 @@ A relayer can prove that a lane output was created in block `100` even if it was
 
 Suppose the output from block `100` remains unspent through block `110`. Its root can support a proof at height `110` even if that block contains no IBC transaction. The client uses later blocks to check its [settlement thresholds](cosmos/cardano-probabilistic-light-client-core/state/observation_receipt.go) for depth, distinct pools and stake. **The proof height is the Cardano block number whose state the client accepted**, in this case `110`.
 
-## Tendermint Updates Across Transactions
+### Tendermint Updates Across Transactions
 
 A 45-validator Tendermint update already exceeds Cardano's transaction size and execution limits in our [Injective benchmark](docs/tendermint-update-capacity.md#results). We explored SP1 to replace the validator evidence with a compact proof. Our [SP1 benchmark](https://github.com/cardano-foundation/cardano-ibc-incubator/pull/663#issuecomment-5530901453) reached about two minutes per proof on infrastructure estimated at $1,000–$2,000 per month. We set that approach aside because of the operating cost.
 
@@ -153,19 +173,7 @@ flowchart TD
 
 Skipping heights adds a pass over the trusted validator set and checks that enough of its voting power also signed the target header. Our batches depend on one another through the session UTxO, while Solana can preverify signatures in parallel. The [staged protocol](https://github.com/cardano-foundation/cardano-ibc-incubator/blob/c5f72b66dbc42149b6db9fa8f109e7d66f4b3282/docs/tendermint-update-capacity.md) caps each validator set at `256`. A live 200- or 256-validator update has not yet been completed. Staged client freezing and recovery are not implemented yet.
 
-## No Ledger State Root in Cardano Block Headers
-
-Cardano block headers commit to the contents of each block but contain no Merkle root representing the resulting ledger state. Consequently, proving that a UTxO was created does not establish that it remains unspent at a subsequent height. This limitation fundamentally shapes the architecture of Cardano IBC, necessitating our own authenticated state commitments, on-chain validators that enforce their evolution and a light client that inspects intervening transaction bodies to track relevant state transitions. It is a significant contributor to the protocol’s implementation complexity, verification costs, relayer bandwidth requirements and audit surface.
-
-## No Authenticated Access to Epoch Stake Distribution as a Core Limitation of Cardano Consensus
-
-**Cardano consensus as it exists today makes it impossible for an IBC light client to independently verify the stake distribution used for leader election from Cardano block headers alone.** This is a fundamental limitation of Cardano itself. Any implementation of Cardano IBC would encounter exactly the same problem.
-
-Our light client needs this information both to verify slot leader eligibility and to calculate probabilistic settlement. Without reconstructing Cardano's ledger state we currently depend on Mithril to certify each epoch's stake distribution. This introduces additional trust assumptions and a critical dependency on Mithril's availability.
-
-Until Cardano provides [authenticated access to consensus state](https://github.com/cardano-foundation/CIPs/pull/1377), interoperability protocols are forced to work around this limitation. We consider addressing this at the consensus level a fundamental requirement for Cardano to properly support trust-minimized interoperability with other blockchains.
-
-## UTXO Contention
+### UTXO Contention
 
 Two relayers acknowledging different transfers can still try to spend the same UTxO. The [current deployment](cardano/offchain/src/deployment-plan.ts) uses `16` packet lanes per transfer channel. The [lane number](cardano/onchain/lib/ibc/core/ics-004/packet_lanes.ak) is `sequence % lane_count`. On the same channel, packets `1` and `17` both use lane `1`. If both transactions try to spend the same lane output, only one can succeed. The other relayer must rebuild its transaction against the new output.
 
@@ -175,13 +183,7 @@ Packets `1` and `2` use different lanes, so their acknowledgements can proceed i
 
 Returns and refunds on different lanes can still compete for the same [escrow deposit](cardano/onchain/lib/ibc/apps/transfer/liquidity.ak). Client, connection and channel updates also share a single `HostState` UTxO. Ordinary ICS-20 packet transactions read it as a reference input. If an update spends that output first, the pending packet transaction must be rebuilt.
 
-## Cardano Settlement Time as a Core Limitation of Interoperability
-
-Every IBC state change on Cardano is subject to the same probabilistic settlement guarantees as any other Cardano transaction. On mainnet, reaching the protocol's immutability threshold of `2,160` descendant blocks takes [approximately 12 hours](https://developers.cardano.org/docs/developers/curriculum/fundamentals/consensus-and-ouroboros/#block-diffusion-and-the-security-parameter-k) under normal network conditions. Waiting this long before allowing another blockchain to act on Cardano state would make most practical IBC applications unusable.
-
-Consequently, our light client accepts Cardano state well before it reaches immutability. **This means Cardano IBC operates with weaker settlement guarantees than Cardano consensus itself provides.** If Cardano subsequently rolls back an accepted state change, IBC has no mechanism to reverse the corresponding state changes already executed on another blockchain.
-
-## Stability Client Epoch Context Trust
+### Stability Client Epoch Context Trust
 
 In Cardano light client `v1.0.0` the operator trusts the initial Cardano checkpoint and Mithril anchor. The client verifies the bootstrap stake table against a Mithril certificate. At each subsequent epoch it checks the uploaded pool IDs and stake amounts against the certified distribution before it accepts dependent updates or proofs. A delayed certificate can therefore stall the route. An elapsed challenge window cannot make the stake usable. Block settlement still depends on the signed Cardano history and the client's settlement thresholds. [Mithril-certified stake](docs/probabilistic-light-client.md#mithril-certified-stake)
 
