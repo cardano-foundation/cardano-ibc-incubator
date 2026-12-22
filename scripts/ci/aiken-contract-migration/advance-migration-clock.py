@@ -8,16 +8,46 @@ import argparse
 import datetime
 from fractions import Fraction
 import fcntl
+import importlib.util
 import json
 import os
 import math
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
+_clock_spec = importlib.util.spec_from_file_location('migration_clock_profile', Path(__file__).with_name('migration-clock-profile.py'))
+_clock = importlib.util.module_from_spec(_clock_spec)
+_clock_spec.loader.exec_module(_clock)
+
+
+def history_query(points):
+    # Retained clock entries must all be on one uninterrupted chain before
+    # using the indexed headers to compute nonces or prove a transition.
+    rows = []
+    for point in points:
+        if not re.fullmatch('[0-9a-f]{64}', point['hash']):
+            raise ValueError('Malformed producer block hash')
+        rows.append(f"({int(point['block'])},{int(point['slot'])},'{point['hash']}')")
+    height = int(points[-1]['block'])
+    epoch = int(points[-1]['epoch'])
+    return f"""WITH points(number, slot, hash) AS (VALUES {','.join(rows)}),
+        headers AS (SELECT number, hash, prev_hash, lag(hash) OVER (ORDER BY number) AS parent
+                    FROM block WHERE number BETWEEN 0 AND {height})
+        SELECT 'missing producer tip ' || p.number FROM points p
+        LEFT JOIN block b USING(number, slot, hash) WHERE b.hash IS NULL
+        UNION ALL
+        SELECT 'gap or duplicate in indexed heights' FROM headers
+        HAVING count(*) <> {height + 1} OR count(DISTINCT number) <> {height + 1}
+        UNION ALL
+        SELECT 'broken ancestry at ' || number FROM headers WHERE number > 0 AND prev_hash IS DISTINCT FROM parent
+        UNION ALL
+        SELECT 'missing or conflicting nonce for epoch ' || e.epoch FROM generate_series(0, {epoch}) e(epoch)
+        LEFT JOIN epoch_nonce n ON n.epoch=e.epoch
+        LEFT JOIN block b ON b.number=n.block AND b.slot=n.slot AND b.epoch=n.epoch
+        GROUP BY e.epoch HAVING count(b.number) <> 1"""
 
 
 def clock_step(remaining, maximum, slot, epoch_length):
@@ -53,7 +83,13 @@ def main():
         p.error('A restored mature network must not repeat pool aging. Check its canonical maturity before creating the fresh bridge.')
     if not runtime.is_relative_to(ROOT/'.deployment-smoke') or not args.project.startswith('cardano-deployment-test-'):
         p.error('Only an explicit disposable deployment-test runtime is supported')
-    max_advance = 20_000_000 if args.pool_aging else 172800
+    with (runtime/'clock.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        advance_clock(args, runtime, p)
+
+
+def advance_clock(args, runtime, p):
+    max_advance = _clock.BOOTSTRAP_SLOT if args.pool_aging else 172800
     if args.pool_aging and not args.file_clock:
         p.error('--pool-aging requires the shared --file-clock')
     if args.seconds is not None and (not 0 <= args.seconds <= max_advance or (args.seconds == 0 and not args.resume)):
@@ -72,8 +108,6 @@ def main():
         p.error('Pool aging requires the fresh k=2160, f=0.05, one-second-slot, five-day-epoch fixture')
     if args.pool_aging and any(runtime.glob('hermes*.toml')):
         p.error('Pool aging must finish before creating IBC clients or routes')
-    lock = (runtime/'clock.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     def atomic(path, value):
         temporary = path.with_name(path.name+'.pending-write')
         with temporary.open('w') as output:
@@ -110,41 +144,50 @@ def main():
         raise RuntimeError(f'Timed out waiting for {description}: {last}. Stop advancing and restore canonical history before resuming.')
     def synchronized_producers(minimum_slot):
         points = {node: tip(node) for node in nodes}
-        for point in points.values():
-            if int(point.get('slot', -1)) < minimum_slot:
-                return None
-            digest = point.get('hash', '')
-            if not re.fullmatch('[0-9a-f]{64}', digest):
-                raise RuntimeError('Malformed producer block hash')
-            sql = f"SELECT count(*) FROM block WHERE number={int(point['block'])} AND slot={int(point['slot'])} AND hash='{digest}'"
-            count = subprocess.check_output(compose+['exec','-T','history-db','psql','-U','yaci','-d','yaci_store','-Atc',sql],text=True).strip()
-            if count != '1':
-                return None
+        agreed = points['devkit']
+        if int(agreed.get('slot', -1)) < minimum_slot or not re.fullmatch('[0-9a-f]{64}', agreed.get('hash', '')):
+            return None
+        if any(point.get(key) != agreed[key] for point in points.values() for key in ('slot', 'block', 'hash')):
+            return None
         return points
-    def finish_step(pending):
+
+    def check_history(point):
+        # A live Yaci 2.0.7 can retain two blocks for a height if it observes
+        # a fork immediately after a jump longer than its rollback window.
+        # Replay from its own cursor once all producers agree. Check every
+        # intermediate tip before crossing epochs or returning to the Gateway.
+        first = state.get('historyPending', len(state['steps']))
+        if 'historyPending' in state:
+            subprocess.run(compose + ['start', 'history'], check=True)
+        sql = history_query([step['tip'] for step in state['steps'][first:]] + [point])
+        def indexed():
+            errors = subprocess.check_output(compose + ['exec', '-T', 'history-db', 'psql',
+                '-U', 'yaci', '-d', 'yaci_store', '-Atc', sql], text=True).strip()
+            if errors:
+                raise RuntimeError(errors)
+            return True
+        wait('canonical history for all five producers and every epoch nonce', indexed)
+        subprocess.run(['python3', str(ROOT/'scripts/ci/aiken-contract-migration/capture-migration-stake.py'),
+                        '--runtime', str(runtime), '--project', args.project, '--reuse-canonical-epoch'], check=True)
+        state.pop('historyPending', None)
+
+    def finish_step(pending, more=False):
         before, advance, offset = pending['before'], pending['advance'], pending['offset']
         if 'poolAging' in pending and pending['poolAging'] != args.pool_aging:
             raise RuntimeError('Resume must use the same pool-aging mode as the retained clock intent')
         if offset != state['offset']+advance or not 1 <= advance <= max_step:
             raise RuntimeError('Pending step does not extend the recorded bounded clock; inspect it manually')
-        after = wait('a real block in the advanced clock window',lambda: (point if (point:=tip()).get('slot',0) >= before['slot']+advance-20 else None))
-        # A single advancing producer is insufficient: a clock jump can leave
-        # the other pools on a fork. Never advance that partition beyond its
-        # rollback horizon, even though this node and Yaci still make progress.
-        producers = wait('all five producers on canonical history in the advanced window',
-                         lambda: synchronized_producers(before['slot']+advance-20))
-        epoch = int(after['epoch'])
-        def nonce_indexed():
-            sql = f"""SELECT e.epoch FROM generate_series(0, {epoch}) e(epoch)
-                LEFT JOIN epoch_nonce n ON n.epoch=e.epoch
-                LEFT JOIN block b ON b.number=n.block AND b.slot=n.slot AND b.epoch=n.epoch
-                GROUP BY e.epoch HAVING count(b.number) <> 1 ORDER BY e.epoch"""
-            missing = subprocess.check_output(compose+['exec','-T','history-db','psql','-U','yaci','-d','yaci_store','-Atc',sql],text=True).split()
-            if missing:
-                raise RuntimeError('Expected one canonical nonce for each of these epochs: ' + ', '.join(missing))
-            return True
-        wait('complete canonical epoch nonce history',nonce_indexed)
-        subprocess.run(['python3', str(ROOT/'scripts/ci/aiken-contract-migration/capture-migration-stake.py'), '--runtime', str(runtime), '--project', args.project, '--reuse-canonical-epoch'], check=True)
+        producers = wait('all five producers at the same tip in the advanced window',
+                         lambda: synchronized_producers(before['slot'] + max(1, advance - 20)))
+        after = producers['devkit']
+        if pending.get('stopHistory'):
+            state.setdefault('historyPending', len(state['steps']))
+        # Keep the indexer stopped across consecutive long jumps within
+        # one epoch. It must catch up before we record the next stake snapshot.
+        defer = (more and args.pool_aging and 'historyPending' in state and
+                 after['epoch'] == before['epoch'] and after['slotsToEpochEnd'] > 1200)
+        if not defer:
+            check_history(after)
         state['offset'] = offset
         state['steps'].append({'advance':advance,'tip':after,'producers':producers})
         atomic(state_file, json.dumps(state,indent=2)+'\n')
@@ -171,10 +214,11 @@ def main():
     remaining = args.seconds if args.until_ms is None else until_remaining(tip())
     if remaining > max_advance: p.error('Clock target exceeds the selected fixture advance bound')
     advanced = 0
-    wait('all five producers synchronized before clock advancement',
-         lambda: synchronized_producers(tip()['slot']-30))
+    initial = wait('all five producers synchronized before clock advancement',
+                   lambda: synchronized_producers(tip()['slot']-30))
+    check_history(initial['devkit'])
+    atomic(state_file, json.dumps(state,indent=2)+'\n')
     while remaining:
-        subprocess.run(['python3', str(ROOT/'scripts/ci/aiken-contract-migration/capture-migration-stake.py'), '--runtime', str(runtime), '--project', args.project, '--reuse-canonical-epoch'], check=True)
         before = tip()
         if args.until_ms is not None:
             remaining = until_remaining(before)
@@ -187,23 +231,28 @@ def main():
         advanced += advance
         if advanced > max_advance or offset > 0:
             raise RuntimeError('Clock advancement exceeds the selected fixture or host-time bound')
-        target = (datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=offset)).strftime('%Y-%m-%d %H:%M:%S')
         # An interrupted step may have advanced Cosmos before Cardano. Catch
         # Cardano up without regressing already committed Cosmos timestamps.
         cosmos_offset = max(offset, int(config['services']['cosmos']['environment']['MIGRATION_REHEARSAL_CLOCK_OFFSET_SECONDS']))
         # Persist intent before restarting. A failed step may be resumed only by
         # inspecting these actual producer settings and the canonical tip.
         pending = {'offset':offset,'before':before,'advance':advance,'fileClock':file_clock,'poolAging':args.pool_aging}
+        pending['stopHistory'] = advance > 1200 and 'historyPending' not in state
         atomic(pending_file, json.dumps(pending)+'\n')
+        if pending['stopHistory']:
+            subprocess.run(compose + ['stop', 'history'], check=True)
         if file_clock:
             atomic(clock_file, f'{offset:+d}s\n')
         else:
             config['services']['cosmos']['environment']['MIGRATION_REHEARSAL_CLOCK_OFFSET_SECONDS'] = str(cosmos_offset)
             atomic(file, json.dumps(config,indent=2)+'\n')
             subprocess.run(compose+['up','-d',*nodes,'cosmos'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        after = finish_step(pending)
+        after = finish_step(pending, more=remaining > advance + 180)
         remaining = remaining - advance if args.until_ms is None else until_remaining(after)
         print(json.dumps({'offset':offset,'epoch':after['epoch'],'height':after['block'],'remainingSeconds':remaining}),flush=True)
+    if 'historyPending' in state:
+        check_history(state['steps'][-1]['tip'])
+        atomic(state_file, json.dumps(state,indent=2)+'\n')
     if file_clock:
         cosmos_offset = max(state['offset'], int(config['services']['cosmos']['environment']['MIGRATION_REHEARSAL_CLOCK_OFFSET_SECONDS']))
         config['services']['cosmos']['environment']['MIGRATION_REHEARSAL_CLOCK_OFFSET_SECONDS'] = str(cosmos_offset)

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from migration_endpoints import loopback_address
 
 DIRECTORY = Path(__file__).resolve().parent
@@ -30,6 +31,69 @@ rehearsal = load('test-populated-migration')
 
 
 class RehearsalClock(unittest.TestCase):
+    def test_bootstrap_waits_for_the_heartbeat_window_and_checks_the_receipt(self):
+        profile = rehearsal._clock
+        epoch, slot = divmod(profile.BOOTSTRAP_SLOT, profile.EPOCH_SECONDS)
+        self.assertGreaterEqual(profile.BOOTSTRAP_SLOT, profile.POOL_AGING_SECONDS)
+        self.assertEqual(epoch, 46)
+        self.assertGreaterEqual(slot, profile.EPOCH_SECONDS // 2 + 120)
+        self.assertLess(slot + 2 * 86400, profile.EPOCH_SECONDS)
+
+        def verify(**fields):
+            response = {'status': 'success', 'result': {'current_epoch': epoch, **fields}}
+            rehearsal.verify_bootstrap_heartbeat('log line\n' + json.dumps(response) + '\n')
+
+        verify(required=True, tx_hash='a' * 64, previous_host_state_epoch=0)
+        verify(required=False, host_state_epoch=epoch)
+        with self.assertRaisesRegex(RuntimeError, 'current HostState'):
+            verify(required=False, host_state_epoch=0)
+        with self.assertRaisesRegex(RuntimeError, 'current HostState'):
+            verify(required=True, previous_host_state_epoch=0)
+
+    def test_yaci_replays_large_jumps_from_agreed_tips_before_the_boundary_and_at_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            runtime = root / '.deployment-smoke' / 'clock'
+            (runtime / 'runtime').mkdir(parents=True)
+            genesis = json.dumps(dict(networkMagic=42, slotLength=1, epochLength=432000, securityParam=2160,
+                                      activeSlotsCoeff=0.05, systemStart='2025-12-29T00:00:00Z'))
+            (runtime / 'runtime/genesis-shelley.json').write_text(genesis)
+            nodes = ['devkit', 'producer-2', 'producer-3', 'producer-4', 'producer-5']
+            services = {name: {'environment': {'DEVKIT_CLOCK_FILE': '/runtime/migration-clock.rc'}} for name in nodes}
+            services['cosmos'] = {'environment': {'MIGRATION_REHEARSAL_CLOCK_OFFSET_SECONDS': '-300000'}}
+            (runtime / 'compose.json').write_text(json.dumps({'services': services}))
+            (runtime / 'result.json').write_text('{"clockOffsetSeconds": -300000}')
+            rc = runtime / 'runtime/migration-clock.rc'
+            rc.write_text('-300000s')
+            events = []
+
+            def output(cmd, **kwargs):
+                if 'cat' in cmd:
+                    return genesis.encode()
+                if 'psql' in cmd:
+                    events.append(('indexed', cmd[-1]))
+                    return ''
+                self.assertIn('tip', cmd)
+                slot = 260000 + 300000 + int(rc.read_text().strip()[:-1])
+                return json.dumps(dict(slot=slot, block=slot, hash=f'{slot:064x}', epoch=slot // 432000,
+                                       slotsToEpochEnd=432000 - slot % 432000))
+
+            def run(cmd, **kwargs):
+                if cmd[-1] == 'history':
+                    events.append((cmd[-2], None))
+
+            argv = ['advance', '--runtime', str(runtime), '--project', 'cardano-deployment-test-clock',
+                    '--file-clock', '--pool-aging', '--step-seconds', '86400', '--seconds', '200000']
+            with patch.object(clock, 'ROOT', root), patch.object(sys, 'argv', argv), patch('builtins.print'), \
+                    patch.object(subprocess, 'check_output', output), patch.object(subprocess, 'run', run):
+                clock.main()
+            self.assertEqual([action for action, _ in events],
+                             ['indexed', 'stop', 'start', 'indexed', 'indexed', 'stop', 'start', 'indexed'])
+            for slot in [346400, 431100]:
+                self.assertIn(f'{slot:064x}', events[3][1])
+            self.assertIn(f'{460000:064x}', events[-1][1])
+            self.assertNotIn('historyPending', json.loads((runtime / 'clock-state.json').read_text()))
+
     def test_epoch_ten_fork_stays_inside_yaci_rollback_window(self):
         # The failed five-pool rehearsal jumped from slot 4235694 to 4322099.
         slot = 4235694
@@ -44,7 +108,7 @@ class RehearsalClock(unittest.TestCase):
     def test_full_pool_aging_keeps_each_boundary_reversible(self):
         for lag in [0, 20, 180]:
             slot = 0
-            target = 20000000
+            target = rehearsal._clock.BOOTSTRAP_SLOT
             steps = 0
             while slot < target:
                 step = clock.clock_step(target - slot, 86400, slot, 432000)

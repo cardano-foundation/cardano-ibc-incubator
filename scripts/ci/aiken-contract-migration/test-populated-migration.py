@@ -73,6 +73,20 @@ def read_gateway_readiness(url='http://127.0.0.1:8800/health/ready'):
         return {'error': str(error)}
 
 
+def verify_bootstrap_heartbeat(output):
+    # Hermes also exits successfully when the heartbeat is too early.
+    response = json.loads(output.strip().splitlines()[-1])
+    result = response.get('result', {})
+    current = result.get('current_epoch')
+    if response.get('status') == 'success' and type(current) is int and current > 0:
+        if result.get('required') is True and re.fullmatch('[a-f0-9]{64}', result.get('tx_hash', '')):
+            return
+        # A deployment made on an already mature checkpoint can be current.
+        if result.get('required') is False and result.get('host_state_epoch') == current:
+            return
+    raise RuntimeError(f'Bootstrap needs a current HostState block before proof readiness: {response}')
+
+
 def handover_transactions(receipt, generation, manifest):
     if (receipt.get('format') != 'populated-migration-handover-v1' or
             receipt.get('generation') != generation or receipt.get('manifest') != str(manifest)):
@@ -325,7 +339,7 @@ def main():
                 run('stake', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/capture-migration-stake.py'),
                               '--runtime', str(runtime), '--project', project])
                 genesis_start = datetime.datetime.fromisoformat(genesis['systemStart'].replace('Z', '+00:00'))
-                mature_ms = int(genesis_start.timestamp() * 1000) + _clock.POOL_AGING_SECONDS * 1000
+                bootstrap_ms = int(genesis_start.timestamp() * 1000) + _clock.BOOTSTRAP_SLOT * 1000
                 if (runtime / 'fresh-deployment-required.json').exists():
                     current_tip = json.loads(run('verify-mature-history', compose + ['exec', '-T', 'devkit',
                         'cardano-cli', 'conway', 'query', 'tip', '--testnet-magic', '42']))
@@ -335,7 +349,7 @@ def main():
                 else:
                     run('pool-aging', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/advance-migration-clock.py'),
                         '--runtime', str(runtime), '--project', project, '--file-clock', '--pool-aging',
-                        '--step-seconds', '86400', '--until-ms', str(mature_ms)])
+                        '--step-seconds', '86400', '--until-ms', str(bootstrap_ms)])
                 history(source)
                 run('manifest-v1', runtime_command('export', source))
                 gateway(source, proof_ready=False)
@@ -344,9 +358,10 @@ def main():
                 # The original HostState was published before its pools aged.
                 # Produce a real current root-bearing block before asking for
                 # an eligible anchor or creating a foreign client.
-                run('bootstrap-heartbeat', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/migration-hermes.py'),
+                heartbeat = run('bootstrap-heartbeat', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/migration-hermes.py'),
                     'heartbeat', '--runtime', str(runtime), '--artifacts-dir', str(artifacts),
                     '--clock-offset-seconds', str(offset())])
+                verify_bootstrap_heartbeat(heartbeat)
                 wait_http(True)
                 run('wallet-population', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/migration-wallet.ts'), str(runtime)])
                 require_certificates(devkit.MigrationRuntime(runtime, project, offset(), genesis['epochLength'],
