@@ -3,14 +3,27 @@
 import { assert, assertEquals } from "@std/assert";
 import { canonicalMigrationJson } from "../../../cardano/offchain/src/migration-plan.ts";
 
-const [beforePath, afterPath] = Deno.args;
-if (!beforePath || !afterPath) {
+const [sourcePath, beforePath, afterPath] = Deno.args;
+if (!sourcePath || !beforePath || !afterPath) {
   throw new Error(
-    "Usage: verify-migration-population.ts BEFORE_JSON AFTER_JSON",
+    "Usage: verify-migration-population.ts SOURCE_JSON DRAINED_JSON AFTER_JSON",
   );
 }
+const source = JSON.parse(await Deno.readTextFile(sourcePath));
 const before = JSON.parse(await Deno.readTextFile(beforePath));
 const after = JSON.parse(await Deno.readTextFile(afterPath));
+assertEquals(source.format, before.format);
+assertEquals(source.genesisSha256, before.genesisSha256);
+assertEquals(source.registry.phase, "Ready");
+const approval = before.registry.phase.Proposed;
+assertEquals(approval.proposal.Replace.mode, "Standard");
+assertEquals(approval.proposal.Replace.target, after.registry.current);
+assertEquals(BigInt(approval.checked_lanes), 0n);
+assertEquals(before.registry, {
+  ...source.registry,
+  phase: before.registry.phase,
+  nonce: String(BigInt(source.registry.nonce) + 1n),
+});
 assertEquals(before.format, "migration-rehearsal-population-v1");
 assertEquals(after.format, before.format);
 assertEquals(after.registry.phase, "Ready");
@@ -26,13 +39,12 @@ assertEquals(
   BigInt(after.registry.current.generation),
   BigInt(before.registry.current.generation) + 1n,
 );
-assertEquals(BigInt(after.registry.nonce), BigInt(before.registry.nonce) + 1n);
+assertEquals(after.registry.nonce, before.registry.nonce);
 assertEquals(after.objects.length, before.objects.length);
 assertEquals(
   new Set(after.objects.map((o: any) => o.unit)).size,
   after.objects.length,
 );
-assertEquals(before.registry.phase, "Ready");
 assertEquals(
   after.registry.current.addresses,
   before.registry.current.addresses,

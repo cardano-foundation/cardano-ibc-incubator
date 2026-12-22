@@ -24,6 +24,25 @@ ROOT = Path(__file__).resolve().parents[3]
 COSMOS_ACCOUNT = 'cosmos1rnr5jrt4exl0samwj0yegv99jeskl0hsge5zwt'
 
 
+# Deliver Cardano packets before the delay elapses. Relay their acknowledgements
+# and both non-receipt proofs during the drain. Cosmos-origin packets can remain
+# outstanding across activation and prove continuity on the same channels.
+CARDANO_TIMEOUT_SECONDS = 12 * 3600
+COSMOS_TIMEOUT_SECONDS = 6 * 86400
+PHASES = {
+    'populate': ['foreign-primary-send', 'foreign-primary-receive', 'native-a-send', 'native-a-receive',
+                 'native-b-send', 'native-b-receive', 'foreign-secondary-send', 'foreign-secondary-receive',
+                 'native-timeout-send', 'native-pending-send', 'native-pending-receive', 'burn-timeout-send',
+                 'foreign-pending-send', 'native-return-send'],
+    'drain-v2': ['native-a-ack', 'native-b-ack', 'native-pending-ack', 'native-timeout-refund', 'burn-timeout-remint'],
+    'settle-v2': ['foreign-primary-ack', 'foreign-secondary-ack', 'foreign-pending-receive', 'native-return-redeem',
+                  'new-native-send', 'new-native-receive', 'new-foreign-return-send', 'new-foreign-return-redeem'],
+    'drain-v3': ['new-native-ack', 'new-foreign-return-ack'],
+    'settle-v3': ['foreign-pending-ack', 'native-return-ack', 'v3-native-send', 'v3-native-receive',
+                  'v3-native-ack', 'v3-foreign-send', 'v3-foreign-receive', 'v3-foreign-ack'],
+}
+
+
 def read_json(url):
     with urllib.request.urlopen(url, timeout=30) as response:
         return json.load(response)
@@ -178,20 +197,8 @@ def main():
     p.add_argument('--reconcile-log', action='store_true', help='Read an existing successful settlement log and reconcile canonical inclusion without submitting; send attempts require separate timestamp evidence')
     p.add_argument('--retry-read-failure', metavar='STEP', help='Explicitly retry one settlement that failed querying application status before any construction/submission; retain every attempt')
     selection = p.add_mutually_exclusive_group(required=True)
-    selection.add_argument('--phase', choices=['populate', 'settle-v2', 'settle-v3'])
-    selection.add_argument('--step', choices=[
-        'foreign-primary-send', 'foreign-primary-receive',
-        'native-a-send', 'native-a-receive', 'native-b-send', 'native-b-receive',
-        'foreign-secondary-send', 'foreign-secondary-receive',
-        'native-timeout-send', 'native-pending-send', 'burn-timeout-send',
-        'foreign-pending-send', 'native-return-send',
-        'native-a-ack', 'native-b-ack', 'foreign-primary-ack', 'foreign-secondary-ack',
-        'native-timeout-refund', 'burn-timeout-remint', 'native-pending-receive',
-        'foreign-pending-receive', 'native-return-redeem',
-        'new-native-send', 'new-native-receive', 'new-foreign-return-send', 'new-foreign-return-redeem',
-        'native-pending-ack', 'foreign-pending-ack', 'native-return-ack', 'new-native-ack', 'new-foreign-return-ack',
-        'v3-native-send', 'v3-native-receive', 'v3-native-ack', 'v3-foreign-send', 'v3-foreign-receive', 'v3-foreign-ack',
-    ])
+    selection.add_argument('--phase', choices=PHASES)
+    selection.add_argument('--step', choices=[step for steps in PHASES.values() for step in steps])
     args = p.parse_args()
     if args.reconcile_log and (args.phase or args.verify_only):
         p.error('--reconcile-log requires one explicit --step and cannot submit or combine with --verify-only')
@@ -199,23 +206,9 @@ def main():
                                    (args.step and args.step != args.retry_read_failure)):
         p.error('Read-failure retry requires the selected settlement step and cannot combine with verification/reconciliation')
     if args.phase:
-        phases = {
-            'populate': ['foreign-primary-send', 'foreign-primary-receive', 'native-a-send', 'native-a-receive',
-                         'native-b-send', 'native-b-receive', 'foreign-secondary-send', 'foreign-secondary-receive',
-                         'native-timeout-send', 'native-pending-send', 'burn-timeout-send',
-                         'foreign-pending-send', 'native-return-send'],
-            'settle-v2': ['native-a-ack', 'native-b-ack', 'foreign-primary-ack', 'foreign-secondary-ack',
-                          'native-timeout-refund', 'burn-timeout-remint', 'native-pending-receive',
-                          'foreign-pending-receive', 'native-return-redeem', 'new-native-send',
-                          'new-native-receive', 'new-foreign-return-send', 'new-foreign-return-redeem'],
-            # Leave these V2-era acknowledgements outstanding across V2→V3.
-            'settle-v3': ['native-pending-ack', 'foreign-pending-ack', 'native-return-ack', 'new-native-ack',
-                          'new-foreign-return-ack', 'v3-native-send', 'v3-native-receive', 'v3-native-ack',
-                          'v3-foreign-send', 'v3-foreign-receive', 'v3-foreign-ack'],
-        }
-        if args.retry_read_failure and args.retry_read_failure not in phases[args.phase]:
+        if args.retry_read_failure and args.retry_read_failure not in PHASES[args.phase]:
             p.error('The retry step must belong to the selected phase')
-        for step in phases[args.phase]:
+        for step in PHASES[args.phase]:
             print(json.dumps({'phase': args.phase, 'starting': step}), flush=True)
             subprocess.run([sys.executable, str(Path(__file__).resolve()), '--runtime', str(args.runtime),
                             '--artifacts-dir', str(args.artifacts_dir), '--clock-offset-seconds', str(args.clock_offset_seconds),
@@ -270,7 +263,9 @@ def main():
     c0, c1 = args.cosmos_channels
     cosmos_native_a = 'ibc/' + hashlib.sha256(f'transfer/{c0}/{asset_a}'.encode()).hexdigest().upper()
 
-    def send(source, channel, amount, denom, receiver, timeout=518400):
+    def send(source, channel, amount, denom, receiver, timeout=None):
+        if timeout is None:
+            timeout = CARDANO_TIMEOUT_SECONDS if source == cardano else COSMOS_TIMEOUT_SECONDS
         destination = cosmos if source == cardano else cardano
         return (['tx', 'ft-transfer', '--src-chain', source, '--dst-chain', destination,
                  '--src-port', 'transfer', '--src-channel', channel, '--amount', str(amount),

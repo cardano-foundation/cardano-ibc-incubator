@@ -119,7 +119,11 @@ def verify(snapshot, manifest, population, channels, phase, generation, genesis_
         expected_primary = {asset_a: 900000 - 10000 - 1000,
                             asset_b: 900000 - 7000 - 900, primary_unit: 1000000 - 100000}
         expected_escrow = {asset_a: 10000 + 1000, asset_b: 7000 + 900}
-        expected_remote = {cosmos_a: 10000 - 2000, cosmos_b: 7000}
+        expected_remote = {cosmos_a: 10000 - 2000, cosmos_b: 7000 + 900}
+    elif phase == 'drained':
+        expected_primary = {asset_a: 900000 - 10000, asset_b: 900000 - 7000 - 900, primary_unit: 1000000}
+        expected_escrow = {asset_a: 10000, asset_b: 7000 + 900}
+        expected_remote = {cosmos_a: 10000 - 2000, cosmos_b: 7000 + 900}
     elif phase in ['settled', 'settled-v3']:
         expected_primary = {asset_a: 900000 - 10000 + 2000 - 333,
                             asset_b: 900000 - 7000 - 900, primary_unit: 1000000 + 123456 - 5000}
@@ -153,7 +157,7 @@ def verify(snapshot, manifest, population, channels, phase, generation, genesis_
     remote_escrows = counterparty['escrows']
     require(len(remote_escrows) == 2 and {e['channel'] for e in remote_escrows} == set(channels),
             'Complete distinct counterparty escrow inventory')
-    expected_foreign_backing = [1123456 if phase == 'populated' else 1118456,
+    expected_foreign_backing = [1123456 if phase in ['populated', 'drained'] else 1118456,
                                500000 + (777 if phase == 'settled-v3' else 0)]
     for index, channel in enumerate(channels):
         observed = next(e for e in remote_escrows if e['channel'] == channel)
@@ -173,7 +177,7 @@ def main():
     p.add_argument('--manifest', type=Path, required=True)
     p.add_argument('--wallet-population', type=Path, required=True)
     p.add_argument('--cosmos-channels', nargs=2, required=True)
-    p.add_argument('--phase', choices=['populated', 'settled', 'settled-v3'], required=True)
+    p.add_argument('--phase', choices=['populated', 'drained', 'settled', 'settled-v3'], required=True)
     p.add_argument('--generation', type=int, required=True)
     p.add_argument('--genesis-sha256', required=True)
     args = p.parse_args()

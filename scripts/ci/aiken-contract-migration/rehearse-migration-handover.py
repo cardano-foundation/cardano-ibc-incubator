@@ -87,7 +87,8 @@ def main():
     after = artifacts / f'population-after-{prefix}.json'
     capture(target, after)
     run('conservation', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-population.ts'),
-                               str(artifacts / f'population-before-{prefix}.json'), str(after)])
+                               str(artifacts / f'population-before-{prefix}.json'),
+                               str(artifacts / f'population-approved-{prefix}.json'), str(after)])
     # Walk the canonical registry spends backwards. An earlier run may
     # have submitted a checkpoint without recording its confirmation.
     approved = json.loads((artifacts / f'population-approved-{prefix}.json').read_text())['registryUtxo']

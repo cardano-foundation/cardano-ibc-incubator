@@ -53,7 +53,7 @@ async function main() {
       signer: population.primary,
       receiver: 'cosmos1rnr5jrt4exl0samwj0yegv99jeskl0hsge5zwt',
       timeout_height: { revision_number: '0', revision_height: '0' },
-      timeout_timestamp: String(BigInt(destinationTime + 86400000) * 1000000n),
+      timeout_timestamp: String(BigInt(destinationTime + 12 * 3600000) * 1000000n),
     };
     const result = await createTxBuilderRuntime(config).buildUnsignedTransfer(request);
     assert.equal(result.intentChannel, request.source_channel);
