@@ -1,3 +1,4 @@
+import { PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { Controller, UseGuards } from '@nestjs/common';
 import { GrpcMethod } from '@nestjs/microservices';
 import {
@@ -35,6 +36,7 @@ import {
   MsgChannelOpenTryResponse,
   MsgRecvPacket,
   MsgRecvPacketResponse,
+  ResponseResultType,
   MsgTimeout,
   MsgTimeoutOnClose,
   MsgTimeoutOnCloseResponse,
@@ -172,6 +174,9 @@ export class TxController {
       try {
         return await this.packetLaneService.settle(data, 'receive');
       } catch (error) {
+        if (error instanceof PacketAlreadyReceivedError) {
+          return { result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP };
+        }
         if (error instanceof PacketInputsBusyError) {
           throw new GrpcUnavailableException(gatewayGrpcError(GATEWAY_GRPC_ERROR_CODE.PACKET_INPUTS_BUSY, error.message));
         }
