@@ -1,10 +1,13 @@
 import * as Lucid from '@lucid-evolution/lucid';
 import { packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
-import { decodeChannelDatum } from './channelDatum';
-import { LucidIbcAdapter } from './lucidIbcAdapter';
+import { resolveChannelRoutes } from '@cardano-ibc/tx-builder/dist/transfer-route';
+import { type channelSchemas, decodeChannelDatum } from './channelDatum';
+import { LucidIbcAdapter, decodeClientDatum, decodeConnectionDatum } from './lucidIbcAdapter';
 import { normalizeBridgeManifestConfig } from './bridgeManifest';
 
 const { Data, Constr, fromText, toText } = Lucid;
+
+type ChannelDatum = Lucid.Data.Static<ReturnType<typeof channelSchemas>['Datum']>;
 
 export type IntentReference = { channel: string; hash: string; outputIndex?: number };
 
@@ -20,7 +23,7 @@ export function createTransferState(
   headers: Record<string, string> | undefined,
   fetchImpl: typeof fetch,
 ) {
-  const { deployment } = normalizeBridgeManifestConfig(manifest);
+  const { deployment, bridgeManifest } = normalizeBridgeManifestConfig(manifest);
   const { validators, hostStateNFT, packetState } = deployment;
   const { guard, laneCount, state } = packetState;
   if (!validators.spendChannel.address || !guard.address) throw new Error('Missing channel or packet guard address');
@@ -68,13 +71,14 @@ export function createTransferState(
         throw new Error('Invalid or duplicate channel token');
       }
       seen.add(unit);
-      const datum = await decodeChannelDatum(row.datum, Lucid);
+      const datum = await decodeChannelDatum<ChannelDatum>(row.datum, Lucid);
       if (datum.token.policyId + datum.token.name !== unit) throw new Error('Mismatched channel datum');
       const { channel } = datum.state;
       result.push({
         txHash: row.txHash, outputIndex: row.outputIndex, datum,
         end: {
           channel_id: `channel-${suffix}`, port_id: toText(datum.port), state: String(channel.state),
+          connection_hops: channel.connection_hops.map((hop) => toText(hop)),
           counterparty: { channel_id: toText(channel.counterparty.channel_id), port_id: toText(channel.counterparty.port_id) },
         },
       });
@@ -137,6 +141,16 @@ export function createTransferState(
 
   return {
     guardAddress, guardRef: guard.refUtxo, findIntent, orderedChannelCommitments,
-    channelEnds: async () => (await channels()).map(({ end }) => end),
+    channelEnds: async () => resolveChannelRoutes((await channels()).map(({ end }) => end), {
+      deployment,
+      cardanoChainId: bridgeManifest.cardano.chain_id,
+      outputs: async (address, policy) => (await matches(address, policy)).map((row) => ({
+        ...row, assets: Object.fromEntries(row.assets),
+      })),
+      connectionUnit: (id) => LucidIbcAdapter.connectionTokenUnit(deployment, id).join(''),
+      clientUnit: (id) => LucidIbcAdapter.clientTokenUnit(deployment, id),
+      decodeConnection: (datum) => decodeConnectionDatum(datum, Lucid),
+      decodeClient: (datum) => decodeClientDatum(datum, Lucid),
+    }),
   };
 }

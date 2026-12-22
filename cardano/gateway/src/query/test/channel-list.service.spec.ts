@@ -43,11 +43,18 @@ describe('ChannelService channel listings', () => {
     debug: jest.fn(),
   } as unknown as Logger;
   const configService = {
+    getOrThrow: (key: string) => key === 'bridgeManifest'
+      ? { cardano: { chain_id: 'cardano-devnet' } }
+      : configService.get(key),
     get: jest.fn((key: string) => {
       if (key === 'deployment') {
         return {
           hostStateNFT: { policyId: 'host-policy', name: 'host-name' },
           validators: {
+            spendConnection: { address: 'connection-address' },
+            spendClient: { address: 'client-address' },
+            mintConnectionStt: { scriptHash: 'connection-policy' },
+            mintClientStt: { scriptHash: 'client-policy' },
             mintChannelStt: { scriptHash: 'channel-policy' },
             spendChannel: { address: 'addr_test1channel' },
           },
@@ -58,6 +65,9 @@ describe('ChannelService channel listings', () => {
   };
   const lucidService = {
     LucidImporter: {},
+    getConnectionTokenUnit: jest.fn((id) => ['connection-policy', String(id)]),
+    getClientTokenUnit: jest.fn((id) => 'client-policy' + id),
+    decodeDatum: jest.fn(),
     generateTokenName: jest.fn(() => 'channel-token-prefix'),
   };
   const kupoService = {
@@ -106,6 +116,37 @@ describe('ChannelService channel listings', () => {
       createTestTreeStore(),
     );
   }
+
+  it('resolves transfer channels through their own connection and client without a proof query', async () => {
+    kupoService.queryUtxosAtAddressByPolicyAndTokenPrefix
+      .mockResolvedValueOnce([{ datum: 'channel-datum', matchedTokenNames: ['channel-token-name'] }])
+      .mockResolvedValueOnce([{ address: 'connection-address', assets: { 'connection-policy9': 1n }, datum: 'conn' }])
+      .mockResolvedValueOnce([{ address: 'client-address', assets: { 'client-policy4': 1n }, datum: 'client' }]);
+    lucidService.decodeDatum.mockResolvedValueOnce({
+      token: { policyId: 'connection-policy', name: '9' },
+      state: {
+        state: 'Open',
+        client_id: toHex('07-tendermint-4'),
+        counterparty: { client_id: toHex('cardano-5'), connection_id: toHex('connection-7') },
+      },
+    }).mockResolvedValueOnce({
+      token: { policyId: 'client-policy', name: '4' },
+      state: { clientState: { chainId: toHex('chain-a') } },
+    });
+    const { channels } = await createService().listTransferChannelEnds(request);
+    expect(channels).toMatchObject([{
+      state: 'STATE_OPEN',
+      connection_hops: ['connection-9'],
+      route: {
+        deployment_id: 'cardano-devnet:host-policy.host-name',
+        client_id: '07-tendermint-4',
+        counterparty_connection_id: 'connection-7',
+        counterparty_client_id: 'cardano-5',
+        counterparty_chain_id: 'chain-a',
+      },
+    }]);
+    expect(resolveProofHeightForCurrentRoot).not.toHaveBeenCalled();
+  });
 
   it('lists current channel ends without resolving a proof height', async () => {
     (resolveProofHeightForCurrentRoot as jest.Mock).mockRejectedValue(new Error('proof height should not be queried'));

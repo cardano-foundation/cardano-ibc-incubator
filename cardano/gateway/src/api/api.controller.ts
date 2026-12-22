@@ -140,11 +140,11 @@ export class ApiController {
         reverse,
       },
     });
-    const response = await this.channelService.listCurrentChannelEnds(request);
+    const response = await this.channelService.listTransferChannelEnds(request);
     const next_key = Buffer.from(response.pagination?.next_key || '').toString('base64');
 
     return {
-      channels: response.channels.map((channel) => IdentifiedChannel.toJSON(channel)),
+      channels: response.channels,
       pagination: {
         next_key,
         total: (response.pagination?.total ?? 0n).toString(),

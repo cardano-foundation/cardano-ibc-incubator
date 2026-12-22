@@ -12,7 +12,140 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
+const policy = 'ab'.repeat(28);
+const deploymentId = (chain: string) => `${chain}:${policy}.aabb`;
+const cardanoEnd = {
+  channel_id: 'channel-8',
+  port_id: 'transfer',
+  state: 'STATE_OPEN',
+  connection_hops: ['connection-3'],
+  counterparty: { channel_id: 'channel-2', port_id: 'transfer' },
+  route: {
+    deployment_id: deploymentId('cardano-preprod'),
+    client_id: '07-tendermint-4',
+    counterparty_chain_id: 'injective-888',
+    counterparty_connection_id: 'connection-7',
+    counterparty_client_id: 'cardano-5',
+  },
+};
+const cosmosEnd = {
+  state: 'STATE_OPEN',
+  connection_hops: ['connection-7'],
+  counterparty: { channel_id: 'channel-8', port_id: 'transfer' },
+};
+const verifiedCardano = {
+  chainId: 'cardano-preprod', deploymentId: deploymentId('cardano-preprod'),
+  connectionId: 'connection-3', clientId: '07-tendermint-4', portId: 'transfer', channelId: 'channel-8',
+};
+const verifiedCosmos = {
+  chainId: 'injective-888', connectionId: 'connection-7', clientId: 'cardano-5',
+  portId: 'transfer', channelId: 'channel-2',
+};
+
+function clientState(chain = 'cardano-preprod') {
+  return {
+    identified_client_state: {
+      client_id: 'cardano-5',
+      client_state: {
+        chain_id: chain,
+        host_state_nft_policy_id: Buffer.from(policy, 'hex').toString('base64'),
+        host_state_nft_token_name: Buffer.from('aabb', 'hex').toString('base64'),
+      },
+    },
+  };
+}
+
 describe('route planning', () => {
+  it('rejects unrelated open transfer/channel-0 pairs in both directions', async () => {
+    const peer = { port_id: 'transfer', channel_id: 'channel-0' };
+    const cardano = {
+      ...cardanoEnd, ...peer, counterparty: peer,
+      route: { ...cardanoEnd.route, counterparty_chain_id: 'chain-a' },
+    };
+    const chainB = { ...cosmosEnd, ...peer, counterparty: peer };
+    let chainBClient = clientState('chain-c');
+    const planner = createTransferPlannerClient({
+      cardanoChainId: 'cardano-preprod',
+      cardanoChannelEndsUrl: '/api/cardano/channel-ends',
+      counterpartyChainId: 'chain-b',
+      counterpartyRestEndpoint: 'https://chain-b.test',
+      fetchImpl: async (url) => {
+        if (url === '/api/cardano/channel-ends') return jsonResponse({ channels: [cardano] });
+        if (String(url).endsWith('/client_state')) return jsonResponse(chainBClient);
+        return jsonResponse({ channel: chainB });
+      },
+    });
+    for (const request of [
+      { fromChainId: 'cardano-preprod', toChainId: 'chain-b' },
+      { fromChainId: 'chain-b', toChainId: 'cardano-preprod' },
+    ]) {
+      const result = await planner.checkTransferRouteAvailability(request);
+      assert.equal(result.status, 'unavailable');
+      assert.deepEqual(result.routes, []);
+      const plan = await planner.planTransferRoute({ ...request, tokenDenom: 'lovelace' });
+      assert.equal(plan.foundRoute, false);
+      assert.deepEqual(plan.routes, []);
+    }
+
+    // A client on B that tracks the right deployment cannot override Cardano's client for A.
+    chainBClient = clientState();
+    const result = await planner.checkTransferRouteAvailability({
+      fromChainId: 'cardano-preprod', toChainId: 'chain-b',
+    });
+    assert.equal(result.status, 'unavailable');
+  });
+
+  it('requires the reciprocal connection, client, chain and deployment even when channel IDs match', async () => {
+    const request = { fromChainId: 'cardano-preprod', toChainId: 'injective-888' };
+    const client = clientState().identified_client_state;
+    const state = client.client_state;
+    let channel = cosmosEnd;
+    const planner = createTransferPlannerClient({
+      cardanoChainId: request.fromChainId,
+      readCardanoChannels: async () => [cardanoEnd],
+      counterpartyChainId: request.toChainId,
+      counterpartyRestEndpoint: 'http://injective.test',
+      fetchImpl: async (url) => String(url).endsWith('/client_state')
+        ? jsonResponse({ identified_client_state: client })
+        : jsonResponse({ channel }),
+    });
+    const status = async () => (await planner.checkTransferRouteAvailability(request)).status;
+    assert.equal(await status(), 'available');
+    channel = { ...cosmosEnd, connection_hops: ['connection-8'] };
+    assert.equal(await status(), 'unavailable');
+    channel = cosmosEnd;
+    client.client_id = 'cardano-6';
+    assert.equal(await status(), 'unavailable');
+    client.client_id = 'cardano-5';
+    state.chain_id = 'chain-c';
+    assert.equal(await status(), 'unavailable');
+    state.chain_id = request.fromChainId;
+    state.host_state_nft_token_name = 'AA==';
+    assert.equal(await status(), 'unavailable');
+    state.host_state_nft_token_name = '';
+    assert.equal(await status(), 'unknown');
+    await assert.rejects(planner.planTransferRoute({ ...request, tokenDenom: 'lovelace' }), /HostState NFT/);
+  });
+
+  it('skips an unverified channel and tries the next candidate', async () => {
+    const channels: unknown[] = [{ ...cardanoEnd, channel_id: 'channel-10', route: undefined }];
+    const planner = createTransferPlannerClient({
+      cardanoChainId: 'cardano-preprod',
+      cardanoChannelEndsUrl: '/api/cardano/channel-ends',
+      counterpartyChainId: 'injective-888',
+      counterpartyRestEndpoint: 'http://injective.test',
+      fetchImpl: async (url) => {
+        if (url === '/api/cardano/channel-ends') return jsonResponse({ channels });
+        if (String(url).endsWith('/client_state')) return jsonResponse(clientState());
+        return jsonResponse({ channel: cosmosEnd });
+      },
+    });
+    const request = { fromChainId: 'cardano-preprod', toChainId: 'injective-888' };
+    assert.equal((await planner.checkTransferRouteAvailability(request)).status, 'unknown');
+    channels.push(cardanoEnd);
+    assert.deepEqual((await planner.checkTransferRouteAvailability(request)).routes, ['transfer/channel-8']);
+  });
+
   it('checks both ends with a standalone reader without falling back to Gateway', async () => {
     const calls: string[] = [];
     let available = true;
@@ -25,12 +158,14 @@ describe('route planning', () => {
         calls.push(String(input));
         if (input === '/ibc/api/cardano/channel-ends') {
           return available ? jsonResponse({ channels: [{
+            ...cardanoEnd, route: { ...cardanoEnd.route, deployment_id: deploymentId('cardano-preview') },
             channel_id: 'channel-1', port_id: 'transfer', state: 'Open',
             counterparty: { channel_id: 'channel-2', port_id: 'transfer' },
           }] }) : new Response(null, { status: 404 });
         }
+        if (String(input).endsWith('/client_state')) return jsonResponse(clientState('cardano-preview'));
         return jsonResponse({ channel: {
-          state: 'STATE_OPEN', counterparty: { channel_id: 'channel-1', port_id: 'transfer' },
+          ...cosmosEnd, counterparty: { channel_id: 'channel-1', port_id: 'transfer' },
         } });
       },
     });
@@ -41,6 +176,7 @@ describe('route planning', () => {
     assert.deepEqual(calls, [
       '/ibc/api/cardano/channel-ends',
       'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
+      'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer/client_state',
       '/ibc/api/cardano/channel-ends',
     ]);
   });
@@ -51,29 +187,10 @@ describe('route planning', () => {
     const fetchImpl: typeof fetch = async (url) => {
       const requestUrl = String(url);
       requestedUrls.push(requestUrl);
+      if (requestUrl.endsWith('/client_state')) return jsonResponse(clientState());
       return requestUrl.startsWith('http://cardano.test')
-        ? jsonResponse({
-            channels: [
-              {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-                state: 'STATE_OPEN',
-                counterparty: {
-                  channel_id: 'channel-2',
-                  port_id: 'transfer',
-                },
-              },
-            ],
-          })
-        : jsonResponse({
-            channel: {
-              state: 'STATE_OPEN',
-              counterparty: {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-              },
-            },
-          });
+        ? jsonResponse({ channels: [cardanoEnd] })
+        : jsonResponse({ channel: cosmosEnd });
     };
     const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
@@ -105,8 +222,8 @@ describe('route planning', () => {
       chains: ['cardano-preprod', 'injective-888'],
       routes: ['transfer/channel-8'],
       channelPair: {
-        source: { portId: 'transfer', channelId: 'channel-8' },
-        destination: { portId: 'transfer', channelId: 'channel-2' },
+        source: verifiedCardano,
+        destination: verifiedCosmos,
       },
     });
     assert.deepEqual(reverse, {
@@ -114,8 +231,8 @@ describe('route planning', () => {
       chains: ['injective-888', 'cardano-preprod'],
       routes: ['transfer/channel-2'],
       channelPair: {
-        source: { portId: 'transfer', channelId: 'channel-2' },
-        destination: { portId: 'transfer', channelId: 'channel-8' },
+        source: verifiedCosmos,
+        destination: verifiedCardano,
       },
     });
     assert.equal(
@@ -132,7 +249,7 @@ describe('route planning', () => {
       routes: [],
     });
     assert.equal(traceResolutionCount, 0);
-    assert.equal(requestedUrls.length, 4);
+    assert.equal(requestedUrls.length, 6);
     assert.equal(
       requestedUrls
         .filter((url) => url.startsWith('http://cardano.test'))
@@ -158,29 +275,10 @@ describe('route planning', () => {
       fetchImpl: async (url) => {
         const requestUrl = String(url);
         requestedUrls.push(requestUrl);
+        if (requestUrl.endsWith('/client_state')) return jsonResponse(clientState());
         return requestUrl.startsWith(cardanoEndpoint)
-          ? jsonResponse({
-              channels: [
-                {
-                  channel_id: 'channel-8',
-                  port_id: 'transfer',
-                  state: 'STATE_OPEN',
-                  counterparty: {
-                    channel_id: 'channel-2',
-                    port_id: 'transfer',
-                  },
-                },
-              ],
-            })
-          : jsonResponse({
-              channel: {
-                state: 'STATE_OPEN',
-                counterparty: {
-                  channel_id: 'channel-8',
-                  port_id: 'transfer',
-                },
-              },
-            });
+          ? jsonResponse({ channels: [cardanoEnd] })
+          : jsonResponse({ channel: cosmosEnd });
       },
     });
 
@@ -193,48 +291,21 @@ describe('route planning', () => {
     assert.deepEqual(requestedUrls, [
       `${cardanoEndpoint}/api/cardano/channel-ends?key=&offset=0&limit=10000&countTotal=true&reverse=false`,
       `${counterpartyEndpoint}/ibc/core/channel/v1/channels/channel-2/ports/transfer`,
+      `${counterpartyEndpoint}/ibc/core/channel/v1/channels/channel-2/ports/transfer/client_state`,
     ]);
   });
 
-  it('falls back to the proof-bearing channel endpoint for an older Gateway', async () => {
+  it('does not fall back to a channel listing without client identities', async () => {
     const requestedUrls: string[] = [];
-    const fetchImpl: typeof fetch = async (url) => {
-      const requestUrl = String(url);
-      requestedUrls.push(requestUrl);
-      if (requestUrl.includes('/api/cardano/channel-ends?')) {
-        return new Response(null, { status: 404, statusText: 'Not Found' });
-      }
-      if (requestUrl.includes('/api/channels?')) {
-        return jsonResponse({
-          channels: [
-            {
-              channel_id: 'channel-8',
-              port_id: 'transfer',
-              state: 'STATE_OPEN',
-              counterparty: {
-                channel_id: 'channel-2',
-                port_id: 'transfer',
-              },
-            },
-          ],
-        });
-      }
-      return jsonResponse({
-        channel: {
-          state: 'STATE_OPEN',
-          counterparty: {
-            channel_id: 'channel-8',
-            port_id: 'transfer',
-          },
-        },
-      });
-    };
     const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
       cardanoRestEndpoint: 'http://cardano.test',
       counterpartyChainId: 'injective-888',
       counterpartyRestEndpoint: 'http://injective.test',
-      fetchImpl,
+      fetchImpl: async (url) => {
+        requestedUrls.push(String(url));
+        return new Response(null, { status: 404 });
+      },
     });
 
     const result = await planner.checkTransferRouteAvailability({
@@ -242,39 +313,22 @@ describe('route planning', () => {
       toChainId: 'injective-888',
     });
 
-    assert.equal(result.status, 'available');
-    assert.deepEqual(result.channelPair, {
-      source: { portId: 'transfer', channelId: 'channel-8' },
-      destination: { portId: 'transfer', channelId: 'channel-2' },
-    });
+    assert.equal(result.status, 'unknown');
     assert.deepEqual(requestedUrls, [
       'http://cardano.test/api/cardano/channel-ends?key=&offset=0&limit=10000&countTotal=true&reverse=false',
-      'http://cardano.test/api/channels?key=&offset=0&limit=10000&countTotal=true&reverse=false',
-      'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
     ]);
   });
 
   it('reports unavailable only after confirming there is no mutually open pair', async () => {
     const fetchImpl: typeof fetch = async (url) =>
       String(url).startsWith('http://cardano.test')
-        ? jsonResponse({
-            channels: [
-              {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-                state: 'STATE_OPEN',
-                counterparty: {
-                  channel_id: 'channel-2',
-                  port_id: 'transfer',
-                },
-              },
-            ],
-          })
+        ? jsonResponse({ channels: [cardanoEnd] })
         : jsonResponse({
             channel: {
               state: 'STATE_CLOSED',
               counterparty: {
-                channel_id: 'channel-8',
+                ...cardanoEnd,
+            channel_id: 'channel-8',
                 port_id: 'transfer',
               },
             },
@@ -364,19 +418,7 @@ describe('route planning', () => {
   it('reports malformed counterparty channel entries as unknown', async () => {
     const fetchImpl: typeof fetch = async (url) =>
       String(url).startsWith('http://cardano.test')
-        ? jsonResponse({
-            channels: [
-              {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-                state: 'STATE_OPEN',
-                counterparty: {
-                  channel_id: 'channel-2',
-                  port_id: 'transfer',
-                },
-              },
-            ],
-          })
+        ? jsonResponse({ channels: [cardanoEnd] })
         : jsonResponse({
             channel: {
               state: 'STATE_OPEN',
@@ -421,25 +463,16 @@ describe('route planning', () => {
     assert.equal(result.status, 'unknown');
     assert.equal(result.failureCode, 'discovery-failed');
     assert.match(result.failureMessage || '', /Cardano channel endpoint/);
+    await assert.rejects(planner.planTransferRoute({
+      fromChainId: 'cardano-preprod', toChainId: 'injective-888', tokenDenom: 'lovelace',
+    }), /Cardano channel endpoint/);
     assert.equal(fetchCount, 0);
   });
 
   it('treats a missing counterparty channel as a confirmed non-match', async () => {
     const fetchImpl: typeof fetch = async (url) =>
       String(url).startsWith('http://cardano.test')
-        ? jsonResponse({
-            channels: [
-              {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-                state: 'STATE_OPEN',
-                counterparty: {
-                  channel_id: 'channel-2',
-                  port_id: 'transfer',
-                },
-              },
-            ],
-          })
+        ? jsonResponse({ channels: [cardanoEnd] })
         : new Response(JSON.stringify({ message: 'channel not found' }), {
             status: 404,
             statusText: 'Not Found',
@@ -595,30 +628,10 @@ describe('route planning', () => {
     const fetchImpl: typeof fetch = async (url) => {
       const requestUrl = String(url);
       requestedUrls.push(requestUrl);
+      if (requestUrl.endsWith('/client_state')) return jsonResponse(clientState());
       return requestUrl.startsWith('http://cardano.test')
-        ? jsonResponse({
-            channels: [
-              {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-                state: 'STATE_OPEN',
-                counterparty: {
-                  channel_id: 'channel-2',
-                  port_id: 'transfer',
-                },
-              },
-            ],
-            pagination: {},
-          })
-        : jsonResponse({
-            channel: {
-              state: 'STATE_OPEN',
-              counterparty: {
-                channel_id: 'channel-8',
-                port_id: 'transfer',
-              },
-            },
-          });
+        ? jsonResponse({ channels: [cardanoEnd] })
+        : jsonResponse({ channel: cosmosEnd });
     };
     const planner = createTransferPlannerClient({
       cardanoChainId: 'cardano-preprod',
@@ -639,6 +652,8 @@ describe('route planning', () => {
       tokenDenom: 'ibc/ABC123',
     });
 
+    assert.deepEqual(cardanoToInjective.channelPair, { source: verifiedCardano, destination: verifiedCosmos });
+    assert.deepEqual(injectiveToCardano.channelPair, { source: verifiedCosmos, destination: verifiedCardano });
     assert.equal(cardanoToInjective.foundRoute, true);
     assert.equal(cardanoToInjective.mode, 'native-forward');
     assert.deepEqual(cardanoToInjective.chains, [
@@ -668,8 +683,10 @@ describe('route planning', () => {
     assert.deepEqual(requestedUrls, [
       'http://cardano.test/api/cardano/channel-ends?key=&offset=0&limit=10000&countTotal=true&reverse=false',
       'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
+      'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer/client_state',
       'http://cardano.test/api/cardano/channel-ends?key=&offset=0&limit=10000&countTotal=true&reverse=false',
       'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
+      'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer/client_state',
     ]);
   });
 
@@ -678,6 +695,7 @@ describe('route planning', () => {
     const fetchImpl: typeof fetch = async (url) => {
       const requestUrl = String(url);
       requestedUrls.push(requestUrl);
+      if (requestUrl.endsWith('/client_state')) return jsonResponse(clientState());
       if (!requestUrl.startsWith('http://cardano.test')) {
         if (requestUrl.includes('/channel-3/')) {
           return new Response(null, {
@@ -688,7 +706,7 @@ describe('route planning', () => {
         const matchesCardanoChannel = requestUrl.includes('/channel-2/');
         return jsonResponse({
           channel: {
-            state: 'STATE_OPEN',
+            ...cosmosEnd,
             counterparty: {
               channel_id: matchesCardanoChannel ? 'channel-8' : 'channel-404',
               port_id: 'transfer',
@@ -726,31 +744,16 @@ describe('route planning', () => {
             },
           },
           {
+            ...cardanoEnd,
             channel_id: 'channel-9',
-            port_id: 'transfer',
-            state: 'STATE_OPEN',
-            counterparty: {
-              channel_id: 'channel-3',
-              port_id: 'transfer',
-            },
+            counterparty: { channel_id: 'channel-3', port_id: 'transfer' },
           },
+          cardanoEnd,
           {
-            channel_id: 'channel-8',
-            port_id: 'transfer',
-            state: 'STATE_OPEN',
-            counterparty: {
-              channel_id: 'channel-2',
-              port_id: 'transfer',
-            },
-          },
-          {
+            ...cardanoEnd,
             channel_id: 'channel-7',
-            port_id: 'transfer',
             state: 3,
-            counterparty: {
-              channel_id: 'channel-1',
-              port_id: 'transfer',
-            },
+            counterparty: { channel_id: 'channel-1', port_id: 'transfer' },
           },
         ],
         pagination: {
@@ -779,6 +782,7 @@ describe('route planning', () => {
       'http://cardano.test/api/cardano/channel-ends?key=&offset=0&limit=10000&countTotal=true&reverse=false',
       'http://injective.test/ibc/core/channel/v1/channels/channel-3/ports/transfer',
       'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
+      'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer/client_state',
     ]);
   });
 

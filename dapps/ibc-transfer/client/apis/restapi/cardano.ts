@@ -1,3 +1,7 @@
+import type {
+  TransferPlanResponse,
+  TransferRouteAvailabilityResponse,
+} from '@cardano-ibc/planner';
 import axios, { type AxiosError } from 'axios';
 import { toast } from 'react-toastify';
 import type { CardanoAssetDenomTrace } from '@/types/cardanoTrace';
@@ -52,66 +56,7 @@ interface SubmitSignedCardanoTxResponse {
 
 export type { CardanoAssetDenomTrace } from '@/types/cardanoTrace';
 
-export interface TransferPlanResponse {
-  foundRoute: boolean;
-  mode:
-    | 'same-chain'
-    | 'native-forward'
-    | 'unwind'
-    | 'unwind-then-forward'
-    | null;
-  chains: string[];
-  routes: string[];
-  tokenTrace: {
-    kind: 'native' | 'ibc_voucher';
-    path: string;
-    baseDenom: string;
-    fullDenom: string;
-  } | null;
-  failureCode?:
-    | 'invalid-request'
-    | 'missing-unwind-hop'
-    | 'ambiguous-unwind-hop'
-    | 'no-forward-route'
-    | 'ambiguous-forward-route'
-    | 'ambiguous-forward-hop'
-    | 'channels-not-loaded'
-    | 'source-chain-unavailable'
-    | 'destination-chain-unavailable'
-    | 'no-outbound-channels'
-    | 'no-route-found';
-  failureMessage?: string;
-  routeDiagnostics?: {
-    expectedChainPath: string[];
-    missingHops: Array<{
-      fromChainId: string;
-      toChainId: string;
-      reason:
-        | 'no-outbound-channel'
-        | 'no-channel-to-destination'
-        | 'blocked-by-visited-chain';
-      availableDestChainIds: string[];
-    }>;
-  };
-}
-
-export interface TransferRouteAvailabilityResponse {
-  status: 'available' | 'unavailable' | 'unknown';
-  chains: string[];
-  routes: string[];
-  channelPair?: {
-    source: { portId: string; channelId: string };
-    destination: { portId: string; channelId: string };
-  };
-  failureCode?:
-    | 'invalid-request'
-    | 'unsupported-route'
-    | 'no-open-channel'
-    | 'discovery-timeout'
-    | 'discovery-failed'
-    | 'discovery-aborted';
-  failureMessage?: string;
-}
+export type { TransferPlanResponse, TransferRouteAvailabilityResponse };
 
 export type CheqdIcqQueryKind =
   | 'didDoc'

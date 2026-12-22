@@ -43,7 +43,9 @@ fixes it while building the application:
 
 Configure the manifest file or a trusted URL for the active deployment. The server checks the network, chain ID and network magic. Restart it when changing deployments. Missing or mismatched manifests stop discovery and transaction building. Keep Kupo and Ogmios credentials on the server.
 
-`GET /api/cardano/channel-ends` reads live channel outputs from Kupo. The planner checks the matching open Cosmos channel before offering a route. A failed lookup leaves the route unknown. The ordered-channel warning uses current packet commitments and is omitted if that lookup fails.
+`GET /api/cardano/channel-ends` reads the channel, connection and client outputs from Kupo. Unrelated chains can both have a `transfer/channel-0`. The planner follows each open channel to its client and checks that both clients track the expected chains. The Cosmos client must also identify the HostState NFT in the Cardano bridge manifest. If a lookup fails and no other channel can be verified, the route stays unknown.
+
+The ordered-channel warning uses current packet commitments and is omitted if that lookup fails.
 
 `GET /api/cardano/intents` checks Kupo for an unspent request. While it is funded the owner can use `POST /api/cardano/intents/cancel` to prepare an unsigned cancellation with Kupo and Ogmios. The wallet still signs it. A concurrent spend requires a status refresh. Once the output is gone, the dApp needs Gateway to distinguish a sent packet from a cancellation and to track acknowledgements and timeouts.
 

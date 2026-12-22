@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import * as Lucid from '@lucid-evolution/lucid';
 import { packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
 import { createTxBuilderRuntime } from './index';
+import { normalizeBridgeManifestConfig } from './bridgeManifest';
 import { LucidIbcAdapter } from './lucidIbcAdapter';
 import { encodeChannelDatum, initialChannelUpgradeState } from './channelDatum';
 
@@ -68,11 +69,46 @@ test('live channel discovery and ordered backlog use authenticated Kupo outputs 
     Data.to(record(transfer, channel, BigInt(i), BigInt(count), 0n, '00'.repeat(32),
       new Map(i === 0 ? [[4n, 'aa'], [2n, 'bb']] : []), [], new Map(), record(0n, 0n), record(0n, 0n), new Map())),
     packet.state.script_hash + '.' + packetLaneTokenName('transfer', channelId, i, count)));
-  const reader = runtime((pattern) => pattern === address ? [end, row(address, 'd87980')] : lanes);
+  const { deployment } = normalizeBridgeManifestConfig(manifest);
+  const [connPolicy, connName] = LucidIbcAdapter.connectionTokenUnit(deployment, 1n);
+  const clientUnit = LucidIbcAdapter.clientTokenUnit(deployment, 4n);
+  const clientToken = record(clientUnit.slice(0, 56), clientUnit.slice(56));
+  const connection = row(validators.spend_connection.address, Data.to(record(
+    record(fromText('07-tendermint-4'), [], new Constr(3, []),
+      record(fromText('cardano-5'), fromText('connection-7'), record(fromText('ibc'))), 0n),
+    record(connPolicy, connName),
+  )), connPolicy + '.' + connName);
+  const clientState = record(fromText('chain-a'), record(1n, 3n), 10n, 20n, 1n,
+    record(0n, 0n), record(0n, 1n), [], []);
+  const client = row(validators.spend_client.address, Data.to(record(
+    record(clientState, new Map(), new Map(), new Map()), clientToken, '00'.repeat(32),
+  )), clientUnit);
+  const clients = [client];
+  const reader = runtime((pattern) => {
+    if (pattern === address) return [end, row(address, 'd87980')];
+    if (pattern === validators.spend_connection.address) return [connection];
+    if (pattern === validators.spend_client.address) return clients;
+    return lanes;
+  });
   assert.deepEqual(await reader.channelEnds(), [{
     channel_id: channelId, port_id: 'transfer', state: 'Open',
     counterparty: { channel_id: 'channel-9', port_id: 'transfer' },
+    connection_hops: ['connection-1'],
+    route: {
+      deployment_id: manifest.deployment_id,
+      client_id: '07-tendermint-4',
+      counterparty_chain_id: 'chain-a',
+      counterparty_connection_id: 'connection-7',
+      counterparty_client_id: 'cardano-5',
+    },
   }]);
+  clients.push(client);
+  assert.equal((await reader.channelEnds())[0].route, undefined);
+  clients.pop();
+  client.datum = Data.to(record(
+    record(clientState, new Map(), new Map(), new Map()), record(connPolicy, connName), '00'.repeat(32),
+  ));
+  assert.equal((await reader.channelEnds())[0].route, undefined);
   assert.deepEqual(await reader.orderedChannelCommitments(channelId, 'transfer'), [2n, 4n]);
   lanes.pop();
   await assert.rejects(reader.orderedChannelCommitments(channelId, 'transfer'), /packet lane/);
