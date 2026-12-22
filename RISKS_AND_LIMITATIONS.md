@@ -19,6 +19,8 @@ In this table Cosmos refers to a typical Cosmos SDK chain running CometBFT.
 | Efficient light client synchronization | [Sync committees](https://ethereum.org/en/developers/docs/nodes-and-clients/light-clients/) | [Skipping verification](https://github.com/cometbft/cometbft/blob/v0.38.x/light/verifier.go#L17-L31) | No analogy |
 | Economic penalties for equivocation | [Slashing](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/rewards-and-penalties/) | [Slashing](https://github.com/cosmos/cosmos-sdk/tree/v0.53.4/x/slashing) | No analogy |
 
+Until a CIP is merged and implemented for each “No analogy” entry, Cardano IBC will remain an exercise in solving consensus and ledger problems at the application level.
+
 ### No Authenticated Access to Epoch Stake Distribution
 
 **Cardano consensus as it exists today makes it impossible for an IBC light client to independently verify the stake distribution used for leader election from Cardano block headers alone.** This is a fundamental limitation of Cardano itself. Any implementation of Cardano IBC would encounter exactly the same problem.
