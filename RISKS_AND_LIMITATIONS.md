@@ -71,13 +71,7 @@ Cardano headers [commit to the block body](https://ouroboros-consensus.cardano.i
 
 Two competing forks can each contain a correct root for their own state. A proof against one root tells us what happened on that fork. The [settlement checks](#how-the-cardano-light-client-decides-settlement) determine when the other chain can act on that proof.
 
-[IOG's 2024 design for Ouroboros Peras](https://www.iog.io/news/ouroboros-peras-the-next-step-in-the-journey-of-cardano-s-protocol-1) describes how voting could accelerate settlement. The client does not use Peras votes. Changing the settlement thresholds would require a separate analysis of the evidence available to the client.
-
 ## Asymmetries and Architectural Considerations
-
-### ICS-31 and Asynchronous Cross-Chain Queries
-
-The [Cardano endpoint in Hermes](https://github.com/cardano-foundation/hermes-relayer/blob/3deaa9016230dffaec28646105c9a384452cb54b/crates/relayer/src/chain/cardano/endpoint.rs#L3863-L3873) does not support ICS-31 queries, where a relayer fetches a result and proof directly from the remote chain. Our [Cheqd integration](cardano/gateway/src/api/cheqd-icq.service.ts) sends requests in IBC packets and receives results in acknowledgements, so the counterparty must support [asynchronous queries](cosmos/async-icq-v10/README.md) on `icq-1` channels and allow the requested query.
 
 ### Client Upgrade
 
