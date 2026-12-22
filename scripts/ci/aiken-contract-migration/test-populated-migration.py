@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[3]
 _clock_spec = importlib.util.spec_from_file_location('migration_clock_profile', Path(__file__).with_name('migration-clock-profile.py'))
 _clock = importlib.util.module_from_spec(_clock_spec)
 _clock_spec.loader.exec_module(_clock)
-STAGES = ['bootstrap', 'populate', 'approve-v2', 'handover-v2', 'settle-v2',
-          'approve-v3', 'handover-v3', 'settle-v3', 'verify-all']
+STAGES = ['bootstrap', 'populate', 'approve-v2', 'drain-v2', 'handover-v2', 'settle-v2',
+          'approve-v3', 'drain-v3', 'handover-v3', 'settle-v3', 'verify-all']
 
 
 def rehearsal_governance(value):
@@ -395,13 +395,19 @@ def main():
                 authority = rehearsal_governance(json.loads((artifacts / 'migration-governance.json').read_text()))
                 run('authorize', control(manifest, ['authorize', '--plan', str(plan), '--signers', authority['signers'][0],
                     '--expires-at', str(expiry), '--outbox', str(outbox), '--submit']))
-                capture(manifest, f'population-approved-v{generation}')
                 observed = json.loads(run('inspect-approved', control(manifest, ['inspect'])).splitlines()[-1])
                 stop_operational()
                 ready = int(observed['registry']['phase']['Proposed']['ready_at']) + 120000
                 run('approval-delay', ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/advance-migration-clock.py'),
                     '--runtime', str(runtime), '--project', project, '--file-clock', '--until-ms', str(ready),
                     '--step-seconds', '86400' if genesis['securityParam'] == 2160 else '300'])
+            elif stage.startswith('drain-'):
+                generation = int(stage[-1])
+                manifest = ensure_active(generation - 1)
+                traffic(stage)
+                # Settlement changes the client, escrow and wallet balances.
+                # Account for activation from the last pre-checkpoint snapshot.
+                capture(manifest, f'population-approved-v{generation}')
             elif stage.startswith('handover-'):
                 generation = int(stage[-1])
                 manifest = installed(generation - 1)
@@ -427,6 +433,7 @@ def main():
                 run('activate-' + str(generation), handover)
                 stop('history')
                 target = installed(generation)
+                balances(target, f'population-after-v{generation}', 'drained' if generation == 2 else 'settled', generation)
                 history(target)
                 run('manifest-' + str(generation), runtime_command('export', target))
                 run('install-' + str(generation), ['python3', str(ROOT / 'scripts/ci/aiken-contract-migration/migration-hermes.py'),
@@ -442,7 +449,7 @@ def main():
             elif stage == 'verify-all':
                 ensure_active(3)
                 packet_rows, continuity = {}, []
-                for phase in ['populate', 'settle-v2', 'settle-v3']:
+                for phase in ['populate', 'drain-v2', 'settle-v2', 'drain-v3', 'settle-v3']:
                     for line in traffic(phase, verify=True).splitlines():
                         try: row = json.loads(line)
                         except ValueError: continue
@@ -457,6 +464,7 @@ def main():
                         read(installed(generation - 1)), read(installed(generation)), generation, genesis_sha)
                     run('verify-conservation', deno + [str(ROOT / 'scripts/ci/aiken-contract-migration/verify-migration-population.ts'),
                         str(artifacts / f'population-before-v{generation}.json'),
+                        str(artifacts / f'population-approved-v{generation}.json'),
                         str(artifacts / f'population-after-v{generation}.json')])
                     evidence = artifacts / f'v{generation}-handover/result.json'
                     receipt = json.loads(evidence.read_text())

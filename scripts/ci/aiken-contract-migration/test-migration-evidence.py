@@ -69,7 +69,7 @@ def fixture():
          'wallets': [{'address': 'primary', 'utxos': [utxo(30, {a: 889000, b: 892100, voucher(0): 900000})]},
                      {'address': 'secondary', 'utxos': [utxo(31, {a: 100000, b: 100000, voucher(1): 500000})]}],
          'counterparty': {'chain': 'migration-462-1', 'height': '123', 'address': oracle.COSMOS_ACCOUNT,
-                          'balances': [{'denom': remote(0, a), 'amount': '8000'}, {'denom': remote(1, b), 'amount': '7000'},
+                          'balances': [{'denom': remote(0, a), 'amount': '8000'}, {'denom': remote(1, b), 'amount': '7900'},
                                        {'denom': 'stake', 'amount': '99999000000'}, {'denom': 'utest', 'amount': '100000000000'}]}}
     s['counterparty']['escrows'] = [
         {'channel': f'channel-{i}', 'cardanoChannel': f'channel-{i}', 'address': address,
@@ -86,6 +86,36 @@ class Balances(unittest.TestCase):
         args = fixture()
         args[0]['wallets'][0]['utxos'][0]['assets'][args[1]['validators']['verify_proof']['script_hash']] = '3'
         self.assertTrue(oracle.verify(*args)['verified'])
+
+    def test_drain_refunds_both_principals_before_activation(self):
+        snapshot, manifest, population, channels, _, generation, genesis = fixture()
+        args = snapshot, manifest, population, channels, 'drained', generation, genesis
+        with self.assertRaisesRegex(ValueError, 'Primary principal'):
+            oracle.verify(*args)
+        a, b = population['units']
+        assets = snapshot['wallets'][0]['utxos'][0]['assets']
+        voucher = next(unit for unit in assets if unit not in (a, b, 'lovelace'))
+        assets[a] = '890000'
+        assets[voucher] = '1000000'
+        snapshot['objects'][-2]['utxo']['assets'][a] = '10000'
+        self.assertTrue(oracle.verify(*args)['verified'])
+
+    def test_standard_upgrade_settles_outbound_packets_before_each_handover(self):
+        self.assertLess(traffic.CARDANO_TIMEOUT_SECONDS, 86400)
+        self.assertGreater(traffic.COSMOS_TIMEOUT_SECONDS, 2 * 86400)
+        self.assertEqual(list(traffic.PHASES), [s for s in rehearsal.STAGES if s in traffic.PHASES])
+        for version, sources in [(2, ['native-a', 'native-b', 'native-pending']),
+                                 (3, ['new-native', 'new-foreign-return'])]:
+            drain = f'drain-v{version}'
+            self.assertLess(rehearsal.STAGES.index(f'approve-v{version}'), rehearsal.STAGES.index(drain))
+            self.assertLess(rehearsal.STAGES.index(drain), rehearsal.STAGES.index(f'handover-v{version}'))
+            for source in sources:
+                self.assertIn(source + '-ack', traffic.PHASES[drain])
+        self.assertIn('native-timeout-refund', traffic.PHASES['drain-v2'])
+        self.assertIn('burn-timeout-remint', traffic.PHASES['drain-v2'])
+        self.assertIn('native-pending-receive', traffic.PHASES['populate'])
+        steps = [step for group in traffic.PHASES.values() for step in group]
+        self.assertEqual(len(set(steps)), len(steps))
 
     def test_swapped_shards_preserve_aggregate_but_fail(self):
         args = fixture(); s, _, p, *_ = args
