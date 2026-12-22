@@ -1277,7 +1277,15 @@ function withDeploymentMetadata<T>(source: unknown, validated: T): T {
     source && typeof source === 'object' && !Array.isArray(source) ? (source as Record<string, unknown>) : {};
   return Object.fromEntries([
     ...Object.entries(original).filter(([key]) => !['deploymentMode', 'backupOperatorKeyHash', 'backup_operator_key_hash'].includes(key)),
-    ...Object.entries(validated).map(([key, value]) => [key, withDeploymentMetadata(original[key], value)]),
+    ...Object.entries(validated).map(([key, value]) => {
+      // The discovery projection retains the ordered hashes and out-refs.
+      // Shutdown also needs each complete script and its reward address.
+      const prior = original[key];
+      if (key === 'implementations' && Array.isArray(value) && Array.isArray(prior)) {
+        return [key, value.map((role, index) => withDeploymentMetadata(prior[index], role))];
+      }
+      return [key, withDeploymentMetadata(prior, value)];
+    }),
   ]) as T;
 }
 
