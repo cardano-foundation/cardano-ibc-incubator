@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import migration_network as network
 
 spec = importlib.util.spec_from_file_location('checkpoint', Path(__file__).with_name('restore-migration-checkpoint.py'))
 checkpoint = importlib.util.module_from_spec(spec)
@@ -113,6 +115,115 @@ class Checkpoint(unittest.TestCase):
                     checkpoint.restore(root, root / '.deployment-smoke/new', 'cardano-deployment-test-fixture', blueprint)
                 run.assert_not_called()
                 self.assertFalse((root / '.deployment-smoke/new').exists())
+
+
+class NetworkCheckpoint(unittest.TestCase):
+    def fixture(self, root, certified=True):
+        files = root / 'files'
+        (files / 'runtime').mkdir(parents=True)
+        (files / '.caribic/devkit/clock').mkdir(parents=True)
+        (files / '.caribic/devkit/clock/clock.rc').write_text('-500000s')
+        (files / 'runtime/genesis-shelley.json').write_text('{"networkMagic":42}')
+        (files / 'clock-state.json').write_text('{"offset":-500000,"steps":[]}')
+        (files / 'result.json').write_text(json.dumps({'artifacts': '/old/.deployment-smoke/from',
+            'networkRuntime': '/old/.deployment-smoke/from', 'protocolVersion': {'major': 11}}))
+        services = {name: {} for name in [*network.devkit.NODES, *network.MITHRIL, 'history']}
+        config = {'services': services, 'volumes': {'cluster-data': {}}, 'networks': {'default': {}}}
+        (files / 'compose.json').write_text(json.dumps(config))
+        archive = root / 'cluster-data.tar.gz'
+        archive.write_bytes(b'volume')
+        (root / 'images.tar').write_bytes(b'images')
+        data = {'format': checkpoint.NETWORK_FORMAT, 'sourceRuntime': '/old/.deployment-smoke/from',
+                'project': 'cardano-deployment-test-from', 'phase': 'certified' if certified else 'warming',
+                'tip': {'epoch': 46 if certified else 0}, 'virtualTime': 1000000,
+                'stakeCertificates': {'43': 'a'*64, '44': 'b'*64} if certified else None,
+                'genesisSha256': checkpoint.sha256(files / 'runtime/genesis-shelley.json'),
+                'clockState': json.loads((files / 'clock-state.json').read_text()),
+                'images': {name: 'sha256:' + 'a'*64 for name in services},
+                'imagesSha256': checkpoint.sha256(root / 'images.tar'), 'files': checkpoint.file_inventory(files),
+                'volumes': [{'logical': 'cluster-data', 'file': archive.name, 'sha256': checkpoint.sha256(archive)}]}
+        (root / 'checkpoint.json').write_text(json.dumps(data))
+        return data
+
+    def test_offline_time_is_excluded_and_no_deployment_or_cosmos_is_restored(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(checkpoint.time, 'time', return_value=2000000):
+            root = Path(temp)
+            self.fixture(root)
+            fresh = root / 'new-blueprint'
+            fresh.write_bytes(b'fresh')
+            runtime = root / '.deployment-smoke/restored'
+            with patch.object(checkpoint, 'ROOT', root), patch.object(checkpoint.subprocess, 'run') as run, \
+                    patch.object(checkpoint.subprocess, 'check_output', return_value=''):
+                checkpoint.restore(root, runtime, 'cardano-deployment-test-restored', fresh, network_only=True)
+            self.assertEqual(run.call_args_list[0].args[0][:3], ['docker', 'image', 'load'])
+            self.assertEqual((runtime / 'runtime/migration-clock.rc').read_text().strip(), '-1000000s')
+            self.assertEqual(json.loads((runtime / 'clock-state.json').read_text())['offset'], -1000000)
+            self.assertEqual(json.loads((runtime / 'fresh-deployment-required.json').read_text())['selectedBlueprintSha256'],
+                             checkpoint.sha256(fresh))
+            self.assertNotIn('cosmos', json.loads((runtime / 'compose.json').read_text())['services'])
+            self.assertFalse((runtime / 'bridge-manifest.json').exists())
+            self.assertEqual(json.loads((root / 'files/clock-state.json').read_text())['offset'], -500000)
+
+    def test_warming_snapshot_cannot_be_deployed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.fixture(root, certified=False)
+            with patch.object(checkpoint, 'ROOT', root), patch.object(checkpoint.subprocess, 'run') as run, \
+                    self.assertRaisesRegex(ValueError, 'certified network'):
+                checkpoint.restore(root, root / '.deployment-smoke/new', 'cardano-deployment-test-new', None, network_only=True)
+            run.assert_not_called()
+
+    def test_reject_incomplete_or_mixed_artifacts(self):
+        for corruption in ['images.tar', 'files/compose.json', 'missing certificate', 'old deployment']:
+            with self.subTest(corruption=corruption), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                metadata = self.fixture(root)
+                if corruption == 'missing certificate':
+                    metadata['stakeCertificates'].pop('43')
+                    (root / 'checkpoint.json').write_text(json.dumps(metadata))
+                elif corruption == 'old deployment':
+                    (root / 'files/bridge-manifest.json').write_text('{}')
+                else:
+                    (root / corruption).write_bytes(b'changed')
+                with self.assertRaises(ValueError):
+                    checkpoint.inspect_checkpoint(root, None)
+
+    def test_mithril_requires_both_distributions_and_their_linked_certificates(self):
+        net = Mock()
+        net.mithril_endpoint.return_value = 'http://localhost/aggregator'
+        def responses():
+            for epoch in (43, 44):
+                digest = f'{epoch:064x}'
+                yield {'epoch': epoch, 'stake_distribution': {'pool': 100}, 'certificate_hash': digest}
+                yield {'hash': digest, 'aggregate_verification_key': str(epoch), 'protocol_message': {
+                    'message_parts': {'cardano_stake_distribution_epoch': str(epoch),
+                                      'current_epoch': str(epoch + 1), 'next_aggregate_verification_key': str(epoch + 1)}}}
+        with patch.object(network.profile, 'http', side_effect=responses()) as get:
+            self.assertEqual(network.certificates(net, 46), {'43': f'{43:064x}', '44': f'{44:064x}'})
+            self.assertTrue(get.call_args_list[0].args[0].endswith('/epoch/43'))
+            self.assertTrue(get.call_args_list[2].args[0].endswith('/epoch/44'))
+        for index, field, value in [(0, 'epoch', 42), (2, 'stake_distribution', {}), (3, 'hash', 'other'),
+                                    (3, 'aggregate_verification_key', 'wrong key')]:
+            entries = list(responses())
+            entries[index][field] = value
+            with self.subTest(field=field), patch.object(network.profile, 'http', side_effect=entries):
+                self.assertIsNone(network.certificates(net, 46))
+
+    def test_all_three_mithril_nodes_need_completed_chunks_before_leaving_epoch_zero(self):
+        net = Mock()
+        net.tip.return_value = {'epoch': 0, 'block': 426}
+        with self.assertRaisesRegex(RuntimeError, 'Continue warming'):
+            network.certify(net)
+        net.tip.return_value['block'] = 2400
+        net.compose.side_effect = ['2', '2', '1']
+        with self.assertRaisesRegex(RuntimeError, 'Continue warming'):
+            network.certify(net)
+        net.compose.side_effect = ['2', '2', '2']
+        with patch.object(network, 'jump', side_effect=lambda _, slot: {'epoch': slot // network.EPOCH}) as jump, \
+                patch.object(network, 'require_certificates', return_value={'43': 'prev', '44': 'current'}):
+            self.assertEqual(network.certify(net)['44'], 'current')
+        self.assertEqual([c.args[1] // network.EPOCH for c in jump.call_args_list], [*range(1, 47), 46])
+        self.assertEqual(jump.call_args.args[1], network.TARGET)
 
 
 if __name__ == '__main__': unittest.main()

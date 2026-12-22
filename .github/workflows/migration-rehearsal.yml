@@ -5,6 +5,7 @@ on:
   workflow_call:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -24,6 +25,27 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
+
+      # The checkpoint contains Docker images, volumes and Compose settings.
+      # Only a successful manual build on this repository's main is trusted.
+      - name: Select a certified pre-IBC network
+        id: network
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/prepare-migration-network.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          if [[ -z "$run_id" ]]; then
+            echo '::error::Run Prepare the migration rehearsal network on main before this rehearsal.'
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Restoring the network from run $run_id"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: certified-network
+          run-id: ${{ steps.network.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/network
 
       - uses: actions/setup-node@v7
         with:
@@ -97,24 +119,17 @@ jobs:
 
       - name: Deploy a fresh five-pool V1
         run: |
-          # Leave room to age real registrations before creating IBC clients.
-          # Producers retain this relative offset across restarts.
-          clock_offset_seconds="$(python3 scripts/ci/aiken-contract-migration/migration-clock-profile.py)"
-          python3 scripts/ci/test-cardano-migration-deployment.py \
-            --migration-baseline --pool-aging --pool-count 5 --epoch-length 432000 \
-            --clock-offset-seconds "$clock_offset_seconds" --ogmios-port 2637 --kupo-port 2742 \
+          python3 scripts/ci/aiken-contract-migration/migration_network.py deploy \
+            --checkpoint "$RUNNER_TEMP/network" --out .deployment-smoke/baseline \
             > .deployment-smoke/baseline-deployment.log 2>&1
-          python3 - <<'PY'
+          python3 - <<'PYTHON'
           import json, os
           from pathlib import Path
-          results = list(Path('.deployment-smoke').glob('cardano-deployment-test-*/result.json'))
-          if len(results) != 1:
-              raise RuntimeError('Expected exactly one completed fresh baseline')
-          result = json.loads(results[0].read_text())
+          result = json.loads(Path('.deployment-smoke/baseline/result.json').read_text())
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write('MIGRATION_RUNTIME=' + result['networkRuntime'] + '\n')
               output.write('MIGRATION_ARTIFACTS=' + result['artifacts'] + '\n')
-          PY
+          PYTHON
 
       - name: Populate, interrupt and repeat migration, then settle old and new traffic
         run: |
