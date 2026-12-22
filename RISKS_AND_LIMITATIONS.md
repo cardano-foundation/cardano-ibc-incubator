@@ -85,15 +85,13 @@ Cardano IBC supports [on-chain enforcement of connection delays](docs/INVARIANTS
 
 #### ICS-31 and Asynchronous Cross-Chain Queries
 
-[ICS-31](https://github.com/cosmos/ibc/blob/main/spec/app/ics-031-crosschain-queries/README.md) describes queries where a relayer reads the remote chain through RPC and submits the result with a proof to the querying chain. It does not require an IBC packet round trip or a transaction on the queried chain. The [Hermes Cardano endpoint](https://github.com/cardano-foundation/hermes-relayer/blob/e20533b9bebb209d0f8485e7bd2ba7f1b2d805c7/crates/relayer/src/chain/cardano/endpoint.rs#L2937) returns an unsupported error for this query interface.
-
-The Cheqd integration uses a separate asynchronous query design. It sends query requests in IBC packets on `icq-1` channels and returns results in acknowledgements. The repository includes a reusable [Cosmos query host](cosmos/async-icq-v10/README.md) on `icqhost` and a [Cardano host service](cardano/gateway/src/tx/async-icq-host.service.ts) for an allowlist of IBC queries. The [Cheqd adapter](cardano/gateway/src/api/cheqd-icq.service.ts) supplies query paths and request and response handling for Cheqd's modules.
-
-Adding another counterparty requires compatible host wiring, allowed query paths, and application-specific data handling. The packet transport can be reused. Each integration still needs testing on the intended route, and the asynchronous query support does not implement the Hermes ICS-31 interface.
+The [Cardano endpoint in Hermes](https://github.com/cardano-foundation/hermes-relayer/blob/0c09eeb8d76d08f319468b1e0b2c2133c4042311/crates/relayer/src/chain/cardano/endpoint.rs#L3837-L3847) does not support ICS-31 queries, where a relayer fetches a result and proof directly from the remote chain. Our [Cheqd integration](cardano/gateway/src/api/cheqd-icq.service.ts) sends requests in IBC packets and receives results in acknowledgements, so the counterparty must support [asynchronous queries](cosmos/async-icq-v10/README.md) on `icq-1` channels and allow the requested query.
 
 #### Client Upgrade
 
-The Aiken Tendermint client hosted on Cardano now has a proof-backed upgrade path for both client deployments. It requires a fresh deployment and further live-chain testing and security review.
+A Cosmos chain can upgrade its software without changing its IBC revision. If the chain ID changes from `foo-3` to `foo-4`, the Tendermint client on Cardano [requires proof](cardano/onchain/lib/ibc/client/ics-007-tendermint-client/upgrade.ak) that `foo-3` committed to the new client and consensus states. This applies even if block heights continue without a reset.
+
+Both Cardano deployment modes support this upgrade. It requires a fresh deployment and further live-chain testing and security review.
 
 Hermes submits the upgrade with `hermes upgrade client` once the counterparty has halted at the upgrade height. After an upgrade that changes the chain ID, Hermes needs a chain entry and keys for the new chain ID to keep relaying.
 
@@ -106,34 +104,6 @@ Standard IBC client-state upgrades through `MsgUpgradeClient` are not currently 
 ### Channel Upgrade Limitations
 
 An [ICS-20 channel upgrade](docs/channel-upgrades.md) changes only the connection and preserves the channel ID, version, ordering, vouchers and escrow. The existing light client must still be able to verify the upgrade and the counterparty must support the handshake, which [`ibc-go` v10 removed](https://github.com/cosmos/ibc-go/blob/v10.2.0/CHANGELOG.md). We still need to [test the full migration against Injective](docs/channel-upgrades.md#before-release) before release.
-
-### IBC Revision Number & Chain Upgrades
-
-An **IBC revision number** is the first component of an IBC height, `Height(revision_number, revision_height)`, and exists so that a chain can reset its native block height without making heights ambiguous.
-
-For example, a chain may move from `foo-3` at block 12,000,000 to `foo-4` at block 1, and IBC can determine that `foo-4` is "later" than `foo-3`; IBC treats these as `(3, 12,000,000)` and `(4, 1)`. Note that it's just an option, bumping the revision number does not inherently require resetting the block height, so a chain could go from:
-
-foo-3 @ (3, 12,000,000)
-
-to:
-
-foo-4 @ (4, 12,000,001)
-
-with no height reset. That is still a new revision/chain ID, so it is a client-breaking change and existing IBC Tendermint clients need the authenticated upgrade procedure to cross into the new revision. The IBC-Go docs separately list **changing the chain ID** as a supported upgrade and **resetting height to 0** as another supported upgrade, with the latter requiring the revision number to be incremented.
-
-This is a pretty special and obviously security-critical process, getting it wrong could easily lead to devastating vulnerabilities for assets on both sides of the bridge. The counterparty light client can not accept this as an ordinary header update, changing the revision, normally together with the chain ID, is a discontinuity in the identity/height namespace of the chain. The standard ICS-07 upgrade mechanism preserves continuity by having the **old chain, while it is still trusted, commit an `UpgradedClientState` and `UpgradedConsensusState` describing its successor** chain. This is analogous to how in most Cosmos blocks, the validator set for that block are committing to the validator set for the next block.
-
-A relayer updates the counterparty light client to the last block of the old revision, proves those upgrade commitments against that trusted state, and submits `UpgradeClient`; only after that authenticated transition should the light client accept headers from the new revision. In other words, trust in `foo-4` comes from a cryptographic statement made by the already-trusted `foo-3`, rather than merely from observing that a chain calling itself `foo-4` exists. Ordinary ICS-07 updates are explicitly required to remain within one revision.
-
-A **software upgrade does not inherently require a revision-number change**. A Cosmos chain can replace its node binary + run state migrations, or otherwise upgrade its application while keeping the same chain ID and continuing monotonically from block `N` to block `N+1`. In that case the IBC revision remains unchanged and existing light clients can continue normally. The chain can also choose to change its chain ID/revision as part of an upgrade, but doing so makes it an IBC-client-breaking upgrade and requires the authenticated client-upgrade procedure described above. A revision bump is therefore not equivalent to a software-version bump. It identifies a new revision of the consensus height namespace. A height reset specifically requires the revision number encoded in the Cosmos chain ID to increase, whereas an ordinary binary upgrade generally does not.
-
-
-**IBC Eureka appears to have changed how it handles this!**
-
-
-Earlier versions of the Solidity Eureka contracts exposed an `upgradeClient` mechanism corresponding to the normal IBC idea of upgrading an existing light client, but the current v3 release explicitly removed `upgradeClient` in PR #776. Current Eureka instead exposes a privileged **client migration** mechanism: a new `SP1ICS07Tendermint` contract is deployed with the desired client/consensus state, and `ICS26Router.migrateClient(...)` repoints the existing IBC client ID to that new implementation. Their current operations documentation uses this mechanism both for light-client recovery and for the v2→v3 SP1 migration, with `migrateClient` controlled by the deployment's timelocked administration/governance. Consequently, current Eureka does **not appear to expose the classic ICS-07 trustless `UpgradeClient` path in which the old Cosmos revision cryptographically commits to and authorizes the new revision**. Normal SP1 light-client updates remain constrained to the chain being tracked; if a revision/chain-ID discontinuity must be crossed, the current operational mechanism is instead replacement/migration of the light client under privileged governance. That is an important security-model distinction: standard ICS-07 derives continuity from the old chain's authenticated state, whereas Eureka's current migration mechanism derives authorization for the replacement client from the Ethereum-side migration authority.
-
-
 
 ### ICS-20 Voucher Mint Limits
 
