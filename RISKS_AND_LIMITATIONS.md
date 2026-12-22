@@ -155,23 +155,11 @@ Suppose the output from block `100` remains unspent through block `110`. Its roo
 
 ### Tendermint Updates Across Transactions
 
-A 45-validator Tendermint update already exceeds Cardano's transaction size and execution limits in our [Injective benchmark](docs/tendermint-update-capacity.md#results). We explored SP1 to replace the validator evidence with a compact proof. Our [SP1 benchmark](https://github.com/cardano-foundation/cardano-ibc-incubator/pull/663#issuecomment-5530901453) reached about two minutes per proof on infrastructure estimated at $1,000–$2,000 per month. We set that approach aside because of the operating cost.
+The Gateway first tries to update the Tendermint client in one Cardano transaction using [cached validator set commitments](docs/tendermint-validator-cache.md). The update fit in a single transaction in [all 32 benchmark cases](tests/tendermint-cache/evidence/report.json) using a 45-validator set from Injective.
 
-[PR #710](https://github.com/cardano-foundation/cardano-ibc-incubator/pull/710) implements staged verification and is awaiting merge. It follows the same broad idea as [IBC Eureka's Solana client](https://github.com/cosmos/ibc-contracts/blob/2f11033999d57993f68d901e40a1e50fd350a1a2/ibc-solana/programs/ics07-tendermint/README.md#chunked-upload-instructions): verify signatures across transactions and retain authenticated results for the final update. The Gateway builds the transactions and Hermes signs and submits them. Each batch checks at most six validators and their commit signatures on-chain. It spends a temporary session UTxO and recreates it with the same NFT and updated verification progress and voting-power totals. The scripts keep every batch bound to the same header and require the validator-set hashes and voting-power thresholds to match before the session becomes `Complete`. The client changes only in the final transaction, which checks the session against the current client and time bounds then updates the client and HostState atomically and burns the session NFT.
+The Gateway splits verification across transactions when an update needs more than `45` signatures or cannot leave a `5%` margin for transaction size, memory and CPU. Each batch depends on the previous one. **Packets that need the new height must wait for the final transaction to advance the client.** The [staged verifier](cardano/onchain/lib/ibc/client/ics-007-tendermint-client/multitx/types.ak) supports up to `256` validators per set.
 
-For a 45-validator update to the next height, this takes ten transactions. Multiple session transactions can land in the same block.
-
-```mermaid
-flowchart TD
-    A["Tx 1: create session UTxO and NFT"]
-    B["Txs 2–9: eight batches of at most six validators<br/>Each spends and recreates the session UTxO"]
-    C["Last batch writes Complete<br/>Wait for confirmation and indexing"]
-    D["Gateway builds the final transaction<br/>using current client and HostState inputs"]
-    E["Tx 10: recheck client and time bounds<br/>Update client + HostState and burn session NFT"]
-    A --> B --> C --> D --> E
-```
-
-Skipping heights adds a pass over the trusted validator set and checks that enough of its voting power also signed the target header. Our batches depend on one another through the session UTxO, while Solana can preverify signatures in parallel. The [staged protocol](https://github.com/cardano-foundation/cardano-ibc-incubator/blob/c5f72b66dbc42149b6db9fa8f109e7d66f4b3282/docs/tendermint-update-capacity.md) caps each validator set at `256`. A live 200- or 256-validator update has not yet been completed. Staged client freezing and recovery are not implemented yet.
+The client can [freeze](cardano/onchain/validators/spending_multitx_client.test.ak) if it verifies two conflicting headers. [Recovery](cardano/onchain/validators/recover_client.test.ak) requires authorization and a compatible active substitute client.
 
 ### UTXO Contention
 
