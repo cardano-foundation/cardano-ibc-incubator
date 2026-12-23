@@ -1,7 +1,8 @@
 # Async-ICQ Host for ibc-go v10
 
-This standalone Go module implements the host side of asynchronous interchain
-queries for Cosmos SDK applications using ibc-go v10. It preserves the generic
+This standalone Go module implements the host side of
+[asynchronous interchain queries](https://github.com/cosmos/ibc-apps/blob/5596e0a0358565b87fa6399125bbfc8dbdf97553/modules/async-icq/README.md)
+for Cosmos SDK applications using ibc-go v10. It preserves the generic
 host implementation independently of any particular chain application or query
 service.
 
