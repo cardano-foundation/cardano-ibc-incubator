@@ -63,16 +63,19 @@ function datumReader<T extends { token: Token }>(
   }
 
   let outputs: ReturnType<typeof indexOutputs> | undefined;
-  const cache = new Map<string, Promise<T>>();
+  const cache = new Map<string, Promise<T | undefined>>();
   async function load(unit: string) {
     outputs ??= indexOutputs();
     const row = (await outputs).get(unit);
-    if (!row || row.address !== address || row.assets[unit] !== 1n || !row.datum) {
-      throw new Error('Missing or ambiguous route output');
+    if (!row || row.address !== address || row.assets[unit] !== 1n || !row.datum) return undefined;
+    // A malformed datum only disqualifies this candidate. A failed provider
+    // read above affects the entire listing and must reach the caller.
+    try {
+      const datum = await decode(row.datum);
+      return datum.token.policyId + datum.token.name === unit ? datum : undefined;
+    } catch {
+      return undefined;
     }
-    const datum = await decode(row.datum);
-    if (datum.token.policyId + datum.token.name !== unit) throw new Error('Mismatched route token');
-    return datum;
   }
   return (unit: string) => {
     if (!cache.has(unit)) cache.set(unit, load(unit));
@@ -112,27 +115,24 @@ export async function resolveChannelRoutes<T extends ChannelEnd>(
         return channel;
       const hop = /^connection-(0|[1-9][0-9]{0,7})$/.exec(channel.connection_hops[0]);
       if (!hop) return channel;
-      try {
-        const { state } = await connection(reader.connectionUnit(BigInt(hop[1])));
-        const clientId = text(state.client_id);
-        const id = /^07-tendermint-(0|[1-9][0-9]{0,7})$/.exec(clientId);
-        if (state.state !== 'Open' || !id) return channel;
-        const datum = await client(reader.clientUnit(BigInt(id[1])));
-        return {
-          ...channel,
-          route: {
-            deployment_id: deploymentId,
-            client_id: clientId,
-            counterparty_chain_id: text(datum.state.clientState.chainId),
-            counterparty_connection_id: text(state.counterparty.connection_id),
-            counterparty_client_id: text(state.counterparty.client_id),
-          },
-        };
-      } catch {
-        // Leave this candidate unresolved. The planner can still verify another
-        // channel and reports discovery failure if no candidate can be verified.
-        return channel;
-      }
+      const connectionDatum = await connection(reader.connectionUnit(BigInt(hop[1])));
+      if (connectionDatum?.state.state !== 'Open') return channel;
+      const { state } = connectionDatum;
+      const clientId = text(state.client_id);
+      const id = /^07-tendermint-(0|[1-9][0-9]{0,7})$/.exec(clientId);
+      if (!id) return channel;
+      const datum = await client(reader.clientUnit(BigInt(id[1])));
+      if (!datum) return channel;
+      return {
+        ...channel,
+        route: {
+          deployment_id: deploymentId,
+          client_id: clientId,
+          counterparty_chain_id: text(datum.state.clientState.chainId),
+          counterparty_connection_id: text(state.counterparty.connection_id),
+          counterparty_client_id: text(state.counterparty.client_id),
+        },
+      };
     }),
   );
 }
