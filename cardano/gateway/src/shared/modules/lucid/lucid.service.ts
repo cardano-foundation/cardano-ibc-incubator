@@ -521,12 +521,7 @@ export class LucidService implements OnModuleInit {
   }
 
   public async findUtxoAt(addressOrCredential: string): Promise<UTxO[]> {
-    const normalizedAddress = this.normalizeAddressOrCredential(addressOrCredential);
-    const utxos = await this.lucid.utxosAt(normalizedAddress);
-    if (utxos.length === 0) {
-      throw new GrpcNotFoundException(`Unable to find UTxO at  ${addressOrCredential}`);
-    }
-    return utxos;
+    return this.lucid.utxosAt(this.normalizeAddressOrCredential(addressOrCredential));
   }
 
   /**

@@ -1,8 +1,10 @@
+import { status } from '@grpc/grpc-js';
 import { ConfigService } from '@nestjs/config';
-import { GrpcNotFoundException } from '~@/exception/grpc_exceptions';
+import { GATEWAY_GRPC_ERROR_CODE, GrpcNotFoundException, GrpcUnavailableException } from '~@/exception/grpc_exceptions';
+import { LucidService } from '../lucid/lucid.service';
 import { KupoService } from './kupo.service';
 
-function serviceWith(findUtxoAt: jest.Mock): KupoService {
+function serviceWith(utxosAt: jest.Mock): KupoService {
   const config = new ConfigService({
     deployment: {
       validators: {
@@ -15,21 +17,46 @@ function serviceWith(findUtxoAt: jest.Mock): KupoService {
       },
     },
   });
-  return new KupoService({ findUtxoAt } as never, config);
+  const lucid = Object.assign(Object.create(LucidService.prototype), { lucid: { utxosAt } });
+  return new KupoService(lucid, config);
 }
 
-describe('KupoService client state reads without archive outputs', () => {
-  it('returns no clients before the first client is created', async () => {
-    const findUtxoAt = jest.fn().mockRejectedValue(new GrpcNotFoundException('missing'));
+describe('KupoService address queries', () => {
+  it.each(['queryAllClientUtxos', 'queryAllConnectionUtxos', 'queryAllChannelUtxos'] as const)(
+    '%s returns an empty list only after a successful read',
+    async (method) => {
+      const cause = new Error('provider connection reset');
+      const service = serviceWith(jest.fn().mockRejectedValueOnce(cause).mockResolvedValueOnce([]));
+      const error = await service[method]().catch((error) => error);
+      expect(error).toBeInstanceOf(GrpcUnavailableException);
+      expect(error.cause).toBe(cause);
+      expect(error.getError()).toMatchObject({
+        code: status.UNAVAILABLE,
+        message: expect.stringContaining(GATEWAY_GRPC_ERROR_CODE.KUPO_UNAVAILABLE),
+      });
+      expect(error.message).not.toContain(cause.message);
+      await expect(service[method]()).resolves.toEqual([]);
+    },
+  );
 
-    await expect(serviceWith(findUtxoAt).queryAllClientUtxos()).resolves.toEqual([]);
+  it('does not interpret a provider rejection as an empty address', async () => {
+    const service = serviceWith(jest.fn().mockRejectedValue(new GrpcNotFoundException('missing endpoint')));
+    await expect(service.queryAllClientUtxos()).rejects.toBeInstanceOf(GrpcUnavailableException);
+  });
+
+  it('returns an empty list when the address has no matching channel tokens', async () => {
+    const policy = '33'.repeat(28);
+    const utxosAt = jest.fn().mockResolvedValue([{ assets: { [policy + 'abcd']: 1n } }]);
+    await expect(
+      serviceWith(utxosAt).queryUtxosAtAddressByPolicyAndTokenPrefix('addr_test1channel', policy, 'ef'),
+    ).resolves.toEqual([]);
   });
 
   it('only enumerates the configured client policy at its client address', async () => {
     const client = { txHash: 'aa'.repeat(32), outputIndex: 0, assets: { ['11'.repeat(28) + '01']: 1n } };
     const unrelated = { txHash: 'bb'.repeat(32), outputIndex: 0, assets: { ['44'.repeat(28) + '01']: 1n } };
-    const findUtxoAt = jest.fn().mockResolvedValue([client, unrelated]);
-    await expect(serviceWith(findUtxoAt).queryAllClientUtxos()).resolves.toEqual([client]);
-    expect(findUtxoAt).toHaveBeenCalledWith('addr_test1client');
+    const utxosAt = jest.fn().mockResolvedValue([client, unrelated]);
+    await expect(serviceWith(utxosAt).queryAllClientUtxos()).resolves.toEqual([client]);
+    expect(utxosAt).toHaveBeenCalledWith('addr_test1client');
   });
 });
