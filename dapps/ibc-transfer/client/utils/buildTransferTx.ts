@@ -1,6 +1,6 @@
 /* global BigInt */
 import {
-  requireCardanoAssetDenomTrace,
+  type TransferPlanResponse,
   transfer,
   type CardanoWalletUtxo,
 } from '@/apis/restapi/cardano';
@@ -15,11 +15,6 @@ import {
 } from './cardanoWalletDebug';
 
 const pfmReceiver = 'pfm';
-
-interface Token {
-  denom: string;
-  amount: string;
-}
 
 type UnsignedTxMessage = {
   intentChannel?: string;
@@ -283,17 +278,18 @@ export function unsignedTxTransferFromCosmos(
 }
 
 export async function unsignedTxTransferFromCardano(
-  chains: string[], // [A, B, C]
-  routes: string[], // ["transfer/srcChannelA", "transfer/srcChannelB"]
+  plan: TransferPlanResponse,
   sender: string,
   receiver: string,
   timeoutTimeOffset: bigint, // nanosec
-  token: Token,
+  amount: string,
   walletUtxos?: CardanoWalletUtxo[],
 ): Promise<UnsignedTxMessage[]> {
+  const { routes, tokenTrace } = plan;
+  if (!plan.foundRoute || !routes.length || !tokenTrace)
+    throw new Error('A verified Cardano transfer plan is required.');
   const currentTimeStamp = BigInt(Date.now()) * BigInt(1000000);
-  const cardanoTokenTrace = await requireCardanoAssetDenomTrace(token.denom);
-  const sendTokenDenom = cardanoTokenTrace.fullDenom;
+  const sendTokenDenom = tokenTrace.fullDenom;
   let data: any;
   if (routes.length === 1) {
     // normal transfer
@@ -305,7 +301,7 @@ export async function unsignedTxTransferFromCardano(
       sourceChannel: srcChannel,
       token: {
         denom: sendTokenDenom,
-        amount: token.amount,
+        amount,
       },
       sender: requirePaymentKeyHashFromCardanoAddress(sender),
       receiver,
@@ -330,7 +326,7 @@ export async function unsignedTxTransferFromCardano(
     sourceChannel: srcChannel,
     token: {
       denom: sendTokenDenom,
-      amount: token.amount,
+      amount,
     },
     sender: requirePaymentKeyHashFromCardanoAddress(sender),
     receiver: pfmReceiver,

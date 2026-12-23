@@ -150,6 +150,33 @@ function fallbackCardanoAsset(asset: WalletAsset): PresentedCardanoAsset {
   };
 }
 
+// Wallet presentation and route planning must agree on the asset behind a trace.
+// The registry checks the deployed policy and paired CIP-68 reference asset.
+export function verifyCardanoAssetTrace(
+  assetId: string,
+  trace: CardanoAssetDenomTrace | null,
+): CardanoAssetDenomTrace {
+  const unit = assetId.toLowerCase();
+  if (!trace || trace.assetId?.toLowerCase() !== unit)
+    throw new Error(UNRESOLVED_VOUCHER);
+  if (trace.kind === 'native' && trace.fullDenom?.toLowerCase() === unit)
+    return trace;
+  if (
+    trace.kind !== 'ibc_voucher' ||
+    trace.voucherPolicyId?.toLowerCase() !== unit.slice(0, 56) ||
+    trace.voucherTokenName?.toLowerCase() !== unit.slice(56) ||
+    !trace.fullDenom ||
+    safeAssetText(trace.fullDenom) !== trace.fullDenom ||
+    buildVoucherUserTokenNameFromFullDenom(trace.fullDenom) !== unit.slice(56)
+  )
+    throw new Error(UNRESOLVED_VOUCHER);
+
+  const parts = splitFullDenomTrace(trace.fullDenom);
+  if (parts.path !== trace.path || parts.baseDenom !== trace.baseDenom)
+    throw new Error(UNRESOLVED_VOUCHER);
+  return trace;
+}
+
 export async function resolveCardanoWalletAssets(
   assets: WalletAsset[],
   lookup: TraceLookup,
@@ -171,32 +198,11 @@ export async function resolveCardanoWalletAssets(
       };
 
       try {
-        // The API checks the deployed policy and paired CIP-68 reference asset.
-        // A matching CIP-67 label alone is not proof that this is our voucher.
-        const trace = await lookup(asset.unit);
-        if (
-          trace?.kind === 'native' &&
-          trace.assetId?.toLowerCase() === asset.unit.toLowerCase() &&
-          trace.fullDenom?.toLowerCase() === asset.unit.toLowerCase()
-        )
-          return fallback;
-        if (
-          trace?.kind !== 'ibc_voucher' ||
-          trace.assetId?.toLowerCase() !== asset.unit.toLowerCase() ||
-          trace.voucherPolicyId?.toLowerCase() !==
-            asset.unit.slice(0, 56).toLowerCase() ||
-          trace.voucherTokenName?.toLowerCase() !==
-            asset.unit.slice(56).toLowerCase() ||
-          !trace.fullDenom ||
-          safeAssetText(trace.fullDenom) !== trace.fullDenom ||
-          buildVoucherUserTokenNameFromFullDenom(trace.fullDenom) !==
-            asset.unit.slice(56).toLowerCase()
-        )
-          return unresolved;
-
-        const parts = splitFullDenomTrace(trace.fullDenom);
-        if (parts.path !== trace.path || parts.baseDenom !== trace.baseDenom)
-          return unresolved;
+        const trace = verifyCardanoAssetTrace(
+          asset.unit,
+          await lookup(asset.unit),
+        );
+        if (trace.kind === 'native') return fallback;
         return {
           ...fallback,
           cardanoAssetStatus: 'verified-voucher',

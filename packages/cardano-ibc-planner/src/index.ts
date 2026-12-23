@@ -8,6 +8,8 @@ export type TransferPlanRequest = {
   fromChainId: string;
   toChainId: string;
   tokenDenom: string;
+  /** Explicitly escrow a Cardano voucher on another source port/channel instead of redeeming it. */
+  wrapVoucherVia?: string;
   expectedChainPath?: string[];
 };
 
@@ -64,7 +66,7 @@ export type TransferRouteDiagnostics = {
 export type TransferPlanResponse = {
   foundRoute: boolean;
   channelPair?: TransferChannelPair;
-  mode: 'same-chain' | 'native-forward' | 'unwind' | 'unwind-then-forward' | null;
+  mode: 'same-chain' | 'native-forward' | 'wrap' | 'unwind' | 'unwind-then-forward' | null;
   chains: string[];
   routes: string[];
   tokenTrace: {
@@ -102,8 +104,10 @@ export type TransferPlannerClientConfig = {
   counterpartyRestEndpoint: string;
   routeDiscoveryTimeoutMs?: number;
   preferredChannels?: PreferredChannel[];
+  /** Required for Cardano assets other than lovelace. Return null only for a confirmed native asset. */
   resolveCardanoAssetDenomTrace?: (
     assetId: string,
+    signal?: AbortSignal,
   ) => Promise<ResolvedCardanoAssetTrace | null>;
   fetchImpl?: typeof fetch;
 };
@@ -320,8 +324,8 @@ export function createTransferPlannerClient(
       }
 
       try {
-        const directPair = await withRouteDiscoveryTimeout(
-          (signal) => fetchDirectChannelPair(resolvedConfig, isCardanoToCounterparty, signal),
+        const [directPair] = await withRouteDiscoveryTimeout(
+          (signal) => fetchDirectChannelPairs(resolvedConfig, isCardanoToCounterparty, signal, 'any'),
           resolvedConfig.routeDiscoveryTimeoutMs,
           request.signal,
         );
@@ -370,7 +374,10 @@ export function createTransferPlannerClient(
     async planTransferRoute(request) {
       const fromChainId = request.fromChainId.trim();
       const toChainId = request.toChainId.trim();
-      const tokenDenom = request.tokenDenom.trim();
+      const asset = request.tokenDenom.trim();
+      const tokenDenom = fromChainId === resolvedConfig.cardanoChainId && /^[0-9a-f]{56,120}$/i.test(asset)
+        ? asset.toLowerCase()
+        : asset;
 
       if (!fromChainId || !toChainId || !tokenDenom) {
         return {
@@ -385,6 +392,17 @@ export function createTransferPlannerClient(
       }
 
       if (fromChainId === toChainId) {
+        if (request.wrapVoucherVia !== undefined) {
+          return {
+            foundRoute: false,
+            mode: null,
+            chains: [fromChainId],
+            routes: [],
+            tokenTrace: null,
+            failureCode: 'invalid-request',
+            failureMessage: 'Wrapping requires a cross-chain transfer.',
+          };
+        }
         return {
           foundRoute: true,
           mode: 'same-chain',
@@ -410,27 +428,117 @@ export function createTransferPlannerClient(
         return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
       }
 
-      const directPair = await withRouteDiscoveryTimeout(
-        (signal) => fetchDirectChannelPair(resolvedConfig, isCardanoToCounterparty, signal),
+      return withRouteDiscoveryTimeout(
+        (signal) => planDirectTransfer(
+          resolvedConfig,
+          { ...request, fromChainId, toChainId, tokenDenom },
+          isCardanoToCounterparty,
+          signal,
+        ),
         resolvedConfig.routeDiscoveryTimeoutMs,
       );
-      if (!directPair) {
-        return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
-      }
-      return {
-        foundRoute: true,
-        mode: 'native-forward',
-        chains: [fromChainId, toChainId],
-        routes: [`${directPair.source.portId}/${directPair.source.channelId}`],
-        channelPair: directPair,
-        tokenTrace: {
-          kind: isCounterpartyToCardano && tokenDenom.startsWith('ibc/') ? 'ibc_voucher' : 'native',
-          path: '',
-          baseDenom: tokenDenom,
-          fullDenom: tokenDenom,
-        },
-      };
     },
+  };
+}
+
+type TokenTrace = NonNullable<TransferPlanResponse['tokenTrace']>;
+
+async function resolveTokenTrace(
+  config: PlannerConfig,
+  denom: string,
+  fromCardano: boolean,
+  signal: AbortSignal,
+): Promise<TokenTrace> {
+  if (fromCardano && denom !== 'lovelace') {
+    if (!config.resolveCardanoAssetDenomTrace) {
+      throw new Error('A trace resolver is required for Cardano assets other than lovelace.');
+    }
+    const trace = await config.resolveCardanoAssetDenomTrace(denom, signal);
+    throwIfAborted(signal);
+    if (trace !== null) {
+      const { path, baseDenom, fullDenom } = trace;
+      if (
+        !baseDenom?.trim() ||
+        !/^[^/\s]+\/channel-\d+(?:\/[^/\s]+\/channel-\d+)*$/.test(path) ||
+        fullDenom !== `${path}/${baseDenom}`
+      ) {
+        throw new Error('Invalid Cardano voucher trace.');
+      }
+      return { kind: 'ibc_voucher', path, baseDenom, fullDenom };
+    }
+    if (denom.includes('/')) throw new Error('Expected a Cardano asset ID.');
+  }
+  return {
+    kind: !fromCardano && denom.startsWith('ibc/') ? 'ibc_voucher' : 'native',
+    path: '',
+    baseDenom: denom,
+    fullDenom: denom,
+  };
+}
+
+async function planDirectTransfer(
+  config: PlannerConfig,
+  request: TransferPlanRequest,
+  fromCardano: boolean,
+  signal: AbortSignal,
+): Promise<TransferPlanResponse> {
+  const { fromChainId, toChainId, tokenDenom, wrapVoucherVia } = request;
+  const tokenTrace = await resolveTokenTrace(config, tokenDenom, fromCardano, signal);
+  const chains = [fromChainId, toChainId];
+  function failure(
+    failureCode: NonNullable<TransferPlanResponse['failureCode']>,
+    failureMessage: string,
+  ): TransferPlanResponse {
+    return { foundRoute: false, mode: null, chains, routes: [], tokenTrace, failureCode, failureMessage };
+  }
+
+  // Only the outermost hop identifies the local channel that burns this voucher.
+  const unwind = tokenTrace.path.split('/', 2).join('/');
+  let mode: TransferPlanResponse['mode'];
+  let sources: Set<string>;
+  if (wrapVoucherVia !== undefined) {
+    if (!unwind || wrapVoucherVia === unwind || !/^transfer\/channel-\d+$/.test(wrapVoucherVia)) {
+      return failure('invalid-request', 'Wrapping requires a Cardano voucher and a different transfer channel.');
+    }
+    mode = 'wrap';
+    sources = new Set([wrapVoucherVia]);
+  } else if (unwind) {
+    mode = 'unwind';
+    sources = new Set([unwind]);
+  } else {
+    mode = 'native-forward';
+    sources = new Set(
+      (config.preferredChannels ?? [])
+        .filter((channel) => channel.fromChainId === fromChainId && channel.toChainId === toChainId)
+        .map((channel) => `${channel.srcPort}/${channel.srcChannel}`),
+    );
+  }
+
+  const pairs = await fetchDirectChannelPairs(config, fromCardano, signal, sources);
+  if (!pairs.length) {
+    if (mode === 'unwind') {
+      return failure('missing-unwind-hop', `Cannot redeem ${tokenTrace.fullDenom} through ${unwind} on ${fromChainId}.`);
+    }
+    if (sources.size) {
+      return failure('no-forward-route', `No requested transfer channel connects ${fromChainId} to ${toChainId}.`);
+    }
+    return noDirectRoute(fromChainId, toChainId, request.expectedChainPath);
+  }
+  if (pairs.length > 1) {
+    return failure(
+      mode === 'unwind' ? 'ambiguous-unwind-hop' : 'ambiguous-forward-hop',
+      `Multiple verified transfer channels match the request from ${fromChainId} to ${toChainId}.`,
+    );
+  }
+
+  const [channelPair] = pairs;
+  return {
+    foundRoute: true,
+    mode,
+    chains,
+    routes: [`${channelPair.source.portId}/${channelPair.source.channelId}`],
+    channelPair,
+    tokenTrace,
   };
 }
 
@@ -461,28 +569,34 @@ function noDirectRoute(
   };
 }
 
-async function fetchDirectChannelPair(
+async function fetchDirectChannelPairs(
   config: PlannerConfig,
   fromCardano: boolean,
   signal: AbortSignal,
-): Promise<TransferChannelPair | null> {
+  sources: 'any' | ReadonlySet<string>,
+): Promise<TransferChannelPair[]> {
   const channels = await fetchOpenCardanoChannels(config, signal);
-  channels.sort((a, b) => compareChannelId(b.channel_id, a.channel_id));
+  const pairs: TransferChannelPair[] = [];
   let firstQueryError: unknown;
   for (const candidate of channels) {
     throwIfAborted(signal);
+    const source = fromCardano ? candidate : candidate.counterparty;
+    if (sources !== 'any' && sources.size && !sources.has(`${source.port_id}/${source.channel_id}`)) {
+      continue;
+    }
     try {
       const pair = await verifyChannelPair(config, candidate, signal);
-      if (pair) {
-        return fromCardano ? pair : { source: pair.destination, destination: pair.source };
-      }
+      if (!pair) continue;
+      pairs.push(fromCardano ? pair : { source: pair.destination, destination: pair.source });
+      // Preflight only asks whether a pair exists. Planning must establish uniqueness.
+      if (sources === 'any' || pairs.length === 2) break;
     } catch (error) {
       throwIfAborted(signal);
       firstQueryError ??= error;
     }
   }
-  if (firstQueryError) throw firstQueryError;
-  return null;
+  if (!pairs.length && firstQueryError) throw firstQueryError;
+  return pairs;
 }
 
 function normalizeRestEndpoint(endpoint: string): string {
@@ -681,20 +795,6 @@ function isOpenTransferChannel(channel: QueryChannelResponse): boolean {
     /^channel-\d+$/.test(channel.channel_id) &&
     /^channel-\d+$/.test(channel.counterparty.channel_id)
   );
-}
-
-function compareChannelId(a: string, b: string): number {
-  const aSequence = parseChannelSequence(a);
-  const bSequence = parseChannelSequence(b);
-  if (aSequence !== undefined && bSequence !== undefined) {
-    return aSequence === bSequence ? 0 : aSequence > bSequence ? 1 : -1;
-  }
-  return a.localeCompare(b);
-}
-
-function parseChannelSequence(channelId: string): bigint | undefined {
-  const match = /^channel-(\d+)$/.exec(channelId);
-  return match ? BigInt(match[1]) : undefined;
 }
 
 function isOpenChannelState(state: string | number | undefined): boolean {
