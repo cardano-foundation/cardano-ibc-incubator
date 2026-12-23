@@ -344,6 +344,21 @@ describe('ApiController (modern)', () => {
     });
   });
 
+  it('only requests voucher wrapping on the explicitly supplied source channel', async () => {
+    await controller.planTransferRoute({
+      from_chain_id: 'cardano-devnet',
+      to_chain_id: 'v8-classic-1',
+      token_denom: 'voucher',
+      wrap_voucher_via: 'transfer/channel-2',
+    });
+    expect(transferPlannerServiceMock.planTransferRoute).toHaveBeenCalledWith({
+      fromChainId: 'cardano-devnet',
+      toChainId: 'v8-classic-1',
+      tokenDenom: 'voucher',
+      wrapVoucherVia: 'transfer/channel-2',
+    });
+  });
+
   it('returns the public bridge manifest', async () => {
     bridgeManifestServiceMock.getBridgeManifest.mockReturnValue({
       schema_version: 4,

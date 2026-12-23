@@ -4,35 +4,23 @@ import {
 } from '@cardano-ibc/planner';
 import { CARDANO_IBC_CHAIN_ID, dappApiPath } from '@/configs/runtime';
 import { activeRuntimeConfig } from '@/configs/runtimeConfig';
+import { verifyCardanoAssetTrace } from '@/utils/cardanoAssetPresentation';
 
 async function resolveCardanoAssetTrace(
   assetId: string,
+  signal?: AbortSignal,
 ): Promise<ResolvedCardanoAssetTrace | null> {
-  try {
-    const response = await fetch(
-      dappApiPath(`/api/cardano/trace-registry/${encodeURIComponent(assetId)}`),
-    );
-    if (!response.ok) return null;
-    const trace = (await response.json()) as {
-      kind?: string;
-      path?: string;
-      baseDenom?: string;
-      fullDenom?: string;
-    };
-    if (trace.kind !== 'ibc_voucher') {
-      return null;
-    }
+  const response = await fetch(
+    dappApiPath(`/api/cardano/trace-registry/${encodeURIComponent(assetId)}`),
+    { signal },
+  );
+  if (!response.ok)
+    throw new Error('Unable to verify the Cardano asset trace.');
+  const trace = verifyCardanoAssetTrace(assetId, await response.json());
+  if (trace.kind === 'native') return null;
 
-    if (!trace.path || !trace.baseDenom || !trace.fullDenom) return null;
-
-    return {
-      path: trace.path,
-      baseDenom: trace.baseDenom,
-      fullDenom: trace.fullDenom,
-    };
-  } catch {
-    return null;
-  }
+  const { path, baseDenom, fullDenom } = trace;
+  return { path, baseDenom, fullDenom };
 }
 
 export const cardanoPlannerClient = createTransferPlannerClient({

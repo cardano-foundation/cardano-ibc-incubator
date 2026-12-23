@@ -1,4 +1,5 @@
 import type {
+  TransferPlanRequest,
   TransferPlanResponse,
   TransferRouteAvailabilityResponse,
 } from '@cardano-ibc/planner';
@@ -345,21 +346,6 @@ export async function lookupCardanoAssetDenomTrace(
   }
 }
 
-export async function requireCardanoAssetDenomTrace(
-  assetId: string,
-): Promise<CardanoAssetDenomTrace> {
-  try {
-    const response = await axios.get<CardanoAssetDenomTrace>(
-      dappApiPath(`/api/cardano/trace-registry/${encodeURIComponent(assetId)}`),
-    );
-    return response.data;
-  } catch (error) {
-    const errorMessage = getGatewayErrorMessage(error);
-    toast.error(errorMessage, { theme: 'colored' });
-    throw new Error(errorMessage);
-  }
-}
-
 export async function listCardanoIbcAssets(): Promise<
   CardanoAssetDenomTrace[]
 > {
@@ -375,19 +361,11 @@ export async function listCardanoIbcAssets(): Promise<
   }
 }
 
-export async function planTransferRoute(params: {
-  fromChainId: string;
-  toChainId: string;
-  tokenDenom: string;
-  expectedChainPath?: string[];
-}): Promise<TransferPlanResponse> {
+export async function planTransferRoute(
+  params: TransferPlanRequest,
+): Promise<TransferPlanResponse> {
   try {
-    return await cardanoPlannerClient.planTransferRoute({
-      fromChainId: params.fromChainId,
-      toChainId: params.toChainId,
-      tokenDenom: params.tokenDenom,
-      expectedChainPath: params.expectedChainPath,
-    });
+    return await cardanoPlannerClient.planTransferRoute(params);
   } catch (error) {
     const errorMessage = getGatewayErrorMessage(error);
     throw new Error(errorMessage);

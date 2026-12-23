@@ -45,6 +45,10 @@ Configure the manifest file or a trusted URL for the active deployment. The serv
 
 `GET /api/cardano/channel-ends` reads the channel, connection and client outputs from Kupo. Unrelated chains can both have a `transfer/channel-0`. The planner follows each open channel to its client and checks that both clients track the expected chains. The Cosmos client must also identify the HostState NFT in the Cardano bridge manifest. If a lookup fails and no other channel can be verified, the route stays unknown.
 
+A voucher with trace `transfer/channel-1/uatom` must return through `transfer/channel-1` to redeem its backing. The planner reads the trace before choosing a channel. If that channel is unavailable, the transfer stops. For native transfers the planner applies `preferredChannels` in the requested direction and rejects ambiguous routes. When using the planner directly, supply `resolveCardanoAssetDenomTrace` for Cardano assets other than `lovelace`. Return `null` only for a confirmed native asset.
+
+The dApp uses the planned denomination when building the transfer. To intentionally add another voucher layer, API callers can set `wrapVoucherVia` on the planner request or `wrap_voucher_via` on `POST /api/transfer/plan` to a different source route such as `transfer/channel-2`. The resulting plan has mode `wrap`.
+
 The ordered-channel warning uses current packet commitments and is omitted if that lookup fails.
 
 `GET /api/cardano/intents` checks Kupo for an unspent request. While it is funded the owner can use `POST /api/cardano/intents/cancel` to prepare an unsigned cancellation with Kupo and Ogmios. The wallet still signs it. A concurrent spend requires a status refresh. Once the output is gone, the dApp needs Gateway to distinguish a sent packet from a cancellation and to track acknowledgements and timeouts.

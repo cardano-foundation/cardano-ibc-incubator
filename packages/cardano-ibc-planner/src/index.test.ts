@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createTransferPlannerClient,
   RouteDiscoveryTimeoutError,
+  type TransferPlannerClientConfig,
 } from './index';
 
 function jsonResponse(body: unknown): Response {
@@ -54,6 +55,143 @@ function clientState(chain = 'cardano-preprod') {
     },
   };
 }
+
+describe('transfer channel selection', () => {
+  const forward = { fromChainId: 'cardano-preprod', toChainId: 'injective-888' };
+  const reverse = { fromChainId: forward.toChainId, toChainId: forward.fromChainId };
+  const voucher = { ...forward, tokenDenom: 'voucher-unit' };
+  const native = { ...forward, tokenDenom: 'lovelace' };
+  const trace = { path: 'transfer/channel-1', baseDenom: 'uatom', fullDenom: 'transfer/channel-1/uatom' };
+  const prefer = { ...forward, srcPort: 'transfer', srcChannel: 'channel-1' };
+  const channels = [2, 1].map((id) => ({
+    ...cardanoEnd,
+    channel_id: `channel-${id}`,
+    counterparty: { port_id: 'transfer', channel_id: `channel-${id + 10}` },
+  }));
+
+  function planner(overrides: Partial<TransferPlannerClientConfig> = {}) {
+    return createTransferPlannerClient({
+      cardanoChainId: forward.fromChainId,
+      counterpartyChainId: forward.toChainId,
+      counterpartyRestEndpoint: 'https://injective.test',
+      readCardanoChannels: async () => channels,
+      resolveCardanoAssetDenomTrace: async () => trace,
+      fetchImpl: async (url) => {
+        const end = channels.find((item) => String(url).includes(`/${item.counterparty.channel_id}/`));
+        assert.ok(end);
+        if (String(url).endsWith('/client_state')) return jsonResponse(clientState());
+        return jsonResponse({ channel: {
+          ...cosmosEnd, counterparty: { port_id: 'transfer', channel_id: end.channel_id },
+        } });
+      },
+      ...overrides,
+    });
+  }
+
+  it('resolves a voucher once before discovery and redeems on channel-1 even with a newer channel-2', async () => {
+    const calls: string[] = [];
+    const client = planner({
+      preferredChannels: [prefer],
+      resolveCardanoAssetDenomTrace: async (unit) => {
+        calls.push(unit);
+        return trace;
+      },
+      readCardanoChannels: async () => {
+        calls.push('channels');
+        return channels;
+      },
+    });
+    const plan = await client.planTransferRoute(voucher);
+    assert.deepEqual(calls, [voucher.tokenDenom, 'channels']);
+    assert.equal(plan.mode, 'unwind');
+    assert.deepEqual(plan.tokenTrace, { ...trace, kind: 'ibc_voucher' });
+    assert.deepEqual(plan.routes, ['transfer/channel-1']);
+    assert.equal(plan.channelPair?.destination.channelId, 'channel-11');
+  });
+
+  it('uses the first local trace hop even when the forwarding preference conflicts', async () => {
+    const path = 'transfer/channel-1/transfer/channel-2';
+    const baseDenom = 'factory/issuer/token';
+    const multiHop = { path, baseDenom, fullDenom: `${path}/${baseDenom}` };
+    const plan = await planner({
+      preferredChannels: [{ ...prefer, srcChannel: 'channel-2' }],
+      resolveCardanoAssetDenomTrace: async () => multiHop,
+    }).planTransferRoute(voucher);
+    assert.deepEqual(plan.routes, ['transfer/channel-1']);
+    assert.deepEqual(plan.tokenTrace, { ...multiHop, kind: 'ibc_voucher' });
+  });
+
+  it('never substitutes another channel for a closed or unrelated return hop', async () => {
+    for (const invalid of [
+      { ...channels[1], state: 'STATE_CLOSED' },
+      { ...channels[1], route: { ...cardanoEnd.route, counterparty_chain_id: 'other-chain' } },
+    ]) {
+      const plan = await planner({
+        readCardanoChannels: async () => [channels[0], invalid],
+      }).planTransferRoute(voucher);
+      assert.equal(plan.foundRoute, false);
+      assert.equal(plan.failureCode, 'missing-unwind-hop');
+      assert.deepEqual(plan.routes, []);
+      assert.equal(plan.tokenTrace?.fullDenom, trace.fullDenom);
+    }
+  });
+
+  it('requires an explicit different verified source channel to wrap a voucher', async () => {
+    const client = planner({ preferredChannels: [prefer] });
+    const wrapVoucherVia = 'transfer/channel-2';
+    const plan = await client.planTransferRoute({ ...voucher, wrapVoucherVia });
+    assert.equal(plan.mode, 'wrap');
+    assert.deepEqual(plan.routes, [wrapVoucherVia]);
+    assert.deepEqual(plan.tokenTrace, { ...trace, kind: 'ibc_voucher' });
+    for (const request of [
+      { ...voucher, wrapVoucherVia: trace.path },
+      { ...voucher, wrapVoucherVia: 'transfer/channel-3' },
+      { ...native, wrapVoucherVia },
+    ]) {
+      assert.equal((await client.planTransferRoute(request)).foundRoute, false);
+    }
+  });
+
+  it('uses directional source preferences for native transfers and refuses to guess', async () => {
+    const client = planner({
+      preferredChannels: [prefer, { ...reverse, srcPort: 'transfer', srcChannel: 'channel-12' }],
+    });
+    const plan = await client.planTransferRoute(native);
+    assert.deepEqual(plan.routes, ['transfer/channel-1']);
+    assert.equal(plan.mode, 'native-forward');
+    const back = await client.planTransferRoute({ ...reverse, tokenDenom: 'inj' });
+    assert.deepEqual(back.routes, ['transfer/channel-12']);
+    const ambiguous = await planner().planTransferRoute(native);
+    assert.equal(ambiguous.failureCode, 'ambiguous-forward-hop');
+    assert.deepEqual(ambiguous.routes, []);
+    const missing = await planner({ readCardanoChannels: async () => [channels[0]], preferredChannels: [prefer] })
+      .planTransferRoute(native);
+    assert.equal(missing.failureCode, 'no-forward-route');
+    assert.deepEqual(missing.routes, []);
+  });
+
+  it('forwards a native Cardano asset once the resolver identifies it as native', async () => {
+    const client = planner({ preferredChannels: [prefer], resolveCardanoAssetDenomTrace: async () => null });
+    const plan = await client.planTransferRoute({ ...forward, tokenDenom: policy + 'AA' });
+    assert.equal(plan.mode, 'native-forward');
+    assert.deepEqual(plan.routes, ['transfer/channel-1']);
+    assert.equal(plan.tokenTrace?.kind, 'native');
+    assert.equal(plan.tokenTrace?.fullDenom, policy + 'aa');
+  });
+
+  it('does not turn a failed or inconsistent voucher lookup into a native transfer', async () => {
+    const client = planner({
+      resolveCardanoAssetDenomTrace: async () => { throw new Error('registry unavailable'); },
+    });
+    await assert.rejects(client.planTransferRoute(voucher), /registry unavailable/);
+    const missing = planner({ resolveCardanoAssetDenomTrace: undefined });
+    await assert.rejects(missing.planTransferRoute(voucher), /trace resolver is required/);
+    const invalid = planner({
+      resolveCardanoAssetDenomTrace: async () => ({ ...trace, path: 'transfer/channel-2' }),
+    });
+    await assert.rejects(invalid.planTransferRoute(voucher), /Invalid Cardano voucher trace/);
+  });
+});
 
 describe('route planning', () => {
   it('rejects unrelated open transfer/channel-0 pairs in both directions', async () => {
@@ -783,6 +921,7 @@ describe('route planning', () => {
       'http://injective.test/ibc/core/channel/v1/channels/channel-3/ports/transfer',
       'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer',
       'http://injective.test/ibc/core/channel/v1/channels/channel-2/ports/transfer/client_state',
+      'http://injective.test/ibc/core/channel/v1/channels/channel-1/ports/transfer',
     ]);
   });
 
