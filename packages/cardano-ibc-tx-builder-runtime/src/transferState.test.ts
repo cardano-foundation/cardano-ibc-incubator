@@ -102,6 +102,14 @@ test('live channel discovery and ordered backlog use authenticated Kupo outputs 
       counterparty_client_id: 'cardano-5',
     },
   }]);
+  for (const failedAddress of [validators.spend_connection.address, validators.spend_client.address]) {
+    const offline = runtime((pattern) => {
+      if (pattern === failedAddress) throw new Error('Kupo offline');
+      if (pattern === address) return [end];
+      return [connection];
+    });
+    await assert.rejects(offline.channelEnds(), /Kupo offline/);
+  }
   clients.push(client);
   assert.equal((await reader.channelEnds())[0].route, undefined);
   clients.pop();
