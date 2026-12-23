@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only [snapshot storage version 2](../../docs/probabilistic-bounded-verification.md) is supported. Observations use bounded transactions.
+Only [snapshot storage version 2](../../docs/probabilistic-light-client.md#snapshot-storage) is supported. Observations use bounded transactions.
 
 To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
@@ -24,7 +24,7 @@ Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` 
 
 A compatible host upgrade keeps the original client stores and IDs, connections, channels, escrow and voucher denominations. Test the exact old and new binaries against existing state. Preserve the protobuf type URLs and store keys, verify that the new binary decodes historical state and specify when new verifier rules take effect. Apply any required app migration before normal operation resumes. The adapters support snapshot storage version `2`. Older inline records with `storage_version` set to `0` need a separately audited host migration or new clients and routes. The standard IBC `MsgUpgradeClient` operation is unsupported. See [host-chain software upgrades](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
 
-For `v1.0.0`, coordinate the binary upgrade and remove the old host-continuity installer. Each retained, uncertified stake table needs a matching Mithril certificate before the client can use it for updates or proofs. A conflicting certificate freezes the client. If historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries may need fresh authorization. Recovery can reuse the verified snapshot data in `SharedStoreKey`. [Recovery procedure](../../docs/probabilistic-client-recovery.md) · [Shared-store gas measurements](../../docs/probabilistic-bounded-verification.md)
+For `v1.0.0`, coordinate the binary upgrade and remove the old host-continuity installer. Each retained, uncertified stake table needs a matching Mithril certificate before the client can use it for updates or proofs. A conflicting certificate freezes the client. If historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries may need fresh authorization. Recovery can reuse the verified snapshot data in `SharedStoreKey`. [Recovery procedure](../../docs/probabilistic-client-recovery.md) · [Shared-store gas measurements](../../docs/probabilistic-light-client.md#shared-store-gas-measurements)
 
 Verification sessions expire using host block time. Restart an upload if a halt outlasts its remaining session lifetime. The client does not keep a host-wide observation clock.
 

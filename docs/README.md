@@ -10,7 +10,7 @@ A Cosmos partner runs `08-cardano-probabilistic` to verify IBC proofs against Ca
 
 The client has been tested on Babbage and Conway blocks individually. Continuous verification across the fork is still unverified. Before a Cardano fork changes a rule the client uses, test the running client across the boundary and arrange an authenticated update if needed. [Era and nonce rules](probabilistic-light-client.md#new-client)
 
-Simulate bootstrap on the partner binary with the relayer’s gas settings. The last step hashes the stake table and verifies its certificate in the same transaction. The tested profile supports 5,376 active pools. Retained registrations and packet state also affect how many imports must land. An interrupted bootstrap can resume on the same client ID. An expired or frozen client requires governance recovery to keep its connection. [Resource limits](probabilistic-bounded-verification.md) · [Client recovery](probabilistic-client-recovery.md#injective-operator-runbook) · [Bridge redeployment](state-preserving-redeployment.md)
+Simulate bootstrap on the partner binary with the relayer’s gas settings. The last step hashes the stake table and verifies its certificate in the same transaction. The tested profile supports 5,376 active pools. Retained registrations and packet state also affect how many imports must land. An interrupted bootstrap can resume on the same client ID. An expired or frozen client requires governance recovery to keep its connection. [Resource limits](probabilistic-light-client.md#resource-limits) · [Client recovery](probabilistic-client-recovery.md#injective-operator-runbook) · [Bridge redeployment](state-preserving-redeployment.md)
 
 ## Architecture diagrams
 

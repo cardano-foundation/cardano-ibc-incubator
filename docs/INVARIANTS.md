@@ -1607,9 +1607,9 @@ These are Go state-machine and adapter checks, not Aiken property labels. Shared
 verification lives in `cosmos/cardano-probabilistic-light-client-core/state`.
 Test filenames below are relative to that directory unless an adapter is named.
 The supported format is snapshot storage version `2`. Inline version `0` and
-other markers are rejected. See [bounded verification](probabilistic-bounded-verification.md)
-for the work calculation and [the client design](probabilistic-light-client.md)
-for the verification rules.
+other markers are rejected. See [resource limits](probabilistic-light-client.md#resource-limits)
+for the work budget and [bounded verification](probabilistic-light-client.md#bounded-verification)
+for the verification steps.
 
 The client requires a Mithril certificate for the bootstrap stake table and
 each later epoch. A missing certificate keeps dependent updates and proofs pending.
