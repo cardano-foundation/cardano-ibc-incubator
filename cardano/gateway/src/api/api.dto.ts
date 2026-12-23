@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDefined, IsNotEmpty, IsString, Matches, ValidateNested } from 'class-validator';
+import { IsDefined, IsNotEmpty, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
 
 export class Coin {
   @ApiProperty()
@@ -73,6 +73,11 @@ export class PlanTransferRouteDto {
   @IsString()
   @IsNotEmpty()
   token_denom: string;
+
+  @ApiPropertyOptional({ description: 'Explicitly wrap a Cardano voucher on another channel, e.g. transfer/channel-2.' })
+  @IsOptional()
+  @Matches(/^transfer\/channel-\d+$/)
+  wrap_voucher_via?: string;
 }
 
 class PrunePacketHistoryHeightDto {

@@ -900,12 +900,11 @@ const Transfer = () => {
           return null;
         }
         const msg = await unsignedTxTransferFromCardano(
-          chains,
-          routes,
+          routePlan,
           cardanoAddress || '',
           destinationAddress,
           PACKET_TIMEOUT_NANOSEC,
-          transferToken,
+          transferToken.amount,
           walletUtxos,
         );
         if (estimateGenerationRef.current !== estimateGeneration) {

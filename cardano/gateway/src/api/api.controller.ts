@@ -365,6 +365,7 @@ export class ApiController {
       fromChainId: planTransferRouteDto.from_chain_id,
       toChainId: planTransferRouteDto.to_chain_id,
       tokenDenom: planTransferRouteDto.token_denom,
+      wrapVoucherVia: planTransferRouteDto.wrap_voucher_via,
     });
   }
 

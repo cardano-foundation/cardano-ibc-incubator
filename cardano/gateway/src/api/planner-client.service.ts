@@ -9,7 +9,7 @@ import {
 import { QueryChannelsRequest } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/query';
 import { ChannelService } from '~@/query/services/channel.service';
 import { DenomTraceService } from '~@/query/services/denom-trace.service';
-import { parseVoucherAssetName } from '~@/shared/helpers/voucher-asset';
+import { buildVoucherUserTokenNameFromFullDenom, parseVoucherAssetName } from '~@/shared/helpers/voucher-asset';
 
 const CARDANO_POLICY_ID_HEX_LENGTH = 56;
 
@@ -77,14 +77,18 @@ export class PlannerClientService {
 
     const policyId = normalized.slice(0, CARDANO_POLICY_ID_HEX_LENGTH);
     const voucherTokenName = normalized.slice(CARDANO_POLICY_ID_HEX_LENGTH);
-    const parsedVoucherAssetName = parseVoucherAssetName(voucherTokenName);
-    if (parsedVoucherAssetName?.kind !== 'ft') {
-      return null;
-    }
+    const voucherPolicy = this.configService.getOrThrow('deployment').validators.mintVoucher.scriptHash;
+    if (policyId !== voucherPolicy.toLowerCase()) return null;
 
-    const trace = await this.denomTraceService.findByHash(parsedVoucherAssetName.voucherDenomHash);
-    if (!trace || trace.voucher_policy_id?.toLowerCase() !== policyId) {
-      return null;
+    const parsed = parseVoucherAssetName(voucherTokenName);
+    if (parsed?.kind !== 'ft') throw new Error('Expected a fungible Cardano voucher.');
+    const trace = await this.denomTraceService.findByHash(parsed.voucherDenomHash);
+    if (
+      !trace ||
+      trace.voucher_policy_id?.toLowerCase() !== policyId ||
+      buildVoucherUserTokenNameFromFullDenom(trace.full_denom) !== voucherTokenName
+    ) {
+      throw new Error('Unable to verify the Cardano voucher trace.');
     }
 
     return {
