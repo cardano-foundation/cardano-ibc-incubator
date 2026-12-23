@@ -10,7 +10,9 @@ import { ApiController } from './api.controller';
 it('distinguishes a Kupo outage from an empty channel listing in the planner', async () => {
   const findUtxoAt = jest.fn().mockRejectedValueOnce(new Error('Kupo offline')).mockResolvedValueOnce([]);
   const config = new ConfigService({
+    bridgeManifest: { cardano: { chain_id: 'cardano-devnet' } },
     deployment: {
+      hostStateNFT: { policyId: '44'.repeat(28), name: 'aabb' },
       validators: {
         mintClientStt: {},
         mintConnectionStt: {},
