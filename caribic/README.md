@@ -259,16 +259,9 @@ trace are unchanged. It also preserves a live timed-packet commitment and its
 Cosmos sender/escrow balances across recovery. A post-recovery packet drives an
 ordinary update and membership proof before that timeout exercises
 non-membership over the original route. The test never fabricates misbehaviour
-merely to make an active client recoverable. The local command does not
-independently query the Cardano escrow UTxO; the operator runbook treats that as
-a required production snapshot.
+merely to make an active client recoverable. The [recovery scenario](../chains/cosmos/scripts/run_light_client_recovery.sh) also compares the Cardano escrow output before and after recovery.
 
-This is a destructive local test: it creates clients, a connection, a channel,
-transfers, and a governance proposal, temporarily restarts the Gateway, and
-briefly owns Hermes packet delivery. See the
-[probabilistic-client recovery runbook](../docs/probabilistic-client-recovery.md)
-for its exact assertions, compatibility rules, and the separate Injective
-operator procedure.
+This destructive local test temporarily restarts the Gateway and takes over Hermes packet delivery. See the [recovery rules](../docs/probabilistic-light-client.md#substitute-client-recovery) and [operator runbook](../docs/probabilistic-client-recovery.md).
 
 Let the command finish so it can restore the Gateway configuration and restart
 Hermes. If the process is forcibly interrupted, restore

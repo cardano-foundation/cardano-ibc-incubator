@@ -2,7 +2,7 @@
 
 This design describes the planned `v1.0.0` releases of the shared core and the adapters for ibc-go v8 and v10. To test it in a host application, use the matching adapter and core revisions in the [ibc-go v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) or [ibc-go v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100) installation instructions.
 
-The client has one storage format. Small public records refer to shared authenticated snapshots and verification runs through bounded transactions. The wire marker is `storage_version = 2`. The former inline format is removed and version `0` is rejected. See [the storage and verification design](probabilistic-bounded-verification.md) for the resource bounds and certificate requirements.
+For implementation details see [snapshot storage](#snapshot-storage), [bounded verification](#bounded-verification) and [resource limits](#resource-limits). To recover an existing client, follow the [operator runbook](probabilistic-client-recovery.md#injective-operator-runbook).
 
 Author: Julius Tranquilli, https://github.com/jtranq
 
@@ -118,7 +118,9 @@ Settlement counts each qualifying producer once using `q_i = min(p_i, r_i + c)`.
 
 At each adjacent epoch transition the client sets the next reference to the previous epoch's capped credits for all pools. It does not copy the submitted shares or grant another allowance on each update. Pools without a retained reference start at zero. The reference is stored with each checkpoint and retained consensus state so historical challenge verification uses the reference from that point in history. A missing reference requires an explicitly authenticated migration or a trusted new bootstrap. Recovery through an explicitly trusted substitute also installs that substitute's reference.
 
-The existing `24` descendant, `5` qualifying pool and `511` basis point requirements still apply. Header leader checks still use the submitted native stake shares. A large increase changes settlement credit rather than invalidating the producer's block or automatically rejecting its epoch. The Gateway uses the destination client's reference to look for enough descendants. Insufficient evidence leaves the update pending. This rule limits inflation per pool in one epoch. It deliberately allows gradual inflation as the reference advances and an attacker can also spread credit across more eligible identities. It does not authenticate the submitted stake amounts.
+The cap limits how quickly one pool can increase its settlement credit. Credit can still grow over successive epochs or across multiple eligible identities. [Mithril](#mithril-certified-stake) authenticates the stake amounts. The Gateway uses the destination client's reference to look for enough descendants. Insufficient evidence leaves the update pending.
+
+Native leader eligibility uses the producer's stake in the block's own epoch. A pool with zero stake at the anchor can regain stake in the next epoch and produce a valid descendant. It contributes neither a qualifying pool nor stake credit to the earlier anchor. An absent stake row counts as zero for qualification. A malformed record or missing storage page fails verification.
 
 Client-specific Gateway queries use the destination's saved production history and credit reference. They apply bridge and anchor observations for evidence selection and request more descendants when necessary. Standalone proof-height discovery uses indexed block observations as an estimate. Those observations cannot initialize or replace the client's production history. The Go verifier always derives history from its own checkpoint and authenticated blocks.
 
@@ -190,6 +192,66 @@ Gateway always hashes auxiliary data. It includes the original witness sets only
 
 Upgrade Gateway and the destination client together. The client rejects raw ledger blocks in `block_cbor` even when the opening is larger. Hermes commits to the exact bytes and stages up to four blocks per transaction subject to the gas limit.
 
+### Snapshot storage
+
+Freezing a client once required rewriting its entire pool history. With 4,000 pools that could exceed the host's transaction gas limit. The [shared store](../cosmos/cardano-probabilistic-light-client-core/state/verification_records.go) now keeps `ClientState` and `ConsensusState` small. The only supported format is `storage_version = 2`. Existing inline records require a separately reviewed host migration or new clients and routes.
+
+The client stores its verification generation and a checkpoint reference. Each checkpoint records the slot, block hash and nonce accumulators. It references pool registrations, stake, settlement credit, production, certificate counters, settled history and packet state in the host's authenticated store. Module genesis export includes these objects so restart and state sync need no external snapshot service.
+
+Immutable [pages](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_map.go) hold up to 4 KiB each. Page hashes bind the encoding version, record kind and network configuration. An update copies changed pages and shares the rest with older checkpoints. Stake rows store a binary pool ID and a `uint64` amount. The sealed table retains its checked total. Production records carry their epoch so rollover can leave other pools' records untouched.
+
+Checkpoints, receipts and unfinished sessions keep their referenced objects alive. Cleanup reclaims unreferenced data in batches. The settled block hash index still grows with committed history.
+
+### Bounded verification
+
+An observation can exceed the size or gas budget of one transaction. Gateway assembles it using the production and credit history Hermes queries at the chosen checkpoint. Hermes submits a series of `ObservationChunk` messages through `MsgUpdateClient`.
+
+1. **Begin** pins the checkpoint and policy. A reverse hash chain commits to the ordered stake rows and block evidence. Each append supplies the remaining suffix commitment in `evidence_digest`. The client verifies the segment before saving progress.
+2. **Stake and credit.** For a new table the client checks pool order, uniqueness, row count, total stake and the [Mithril-certified root](#mithril-certified-stake). Each upload contains exactly 128 rows or the final remainder. The client calculates settlement credit in batches.
+3. **Blocks.** The client authenticates full blocks through the anchor and headers for later descendants. A block upload may supply a shorter authenticated prefix. Large collections of pool certificates continue in separate operations.
+4. **Completion and activation.** Completion checks the observation digest and settlement thresholds and creates an immutable receipt. Only activation installs the anchor state. The client relies on Cardano consensus for ledger validity and does not execute every transaction or Plutus script. Temporary descendants cannot change the saved nonce, production or certificate counters. Uncommitted pages cannot provide packet proofs or serve as another update's base.
+
+#### Session expiry and retries
+
+Any signer can submit the next committed segment. Hermes resumes from the saved cursor and uses the original checkpoint when it rediscovers a pending epoch proposal. Exact retries leave the sequence unchanged. Repeating completion at a new sequence number or continuing finished work fails without consuming another step. Uploads from the older format must restart with the new commitments. Completed checkpoints and receipts remain valid.
+
+A [session](../cosmos/cardano-probabilistic-light-client-core/state/observation_session.go) expires 24 hours after creation in host block time. Retries cannot extend it. After a halt, the first committed block at or after `ExpiresAt` makes the session eligible for `ObservationDiscard` or permissionless cleanup and prevents further uploads. A live session cannot be discarded. The client itself expires at `LatestCheckpointTimestamp + TrustingPeriod` in host time. Only a committed forward checkpoint renews that deadline. Unfinished uploads, historical challenges and failed continuations cannot renew it.
+
+#### Challenges and receipts
+
+A challenger names the original receipt and verifies an alternative history from its saved checkpoint. The final challenge compares the settled anchors and authenticated ancestry of both receipts. Different temporary descendants or unsigned allocations alone cannot justify a freeze. Histories outside normal forward updates can also be verified in isolation.
+
+A retained `receipt_id` allows paginated queries for that exact base checkpoint after normal checkpoint retention expires. The namespace and generation must match. After a restart the relayer checks the receipt anchor against settled ancestry, even if the old height index is gone. The alternative session keeps the original receipt available. Its completed receipt takes over that dependency until the evidence expires.
+
+### Resource limits
+
+| Operation | Limit |
+|---|---|
+| Public records | 4 KiB per client and 1 KiB per consensus state |
+| Bootstrap | 64 MiB JSON input including base64 fields, 32 MiB each for the returned plan and cache file, 4,096 imports |
+| Pools | 65,536 retained identities and 5,376 rows with nonzero election stake |
+| Observation | 4,096 steps and 128 headers, including at most 96 bridge blocks and one anchor with bodies of up to 96 KiB each |
+| Block upload | Up to four headers per step. Hermes sends one full body per transaction. |
+| Stake, credit and pool certificates | Batches of 128 with a shorter final batch. A body can contain up to 3,072 certificates. |
+
+[Verification and maintenance](../cosmos/cardano-probabilistic-light-client-core/state/observation_capacity.go) allow 26 million gas for their own work and reserve 10 million for transaction admission and SDK overhead. Exceeding the work budget leaves the staged changes unapplied. [Mithril bootstrap completion](#mithril-verification-gas) uses the host meter. The 26 million figure is a benchmark for that step. The 36 million simulation target requests 64.8 million gas with the public profile's `1.8` multiplier. Signed transactions target 900,000 bytes under the measured one-million-byte relayer setting.
+
+A certified stake table above 5,376 rows prevents the client from advancing through that epoch. The largest certified table measured over mainnet epochs 533 to 670 contained [2,792 rows](https://aggregator.release-mainnet.api.mithril.network/aggregator/artifact/cardano-stake-distribution/epoch/533). In the [cold-start measurements](../tests/injective-probabilistic-lifecycle/evidence/stake-table-capacity.json), six disjoint sets of producers remained registered across six epochs. Only the latest set had stake. All four pool ID layouts fit at 5,504 active pools. Two exceeded 4,096 imports at 5,632. The supported limit leaves one batch of 128 rows in reserve. Extra packet state or inactive registrations can exhaust the import budget sooner.
+
+#### Shared-store gas measurements
+
+At 4,000 pools the [SDK store comparison](../cosmos/cardano-probabilistic-light-client-core/state/shared_store_cost_test.go) measured 101,760 storage gas and 690 bytes for sharing. Copying the same pages with reference tracking cost 142 million gas and 2.75 MB. Releasing shared ownership cost 58,545 gas versus 109.32 million for the copy. These measurements used the rates at `49459c23` and exclude packet objects, checkpoints, recovery checks and transaction overhead. The [genesis memory test](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_genesis_memory_test.go) also measures export and restore costs.
+
+To reproduce the comparison, run this command in the core module.
+
+```sh
+RUN_STORE_COMPARISON=1 STORE_COMPARISON_OUTPUT=/tmp/shared-store-costs.json \
+  CGO_ENABLED=1 CGO_CFLAGS="-O2 -D__BLST_PORTABLE__" GOWORK=off \
+  go test ./state -run '^TestSharedStoreCostComparison$' -v -count=1
+```
+
+The [Injective execution report](../tests/injective-probabilistic-lifecycle/evidence/bounded-results.json) measured a 531-byte public client and peak execution near 2.48 million gas in the replayed cases. The test ran signed transactions against a native application with a controlled clock. The [readiness rehearsal](../tests/injective-probabilistic-lifecycle/READINESS.md) uses CometBFT and Hermes with synthetic Cardano history and Mithril signers. Neither establishes public-network inclusion, latency or worst-case gas usage.
+
 ### Latest Height
 
 In probabilistic mode, `latestHeight` is no longer latest Mithril transaction snapshot height. Instead it means the latest Cardano block height at which the currently live `HostState` root is considered probabilistic-accepted under the configured heuristic.
@@ -205,7 +267,15 @@ The Gateway:
 
 ### New Client
 
-Use the ordinary Hermes client creation command. Gateway prepares initial state at the requested Cardano height or its current indexed point. That point must contain the bridge instance's HostState UTxO. The operator trusts the configured node and history providers for initialization. Hermes submits `MsgCreateClient` and automatically finishes the bounded imports. No bootstrap file is required. The creation records contain references only and pending imports resume at the same checkpoint. The final import certifies the bootstrap table with Mithril. Proof use requires completed bootstrap and verified certification.
+Hermes creates a client at the requested Cardano height or the Gateway's current indexed point. The point must contain the deployment's HostState UTxO. The operator trusts the configured node and history providers for this initial checkpoint. Creation requires neither settled descendants nor replay of the bridge's earlier history.
+
+Gateway collects the stake table, nonce accumulators, registrations, recent production, operational-certificate counters and packet state at that point. It includes zero-stake registrations, pending key changes, retirement timing and both mark and effective key bindings. Gateway queries its pool-history provider for missing historical certificates. Missing or inconsistent state stops creation.
+
+1. Gateway passes the checkpoint and the aggregator URL from `MITHRIL_ENDPOINT` to its local `prepare-client` binary. The binary checks the [bootstrap certificate](#mithril-certified-stake) and produces the initial records and ordered import plan within the [resource limits](#resource-limits). Ordinary creation needs no operator-supplied bootstrap file.
+2. Hermes submits `MsgCreateClient` with a commitment to that plan. It requests one import at a time through `QueryNewClient`. The host accepts only the next committed batch of eight pages or the final remainder. Another signer can resume the import but cannot reorder or split it.
+3. The final import verifies the Mithril certificate against the imported stake table. Proofs remain unavailable while `bootstrap_pending` is true, even if the client reports `Active`.
+
+Gateway defaults to a 48-hour trusting period and enforces that minimum. Keep `CONSENSUS_HISTORY_CACHE_DIR` across Gateway restarts. The [plan cache](../cardano/gateway/src/query/services/client-initialization.ts) holds up to 64 unexpired plans. Gateway evicts expired plans. If all 64 are still live, it rejects a new checkpoint to preserve unfinished imports. Hermes reads the committed cursor and requests the next import at the same height, even if the node has since pruned that point. Pending clients created with the old import format require fresh initialization.
 
 #### Replacing an unfinished client
 
@@ -229,9 +299,9 @@ Use the new ID and the ID of the Tendermint client on Cardano for the connection
 hermes create connection --a-chain "$COSMOS_CHAIN" --a-client "$NEW_CLIENT" --b-client "$TENDERMINT_CLIENT"
 ```
 
-Once the old checkpoint's trusting period ends, any signer can submit `/ibc.lightclients.probabilistic.v1.MsgContinueClient` on the Cosmos chain. Set `signer` to your address, `client_id` to `OLD_CLIENT` and `operation` to `9`. The first call releases the abandoned imports. Repeat it to reclaim unused pages in bounded batches.
+Once the old checkpoint's trusting period ends, any signer can submit `/ibc.lightclients.probabilistic.v1.MsgContinueClient` on the Cosmos chain. Set `signer` to your address, `client_id` to `OLD_CLIENT` and `operation` to `9`. The first call releases the bootstrap references and removes the progress record. Repeat it to reclaim unused pages in bounded batches. Shared pages remain available to other clients. The abandoned client stays expired.
 
-#### Epoch transitions
+### Epoch transitions
 
 An observation may cross one epoch boundary from its trusted checkpoint. Its new table must match a Mithril certificate already verified by the destination client. Temporary descendants advance working state only. The committed checkpoint retains the anchor nonce, registry, production and certificate counters.
 
@@ -289,9 +359,7 @@ change.
 
 ## Epoch certification
 
-Every epoch stake table requires a matching Mithril certificate. Hermes waits for the destination to report that certification before staging dependent updates. A retained proof root still requires its own epoch certificate. Missing certificates cannot be replaced by elapsed time or host activity.
-
-Conflicting verified histories remain misbehaviour evidence. Sessions have no signer owner. Any signer can relay authentic progress. Sessions expire after a bounded period of host block time and must be restarted after a halt that exceeds their remaining lifetime.
+Hermes checks `QueryEpochUsability` at a committed destination height and submits available [Mithril certificates](#mithril-certified-stake) before staging dependent updates. It waits for `usable`. Missing certificates leave the epoch `pending`. A stale or malformed response stops the update. Elapsed time and host activity cannot substitute for certification. Each retained proof root still needs certification for its own epoch.
 
 ## Mithril-Certified Stake
 
@@ -429,7 +497,7 @@ networks run no Mithril containers.
 
 This startup acceleration prepares Mithril but does not satisfy the six-month
 pool-age rule. A transfer rehearsal that keeps the production rules uses the
-[pool-aging rehearsal](state-preserving-redeployment.md#scale-reproduction-and-release-limits) to
+[pool-aging rehearsal](../scripts/ci/aiken-contract-migration/advance-migration-clock.py) to
 advance real canonical pool history before creating clients. A
 [cold checkpoint](channel-upgrades.md) can reuse that mature history in a
 separate local network. Deploy fresh contracts when restoring a network-only
@@ -443,11 +511,7 @@ waits ten minutes before asking again for the same epoch. The Gateway also
 refuses to propose a stake table that differs from a distribution Mithril has
 certified for its epoch, because the client would reject or freeze on it.
 
-On authorized recovery the client pins the substitute's current Mithril anchor. Its epoch must be the checkpoint epoch or one of the next eight. The substitute must have a certified stake root for every epoch from the checkpoint through the anchor, inclusive. Within that range recovery rejects any root that differs from the subject's certified root for the same epoch. If the two current anchors are at the same epoch they must also match.
-
-If the substitute's latest proof-bearing checkpoint is from an earlier epoch, recovery also pins the substitute's certified root for that epoch. Activation checks the proof checkpoint's stake against that root. Only roots in the checkpoint-to-anchor range are compared with the subject's certified roots.
-
-Activation installs the pinned roots in a new verification generation. Roots held only by the subject stay in its old generation. A relayer can submit certificates beyond the adopted anchor again. [Substitute-client recovery](#substitute-client-recovery)
+See [substitute-client recovery](#substitute-client-recovery) for the certification checks when replacing a checkpoint.
 
 We recommend that validators on each host chain agree on a single BLS backend even though `blst` and `gnark-crypto` produced identical app hashes and gas charges for every block in our [Injective benchmarks](https://github.com/cardano-foundation/cardano-ibc-incubator/actions/runs/50332040771). Both `CGO_ENABLED=0` and `CGO_ENABLED=1` use `gnark-crypto` by default. To select `blst`, build with `CGO_ENABLED=1` and `-tags=mithril_blst`. Requesting `mithril_blst` with cgo disabled fails at compile time. BLS point decoding speed can vary between the two libraries, but both use the same gas schedule.
 
@@ -491,29 +555,32 @@ A compatible upgrade keeps client, connection and channel IDs, Aiken scripts and
 
 ## Substitute-Client Recovery
 
-An expired or frozen probabilistic client can be recovered from a compatible,
-active substitute through the ibc-go authority and governance path. Recovery
-updates the original subject client ID; it does not point the connection at the
-substitute. Existing connection and channel identifiers, packet state, ICS-20
-escrow, and voucher denominations therefore remain unchanged.
+A Cosmos chain can recover an expired or frozen `08-cardano-probabilistic` client (the **subject**) from an active client (the **substitute**). Recovery updates the subject in place. Existing connections, channels, packets, escrow and voucher denominations stay on the original route. See the [operator runbook](probabilistic-client-recovery.md#injective-operator-runbook) for preflight, submission and verification.
 
-The concrete protobuf client type must match. The subject and substitute must
-also have the same upgrade path, HostState NFT policy ID and token name, Cardano
-system start, slot length, slots per KES period, maximum KES evolutions,
-active-slot coefficient, maximum clock drift, and epoch schedule. The
-substitute checkpoint must be strictly newer, its latest consensus state must
-match its proof checkpoint, and its operational-certificate counters may not
-regress. Recovery cannot be used to cross client types or move a route to a
-different HostState NFT deployment.
+### Recovery compatibility
 
-Recovery pins the substitute's verified checkpoint. Bounded continuations reject certificate-counter rollback before activation advances the subject's generation. Old proof roots and sessions become unusable immediately. A proof against the recovered consensus state can pass later in the activation block if both IBC delays are zero. Any configured time or block delay runs from the host time and height of activation. Collection cleanup runs separately through bounded maintenance.
+Both clients must have completed bootstrap and use the same concrete protobuf type and storage version. The [client fields](../cosmos/cardano-probabilistic-light-client-core/state/proposal_handle.go) and [checkpoint verification context](../cosmos/cardano-probabilistic-light-client-core/state/verification_bootstrap.go) must agree.
 
-See the [probabilistic-client recovery runbook](./probabilistic-client-recovery.md)
-for the local v8/v10 Classic test, its membership and non-membership assertions,
-and the Injective-oriented operating procedure. Recovery is valid after genuine
-expiry or a freeze caused by independently verified cryptographic
-misbehaviour. Misbehaviour must never be fabricated simply to make an active
-client recoverable.
+| Area | Required match |
+|---|---|
+| Deployment | Cardano chain ID, upgrade path, HostState NFT policy ID and token name, packet lane policy ID |
+| Time | System start, slot length, maximum clock drift and epoch boundaries for the substitute's current epoch |
+| Consensus | Slots per KES period, maximum KES evolutions, both parts of the active-slot coefficient and the randomness stabilisation window in slots |
+| Trust | Both clients must agree on the use of a Mithril anchor. Recovery requires certified substitute state. |
+
+The substitute must advance the proof height and have a strictly newer Cardano checkpoint by height, slot and timestamp. Its latest consensus state must match its authenticated proof checkpoint. Both the checkpoint epoch and the proof epoch must be usable. The subject inherits the substitute's trusting period. Operators must review that value separately because the two periods can differ.
+
+The [Mithril anchor](../cosmos/cardano-probabilistic-light-client-core/state/mithril_stake.go) must be in the checkpoint epoch or one of the next eight epochs. Every epoch from checkpoint through anchor needs a certified root. Within that range the substitute must agree with any root already certified by the subject. Anchors at the same epoch must match. An earlier proof checkpoint also needs its own certified root. Activation checks that both pinned stake tables match their certificates.
+
+### Approval and activation
+
+1. The host's IBC authority submits `MsgRecoverClient`. The client pins the substitute's current checkpoint, proof checkpoint, consensus state, Mithril anchor and certified roots. If the operational-certificate counter snapshots match, activation can finish immediately.
+2. Otherwise the subject remains frozen and emits `probabilistic_recovery_pending`. Any funded signer can continue the [counter scan](../cosmos/cardano-probabilistic-light-client-core/state/verification_recovery.go) with `MsgContinueClient` operation `12`. Each call checks up to 32 retained subject counters. Every counter must still exist and its value must be at least as high. A scan of `N` counters needs at most `max(1, ceil(N / 32))` successful calls.
+3. Activation rechecks the substitute's current record and the pinned checkpoint's remaining lifetime. Normal progress in the same generation leaves the pin unchanged. A freeze, generation change, expired pin or counter rollback prevents activation. Only a fresh authorization can replace an unfinished preparation and restart the scan.
+
+Activation installs the pinned state under the subject's original storage namespace and a new verification generation. The subject inherits the substitute's consensus height, checkpoint, epoch contexts, production history, stake credit and certificate counters. Subsequent counter checks start from that pinned snapshot. The old generation's proof roots, receipts and sessions immediately become unusable. Cleanup releases unused objects separately.
+
+IBC proof delays start at the host time and height of activation. When both delays are zero a proof can use the recovered consensus state later in the same block. A relayer can resume certificate submission beyond the adopted anchor.
 
 ## HostState Root Authentication
 
