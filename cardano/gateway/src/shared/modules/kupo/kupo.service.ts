@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LucidService } from '../lucid/lucid.service';
 import { ConfigService } from '@nestjs/config';
 import { UTxO } from '@lucid-evolution/lucid';
+import { GATEWAY_GRPC_ERROR_CODE, gatewayGrpcError, GrpcUnavailableException } from '~@/exception/grpc_exceptions';
 
 /**
  * KupoService - Provides IBC-specific queries to Kupo indexer (STT Architecture)
@@ -57,24 +58,32 @@ export class KupoService {
       .filter((tokenName) => !tokenNamePrefix || tokenName.startsWith(tokenNamePrefix));
   }
 
+  private async readUtxos(address: string): Promise<UTxO[]> {
+    try {
+      return await this.lucidService.findUtxoAt(address);
+    } catch (cause) {
+      // Keep provider details available locally without exposing them in the RPC response.
+      const error = new GrpcUnavailableException(
+        gatewayGrpcError(GATEWAY_GRPC_ERROR_CODE.KUPO_UNAVAILABLE, 'Kupo address query failed'),
+      );
+      error.cause = cause;
+      throw error;
+    }
+  }
+
   async queryUtxosAtAddressByPolicyAndTokenPrefix(
     address: string,
     policyId: string,
     tokenNamePrefix?: string,
   ): Promise<Array<UTxO & { matchedTokenNames: string[] }>> {
-    try {
-      const utxos = await this.lucidService.findUtxoAt(address);
-      return utxos
-        .map((utxo) => ({
-          ...utxo,
-          // Keep the matching token names so callers can recover the sequence-derived
-          // connection/channel id without depending on a db-sync-specific row shape.
-          matchedTokenNames: this.getMatchingAssetNames(utxo, policyId, tokenNamePrefix),
-        }))
-        .filter((utxo) => utxo.matchedTokenNames.length > 0);
-    } catch (_error) {
-      return [];
-    }
+    const utxos = await this.readUtxos(address);
+    return utxos
+      .map((utxo) => ({
+        ...utxo,
+        // Callers recover the connection or channel ID from the matching token name.
+        matchedTokenNames: this.getMatchingAssetNames(utxo, policyId, tokenNamePrefix),
+      }))
+      .filter((utxo) => utxo.matchedTokenNames.length > 0);
   }
 
   /**
@@ -84,20 +93,8 @@ export class KupoService {
    * @returns Array of Client UTXOs with their datums
    */
   async queryAllClientUtxos(): Promise<UTxO[]> {
-    try {
-      const utxos = await this.lucidService.findUtxoAt(this.clientAddress);
-      
-      // Filter to only UTXOs with client tokens
-      return utxos.filter(utxo => {
-        const assets = utxo.assets;
-        return Object.keys(assets).some(assetId => 
-          assetId.startsWith(this.clientTokenPrefix)
-        );
-      });
-    } catch (_error) {
-      // If no UTXOs found, return empty array (no clients exist yet)
-      return [];
-    }
+    const utxos = await this.readUtxos(this.clientAddress);
+    return utxos.filter((utxo) => this.getMatchingAssetNames(utxo, this.clientTokenPrefix).length > 0);
   }
 
   /**
