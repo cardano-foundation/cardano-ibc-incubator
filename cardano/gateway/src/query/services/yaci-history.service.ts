@@ -2060,13 +2060,12 @@ export class YaciHistoryService implements HistoryService {
         creation.outputs.filter((output) => output.address === address).map((output) => output.output_index),
       );
       if (intentOutputIndexes.size === 0) return null;
-      const transactions = await source.transactionsFor(
-        `addresses/${encodeURIComponent(address)}/transactions`,
-        tip.number,
-      );
-      const matches = transactions.filter((tx) =>
-        tx.inputs.some((input) => input.txHash === creation.hash && intentOutputIndexes.has(input.outputIndex)),
-      );
+      const matches: RestTransaction[] = [];
+      for await (const tx of source.spendCandidates(address, tip.number, creation.block.number)) {
+        if (tx.inputs.some((input) => input.txHash === creation.hash && intentOutputIndexes.has(input.outputIndex))) {
+          matches.push(tx);
+        }
+      }
       if (matches.length !== 1) return null;
       return this.transactionEvidence(matches[0]);
     });
