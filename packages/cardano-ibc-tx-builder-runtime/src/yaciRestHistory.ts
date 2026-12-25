@@ -624,6 +624,23 @@ export class YaciRestHistory {
     return transaction;
   }
 
+  // Yaci orders address history by slot only. A page boundary can repeat
+  // one transaction and hide a spend in the same block. Inspect every valid
+  // transaction in each indexed block. Callers must match the exact input.
+  async *spendCandidates(
+    address: string,
+    at: number,
+    fromHeight: number,
+  ): AsyncGenerator<RestTransaction> {
+    for await (const block of this.transactionBlocksFor(
+      `addresses/${encodeURIComponent(address)}/transactions`,
+      at,
+      fromHeight,
+    )) {
+      for (const tx of block) if (tx.valid) yield tx;
+    }
+  }
+
   async transactionsFor(
     path: string,
     at: number,
@@ -762,8 +779,8 @@ export class YaciRestHistory {
           Math.min(addresses.get(output.address) ?? output.block, output.block),
         );
       for (const [address, firstOutputHeight] of addresses)
-        for (const tx of await this.transactionsFor(
-          `addresses/${encodeURIComponent(address)}/transactions`,
+        for await (const tx of this.spendCandidates(
+          address,
           at,
           firstOutputHeight,
         )) {

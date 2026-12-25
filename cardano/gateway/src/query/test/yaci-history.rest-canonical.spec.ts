@@ -98,6 +98,57 @@ describe('direct Yaci REST history', () => {
     await expect(source.transaction(fixture.hashes[0])).rejects.toThrow('disagrees');
   });
 
+  it('finds the spend in the raw block when two address pages repeat its neighbour', async () => {
+    const original = restBlockFixture(1);
+    const blocks = [original];
+    for (let n = 2; n < 99; n++) {
+      blocks.push(restBlockFixture(n, blocks.at(-1)!.metadata.hash, [1], 2 * n));
+    }
+    const burn = restBlockFixture(99, blocks.at(-1)!.metadata.hash, [], 200, original.hashes[0], true);
+    const { source, request } = provider([...blocks, burn]);
+    const respond = request.getMockImplementation()!;
+    const entries = [...blocks, burn].flatMap((block) =>
+      (block === original || block === burn ? [0, 1] : [0]).map((index) => ({
+        tx_hash: block.hashes[index],
+        block_height: block.metadata.number,
+      })),
+    );
+    request.mockImplementation(async (url, options) => {
+      const path = new URL(String(url));
+      if (path.pathname.startsWith('/api/v1/addresses/')) {
+        // The 100th and 101st rows share a slot in both directions. Yaci can
+        // return the same transaction twice and omit its neighbour.
+        const rows = path.searchParams.get('order') === 'desc' ? [...entries].reverse() : [...entries];
+        rows[99] = rows[100];
+        const start = (Number(path.searchParams.get('page')) - 1) * 100;
+        return new Response(JSON.stringify(rows.slice(start, start + 100)));
+      }
+      if (path.pathname.startsWith('/api/v1/assets/')) {
+        return new Response(JSON.stringify([{ tx_hash: original.hashes[0], block_height: 1 }]));
+      }
+      return respond(url, options);
+    });
+
+    const filter = { policy: original.unit.slice(0, 56), unit: original.unit, unspent: true };
+    await expect(source.outputs(filter, 98)).resolves.toHaveLength(1);
+    await expect(source.outputs(filter, 99)).resolves.toEqual([]);
+    const { service } = gateway(original);
+    await expect(service.findIntentSpendingTransaction(original.hashes[0], original.address)).resolves.toMatchObject({
+      txHash: burn.hashes[0],
+      blockNo: 99,
+    });
+  });
+
+  it('ignores an invalid spend in a block returned for the same address', async () => {
+    const first = restBlockFixture();
+    const invalid = restBlockFixture(101, first.metadata.hash, [0], 3, first.hashes[0], true);
+    const { source } = provider([first, invalid]);
+    const { service } = gateway(first);
+    const filter = { policy: first.unit.slice(0, 56), unit: first.unit, unspent: true };
+    await expect(source.outputs(filter, 101)).resolves.toHaveLength(1);
+    await expect(service.findIntentSpendingTransaction(first.hashes[0], first.address)).resolves.toBeNull();
+  });
+
   it('removes an NFT at the height of a burn discovered through address history', async () => {
     const first = restBlockFixture(100, undefined, [1], 1);
     const burn = restBlockFixture(101, first.metadata.hash, [1], 3, first.hashes[0], true);
