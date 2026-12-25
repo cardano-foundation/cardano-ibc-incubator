@@ -55,7 +55,7 @@ services:
 
   yaci-store:
     # Keep this version aligned with the devkit history image.
-    image: bloxbean/yaci-store:2.0.7
+    image: bloxbean/yaci-store:2.0.7.3@sha256:e253e314bf9063f306d928c150926cf268420c18e6fceb5241f759a1b31d2551
     ports:
       - ${YACI_STORE_PORT:-8081}:8080
     depends_on:
@@ -79,7 +79,7 @@ services:
       - ./${YACI_LOGS_DIR:-yaci/logs}:/app/logs
     restart: on-failure
     healthcheck:
-      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'" ]
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'" ]
       interval: 10s
       timeout: 5s
       retries: 10

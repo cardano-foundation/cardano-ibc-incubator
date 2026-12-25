@@ -55,5 +55,5 @@ RUN chmod +x /profile/cardano_node.py /profile/cardano_submit_api.py
 COPY devkit/node.properties /app/config/node.properties
 COPY config/protocol-parameters.json /config/protocol-parameters.json
 
-FROM bloxbean/yaci-store:2.0.7@sha256:fff8354934a9967da4611cfaf30e0c09097ad9d17f69ff7c50946dafba91e0cd AS history
+FROM bloxbean/yaci-store:2.0.7.3@sha256:e253e314bf9063f306d928c150926cf268420c18e6fceb5241f759a1b31d2551 AS history
 COPY yaci/config/application.properties /app/config/application.properties
