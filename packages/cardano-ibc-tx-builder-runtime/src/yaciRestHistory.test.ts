@@ -319,13 +319,13 @@ test("output spend scans skip older blocks but retain same-block and later burns
         return [...creation]
           .sort((a, b) => a.block.number - b.block.number)
           .map(summary);
-      assert.ok(path.includes("order=desc"));
+      assert.ok(path.includes("order=asc"));
       const rows = path.includes("addresses/first/")
-        ? [burns[0], creation[0], creation[1]]
-        : [burns[1], creation[2]];
+        ? [creation[1], creation[0], burns[0]]
+        : [creation[2], burns[1]];
       return [
-        ...rows.map(summary),
         { tx_hash: "dd".repeat(32), block_height: 1 },
+        ...rows.map(summary),
       ];
     },
   } as unknown as YaciRestClient;
