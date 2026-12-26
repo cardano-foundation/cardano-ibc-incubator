@@ -38,6 +38,8 @@ import {
   buildTransferIntentCancellation,
   encode,
   FragmentedPacketLiquidityError,
+  makeLaneSpace,
+  makeRoomForPacket,
   PacketAlreadyClearedError,
   PacketLaneAccountingCapacityError,
   PacketLaneHistory,
@@ -3031,4 +3033,154 @@ Deno.test("existing packet deployments keep the general proof verifier route", a
   await checkAcknowledgementPolicies(f, wallet, signed);
   await signed.submit();
   f.emulator.awaitBlock();
+});
+
+Deno.test("only compact when the requested key can fit without losing an obligation", () => {
+  const full = new Map(
+    Array.from({ length: 8 }, (_, i) => [String(i), 10n] as const),
+  );
+  const other = new Map(
+    Array.from({ length: 8 }, (_, i) => [String(i + 8), -1n] as const),
+  );
+  assertEquals(makeLaneSpace(full, other, "new"), undefined);
+  assertEquals(makeLaneSpace(full, other, "0"), undefined);
+  const [swapped, peer] = makeLaneSpace(full, other, "10")!;
+  assertEquals(swapped.get("10"), -1n);
+  assertEquals(peer.get("0"), 10n);
+  const shared = new Map([["1", -10n], ["2", 5n], ["3", 0xffffffffffffffffn]]);
+  const [left, right] = makeLaneSpace(full, shared, "new")!;
+  assert(!left.has("1") && !right.has("1"));
+  assertEquals(right.get("2"), 15n);
+  assertEquals(left.get("3"), 10n);
+  assertEquals(right.get("3"), 0xffffffffffffffffn);
+  assertEquals(full.size, 8);
+  assertEquals(other.size, 8);
+});
+
+Deno.test("a blocked funded send and a blocked receive rebuild after independent lane maintenance", async () => {
+  const f = await packetLaneFixture();
+  const { intents } = await f.admit(1);
+  const wallet = await f.wallet(true);
+  // Seed only the unrelated balances. The transaction history still proves
+  // the empty packet roots. All subsequent transitions use compiled scripts.
+  for (const { utxo } of Object.values(f.emulator.ledger)) {
+    if (utxo.address !== f.deployment.guardAddress || !utxo.datum) continue;
+    const state = Data.from(utxo.datum) as Constr<Data>;
+    if (
+      state.fields.length !== 12 ||
+      ![1n, 2n].includes(state.fields[2] as bigint)
+    ) continue;
+    state.fields[11] = new Map(
+      Array.from(
+        { length: 8 },
+        (_, i) => [(i + 1).toString(16).padStart(64, "0"), 10n] as const,
+      ),
+    );
+    utxo.datum = encode(state);
+    utxo.assets.lovelace = 5000000n;
+  }
+  async function retry<T>(build: () => Promise<T>, intent?: UTxO) {
+    const error = await assertRejects(build, PacketLaneAccountingCapacityError);
+    await assertRejects(
+      () => makeRoomForPacket(wallet, f.deployment, error, () => [], intent),
+      PacketLaneAccountingCapacityError,
+    );
+    const compact = await makeRoomForPacket(
+      wallet,
+      f.deployment,
+      error,
+      (inputs) => inputs,
+      intent,
+    );
+    const signed = await signMeasured(
+      wallet,
+      compact.tx.validFrom(f.emulator.now()).validTo(f.emulator.now() + 60000),
+      intent ? "make room for send" : "make room for receive",
+    );
+    await signed.submit();
+    f.emulator.awaitBlock();
+    return build();
+  }
+  const send = await retry(
+    () =>
+      buildPacketSendBatch(
+        wallet,
+        f.deployment,
+        intents,
+        f.emulator.now(),
+        f.emulator.now() + 60000,
+      ),
+    intents[0],
+  );
+  await (await signMeasured(wallet, send.tx, "send after compaction")).submit();
+  f.emulator.awaitBlock();
+  // The first lane now has an outstanding commitment. The receive must
+  // leave it untouched even though its balance keys overlap.
+  const receiver =
+    getAddressDetails(await wallet.wallet().address()).paymentCredential!.hash;
+  const sequence = 2n;
+  const timeout = BigInt(f.emulator.now() + 3_600_000) * 1_000_000n;
+  const payload = fromText(
+    JSON.stringify({
+      denom: `transfer/channel-7/${fromText("lovelace")}`,
+      amount: "1000000",
+      sender: "cosmos1sender",
+      receiver,
+      memo: "",
+    }),
+  );
+  const packet = record(
+    sequence,
+    fromText("transfer"),
+    fromText("channel-7"),
+    fromText("transfer"),
+    fromText("channel-0"),
+    payload,
+    record(0n, 0n),
+    timeout,
+  );
+  const commitment = await sha256(
+    timeout.toString(16).padStart(16, "0") + "00".repeat(16) +
+      await sha256(payload),
+  );
+  const proof = await membershipProof(
+    fromText(
+      `commitments/ports/transfer/channels/channel-7/sequences/${sequence}`,
+    ),
+    commitment,
+  );
+  const height = record(1n, 18n + sequence);
+  checkpoint(f, height, proof.root);
+  const inputs = await wallet.utxosAt(f.deployment.batchAddress);
+
+  const received = await retry(() =>
+    buildPacketReceive(
+      wallet,
+      f.deployment,
+      packet,
+      height,
+      proof.proof,
+      inputs,
+      f.emulator.now(),
+      f.emulator.now() + 60000,
+    )
+  );
+  await (await signMeasured(wallet, received.tx, "receive after compaction"))
+    .submit();
+  f.emulator.awaitBlock();
+  await assertRejects(
+    () =>
+      buildPacketReceive(
+        wallet,
+        f.deployment,
+        packet,
+        height,
+        proof.proof,
+        inputs,
+        f.emulator.now(),
+        f.emulator.now() + 60000,
+      ),
+    Error,
+    "already received",
+  );
 });
