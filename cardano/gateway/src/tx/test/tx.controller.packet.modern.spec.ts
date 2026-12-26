@@ -1,7 +1,7 @@
-import { PacketAlreadyClearedError, PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketAlreadyClearedError, PacketAlreadyReceivedError, PacketLaneAccountingCapacityError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { ResponseResultType } from '@cardano-ibc/proto-types/build/ibc/core/channel/v1/tx';
 import { status } from '@grpc/grpc-js';
-import { GrpcUnavailableException } from '../../exception/grpc_exceptions';
+import { GrpcFailedPreconditionException, GrpcUnavailableException } from '../../exception/grpc_exceptions';
 import { PacketInputsBusyError } from '../tx-input-reservations';
 import { PacketLaneService } from '../packet-lane.service';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -113,6 +113,19 @@ describe('TxController - Packet (modern)', () => {
     const other = new Error('Packet already received');
     packetLaneMock.settle.mockRejectedValueOnce(new PacketAlreadyReceivedError()).mockRejectedValueOnce(other);
     await expect(controller.RecvPacket(request)).resolves.toEqual({ result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP });
+    await expect(controller.RecvPacket(request)).rejects.toBe(other);
+  });
+
+  it('distinguishes a full accounting map from an outage or a reserved input', async () => {
+    const request = { packet: { destination_port: 'transfer' } } as any;
+    const full = new PacketLaneAccountingCapacityError();
+    const other = new Error(full.message);
+    packetLaneMock.settle.mockRejectedValueOnce(full).mockRejectedValueOnce(other);
+    const error = await controller.RecvPacket(request).catch((e) => e);
+    expect(error).toBeInstanceOf(GrpcFailedPreconditionException);
+    const payload = error.getError();
+    expect(payload.code).toBe(status.FAILED_PRECONDITION);
+    expect(JSON.parse(payload.message).error.code).toBe('PACKET_LANE_FULL');
     await expect(controller.RecvPacket(request)).rejects.toBe(other);
   });
 

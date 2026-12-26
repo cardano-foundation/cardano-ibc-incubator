@@ -1,4 +1,4 @@
-import { PacketAlreadyClearedError, PacketAlreadyReceivedError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketAlreadyClearedError, PacketAlreadyReceivedError, PacketLaneAccountingCapacityError } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { Controller, UseGuards } from '@nestjs/common';
 import { GrpcMethod } from '@nestjs/microservices';
 import {
@@ -79,7 +79,7 @@ import {
   MsgPrunePacketHistoryResponse,
 } from '@cardano-ibc/proto-types/build/ibc/cardano/v1/tx';
 import { validateAndFormatPrunePacketHistoryParams } from './helper/packet.validate';
-import { GATEWAY_GRPC_ERROR_CODE, gatewayGrpcError, GrpcUnavailableException } from '../exception/grpc_exceptions';
+import { GATEWAY_GRPC_ERROR_CODE, gatewayGrpcError, GrpcFailedPreconditionException, GrpcUnavailableException } from '../exception/grpc_exceptions';
 import { PacketInputsBusyError } from './tx-input-reservations';
 import { HostStateHeartbeatService } from './host-state-heartbeat.service';
 import { GrpcAuthGuard } from '../security/grpc-auth.guard';
@@ -176,6 +176,9 @@ export class TxController {
       } catch (error) {
         if (error instanceof PacketAlreadyReceivedError) {
           return { result: ResponseResultType.RESPONSE_RESULT_TYPE_NOOP };
+        }
+        if (error instanceof PacketLaneAccountingCapacityError) {
+          throw new GrpcFailedPreconditionException(gatewayGrpcError(GATEWAY_GRPC_ERROR_CODE.PACKET_LANE_FULL, error.message));
         }
         if (error instanceof PacketInputsBusyError) {
           throw new GrpcUnavailableException(gatewayGrpcError(GATEWAY_GRPC_ERROR_CODE.PACKET_INPUTS_BUSY, error.message));

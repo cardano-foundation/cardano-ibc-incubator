@@ -13,6 +13,8 @@ import {
   buildPacketAcknowledgementBatch,
   buildTransferIntentCancellation,
   buildPacketBalanceCompaction,
+  buildPacketReceive,
+  makeRoomForPacket,
   usableTransferIntent,
 } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 
@@ -23,6 +25,8 @@ jest.mock('@cardano-ibc/tx-builder-runtime/packetLaneTransactions', () => ({
   buildPacketAcknowledgementBatch: jest.fn(),
   buildTransferIntentCancellation: jest.fn(),
   buildPacketBalanceCompaction: jest.fn(),
+  buildPacketReceive: jest.fn(),
+  makeRoomForPacket: jest.fn().mockImplementation((_wallet, _deployment, error) => { throw error; }),
   usableTransferIntent: jest.fn(),
 }));
 jest.mock('../../query/services/packet-state.service', () => ({ PacketStateService: class {} }));
@@ -153,7 +157,7 @@ describe('default funded packet batches', () => {
     jest.spyOn(service, 'deployment').mockResolvedValue({ guardAddress: 'guard' } as any);
     jest.spyOn(service as any, 'initialize').mockResolvedValue(undefined);
     complete = jest.spyOn(service as any, 'complete').mockImplementation(async (_signer, _name, build: any) => {
-      await build(0, 1000);
+      await build(0, 1000, (inputs: Lucid.UTxO[]) => inputs);
       return { type_url: '', value: new Uint8Array([1]) };
     });
     jest.mocked(usableTransferIntent).mockReturnValue(true);
@@ -468,6 +472,38 @@ describe('default funded packet batches', () => {
     expect(complete).toHaveBeenCalledTimes(3);
     pending = pending.filter((input) => !response.intent_tx_hashes.includes(input.txHash));
     await expect(service.batch({ ...request, intent_tx_hash: '' })).resolves.toMatchObject({ stage: 'idle' });
+  });
+
+  it('builds compaction only for the single blocked intent and never reports it as sent', async () => {
+    const error = new PacketLaneAccountingCapacityError(1, 'key');
+    jest.mocked(buildPacketSendBatch).mockRejectedValue(error);
+    jest.mocked(makeRoomForPacket).mockResolvedValueOnce({ tx: {} } as any);
+    const response = await service.batch(request);
+    expect(response.stage).toEqual('compact');
+    expect(response.intent_tx_hashes).toEqual(['bb']);
+    expect(makeRoomForPacket).toHaveBeenCalledTimes(1);
+    expect(makeRoomForPacket).toHaveBeenCalledWith(expect.anything(), expect.anything(), error, expect.any(Function), pending[1]);
+  });
+
+  it('identifies a maintenance transaction without applying the receive or minting a voucher', async () => {
+    const error = new PacketLaneAccountingCapacityError(1, 'key');
+    jest.mocked(buildPacketReceive).mockRejectedValue(error);
+    jest.mocked(makeRoomForPacket).mockResolvedValueOnce({ tx: {} } as any);
+    jest.spyOn(service as any, 'packet').mockReturnValue({});
+    jest.spyOn(service as any, 'proof').mockReturnValue({});
+    const receive = {
+      signer: 'relayer',
+      proof_height: { revision_number: 0n, revision_height: 2n },
+      packet: {
+        sequence: 1n, source_channel: 'channel-7', source_port: 'transfer',
+        destination_channel: 'channel-0', destination_port: 'transfer',
+        data: Buffer.from(JSON.stringify({ denom: 'uatom', amount: '1' })),
+        timeout_timestamp: 10000n,
+      },
+    } as any;
+    const first = await service.settle(receive, 'receive');
+    expect(first.unsigned_tx.type_url).toEqual('/ibc.cardano.v1.CompactPacketBalances');
+    await expect(service.settle(receive, 'receive')).rejects.toBe(error);
   });
 
   it('defers a new asset at accounting capacity and sends an already-accounted asset behind it', async () => {
