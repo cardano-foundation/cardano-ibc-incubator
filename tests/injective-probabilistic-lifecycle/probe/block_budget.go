@@ -43,7 +43,19 @@ func budgetPlan(encoding injcodec.EncodingConfig, key *ethsecp256k1.PrivKey, add
 		must(err)
 		msg, err := clienttypes.NewMsgUpdateClient(lc.ModuleName+"-1", &lc.MithrilStakeCertificates{Certificates: []string{string(cert)}}, address)
 		must(err)
-		tx := d.sign(msg, 75_000_000)
+		var fees struct {
+			TxFees struct {
+				Params struct {
+					MaxGas uint64 `json:"max_gas_wanted_per_tx,string"`
+				} `json:"params"`
+			} `json:"txfees"`
+		}
+		must(json.Unmarshal(genesis.AppState, &fees))
+		limit := fees.TxFees.Params.MaxGas
+		if limit == 0 {
+			panic("certificate benchmark needs a positive transaction gas limit")
+		}
+		tx := d.sign(msg, limit)
 		write(filepath.Join(dir, "certificate.block.json"), d.nextBlock([][]byte{tx}))
 		return
 	}
