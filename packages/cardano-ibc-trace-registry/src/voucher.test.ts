@@ -181,6 +181,18 @@ describe('voucher CIP-68 metadata', () => {
 });
 
 describe('denom trace presentation', () => {
+  it('matches the contract for channel-like segments and non-space whitespace', () => {
+    assert.deepEqual(splitFullDenomTrace(' transfer/channel-0/factory/channel-01/asset '), {
+      path: 'transfer/channel-0',
+      baseDenom: 'factory/channel-01/asset',
+    });
+    assert.deepEqual(splitFullDenomTrace('transfer/channel-12/asset\t'), {
+      path: 'transfer/channel-12',
+      baseDenom: 'asset\t',
+    });
+    assert.equal(deriveVoucherCanonicalLabel(' asset\t '), 'asset\t');
+  });
+
   it('splits IBC paths without treating base-denom slashes as route hops', () => {
     assert.deepEqual(
       splitFullDenomTrace('transfer/channel-0/transfer/channel-22/uosmo'),
