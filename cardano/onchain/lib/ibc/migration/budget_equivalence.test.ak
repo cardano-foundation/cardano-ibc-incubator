@@ -86,6 +86,7 @@ test migration_budget_equivalence_metadata_runtime(
 test migration_budget_equivalence_registration(
   levels via fuzz.int_between(0, 64),
 ) {
+  fuzz.label(@"fuzz.unit.migration.registration.compact-path-equivalence")
   let key = "registration"
   let digest = builtin.sha2_256(key)
   let upper = list.repeat(builtin.sha2_256("occupied"), 64 - levels)
