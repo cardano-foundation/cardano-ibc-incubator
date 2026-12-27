@@ -56,6 +56,7 @@ export type BuildVoucherMetadataParams = {
 };
 
 export type LucidDataModule = {
+  CML: Pick<typeof import('@lucid-evolution/lucid').CML, 'PlutusData'>;
   Constr: new (index: number, fields: unknown[]) => unknown;
   Data: {
     from(encodedDatum: string): unknown;
@@ -324,6 +325,17 @@ export function decodeVoucherCip68MetadataDatum(
   };
 }
 
+// CML's detailed Plutus JSON represents maps as ordered lists of pairs.
+// Decoding to JS Map would lose duplicate keys and re-encoding would sort them.
+function plutusDataJson(encoded: string, Lucid: LucidDataModule): string {
+  const data = Lucid.CML.PlutusData.from_cbor_hex(encoded);
+  try {
+    return data.to_json();
+  } finally {
+    data.free();
+  }
+}
+
 export function decodeVerifiedVoucherCip68MetadataDatum(
   encodedDatum: string,
   params: BuildVoucherMetadataParams,
@@ -332,7 +344,10 @@ export function decodeVerifiedVoucherCip68MetadataDatum(
   const expected = buildVoucherCip68Metadata(params);
   const expectedEncodedDatum = encodeVoucherCip68MetadataDatum(expected, Lucid);
 
-  if (expectedEncodedDatum !== encodedDatum) {
+  if (
+    expectedEncodedDatum !== encodedDatum &&
+    plutusDataJson(encodedDatum, Lucid) !== plutusDataJson(expectedEncodedDatum, Lucid)
+  ) {
     throw new Error(
       'Voucher metadata datum does not match the canonical voucher metadata',
     );

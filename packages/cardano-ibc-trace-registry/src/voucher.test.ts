@@ -25,39 +25,7 @@ import {
   type LucidDataModule,
 } from './index';
 
-class TestConstr {
-  constructor(
-    public readonly index: number,
-    public readonly fields: unknown[],
-  ) {}
-}
-
-const TestLucidData: LucidDataModule = {
-  Constr: TestConstr,
-  Data: {
-    to: (value) =>
-      JSON.stringify(value, (_key, item) => {
-        if (typeof item === 'bigint') {
-          return { __bigint: item.toString() };
-        }
-        if (item instanceof Map) {
-          return [...item.entries()];
-        }
-        return item;
-      }),
-    from: (encodedDatum) =>
-      JSON.parse(encodedDatum, (_key, item) => {
-        if (
-          typeof item === 'object' &&
-          item !== null &&
-          typeof item.__bigint === 'string'
-        ) {
-          return BigInt(item.__bigint);
-        }
-        return item;
-      }),
-  },
-};
+const lucid = RealLucid as unknown as LucidDataModule;
 
 describe('voucher asset naming', () => {
   it('does not resolve reference NFTs or assets from another policy as user vouchers', async () => {
@@ -120,7 +88,7 @@ describe('voucher CIP-68 metadata', () => {
       ibcDenomHash: buildIbcDenomHashFromFullDenom(fullDenom),
     };
     const encoded = encodeVoucherCip68MetadataDatum(
-      buildVoucherCip68Metadata(params), RealLucid as unknown as LucidDataModule,
+      buildVoucherCip68Metadata(params), lucid,
     );
     const datum = RealLucid.Data.from(encoded) as RealLucid.Constr<RealLucid.Data>;
     const keys = (value: unknown) => [...(value as Map<string, unknown>).keys()]
@@ -130,6 +98,39 @@ describe('voucher CIP-68 metadata', () => {
     assert.deepEqual(keys(datum.fields[2]), [
       'baseDenom', 'fullDenom', 'ibcDenomHash', 'path', 'traceVersion', 'voucherPolicyId', 'voucherTokenName',
     ]);
+  });
+
+  it('compares ordered Plutus data independently of CBOR framing', () => {
+    const fullDenom = 'transfer/channel-0/uatom';
+    const params = {
+      ...splitFullDenomTrace(fullDenom), fullDenom,
+      voucherTokenName: buildVoucherUserTokenNameFromDenomHash(buildVoucherDenomHashFromFullDenom(fullDenom)),
+      voucherPolicyId: 'ab'.repeat(28),
+      ibcDenomHash: buildIbcDenomHashFromFullDenom(fullDenom),
+    };
+    const expected = buildVoucherCip68Metadata(params);
+    const encoded = encodeVoucherCip68MetadataDatum(expected, lucid);
+    // Use a definite-length list for the same three constructor fields.
+    assert.match(encoded, /^d8799f.*ff$/);
+    const definite = 'd87983' + encoded.slice(6, -2);
+    const verify = (datum: string) => decodeVerifiedVoucherCip68MetadataDatum(datum, params, lucid);
+    assert.deepEqual(verify(definite), expected);
+    assert.deepEqual(verify(encoded.replace('ff01bf', 'ff1801bf')), expected);
+
+    // The two last display fields have the same value. Preserve their order
+    // and multiplicity even though JS Map would discard a duplicate key.
+    const name = '446e616d65457561746f6d';
+    const ticker = '467469636b6572457561746f6d';
+    for (const invalid of [
+      encoded.replace(name + ticker, ticker + name),
+      encoded.replace(name, name + name),
+      encoded.replace(ticker, ''),
+      encoded.replace('ff01bf', 'ff02bf'),
+      encodeVoucherCip68MetadataDatum({ ...expected, decimals: 6 }, lucid),
+      'd87984' + encoded.slice(6, -2) + '01',
+    ]) {
+      assert.throws(() => verify(invalid), /does not match the canonical voucher metadata/);
+    }
   });
 
   it('encodes, decodes, and verifies canonical voucher metadata', () => {
@@ -150,20 +151,20 @@ describe('voucher CIP-68 metadata', () => {
       url: 'https://example.test/uosmo',
       logo: 'ipfs://voucher-logo',
     };
-    const encoded = encodeVoucherCip68MetadataDatum(metadata, TestLucidData);
+    const encoded = encodeVoucherCip68MetadataDatum(metadata, lucid);
 
     assert.deepEqual(
-      decodeVoucherCip68MetadataDatum(encoded, TestLucidData),
+      decodeVoucherCip68MetadataDatum(encoded, lucid),
       metadata,
     );
     assert.deepEqual(
       decodeVerifiedVoucherCip68MetadataDatum(
         encodeVoucherCip68MetadataDatum(
           buildVoucherCip68Metadata(params),
-          TestLucidData,
+          lucid,
         ),
         params,
-        TestLucidData,
+        lucid,
       ),
       buildVoucherCip68Metadata(params),
     );
@@ -172,7 +173,7 @@ describe('voucher CIP-68 metadata', () => {
         decodeVerifiedVoucherCip68MetadataDatum(
           encoded,
           { ...params, baseDenom: 'uatom' },
-          TestLucidData,
+          lucid,
         ),
       /does not match the canonical voucher metadata/,
     );

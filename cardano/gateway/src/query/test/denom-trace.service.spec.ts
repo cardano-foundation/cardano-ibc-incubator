@@ -96,6 +96,30 @@ describe('DenomTraceService', () => {
     await expect(service.prepareOnChainInsert(hash(atom), atom)).rejects.toThrow(/missing its metadata/);
   });
 
+  it('accepts equivalent CBOR in exact lookups, the inventory and a cold rebuild of another bucket', async () => {
+    const { service, tree, exact, all } = fixture();
+    const equivalent = metadata(atom);
+    expect(equivalent.datum.length / 2).toBe(413);
+    equivalent.datum = 'd87983' + equivalent.datum.slice(6, -2);
+    expect(equivalent.datum.length / 2).toBe(412);
+    exact.mockResolvedValueOnce([equivalent]);
+    expect(await service.findByHash(hash(atom))).toMatchObject({ full_denom: atom });
+
+    const prior = 'transfer/channel-0/token-0';
+    const next = 'transfer/channel-0/token-1';
+    expect(hash(next)[0]).toBe(hash(prior)[0]);
+    expect(hash(next)[0]).not.toBe(hash(atom)[0]);
+    all.mockResolvedValue([equivalent, metadata(prior)]);
+    expect((await service.findAll()).traces.map((r) => r.full_denom)).toEqual([prior, atom]);
+    tree.set(hash(prior).toUpperCase(), '01');
+    const update = await service.prepareOnChainInsert(hash(next), next);
+    if (update.kind !== 'register') throw new Error('expected registration');
+    tree.set(hash(next).toUpperCase(), '01');
+    expect(decodeTraceRegistryDatum(update.encodedUpdatedTraceRegistryDatum, Lucid)).toEqual({
+      Registered: { root: tree.getRoot() },
+    });
+  });
+
   it('uses one exact NFT query for an existing voucher and never loads the directory', async () => {
     const { service, thread, exact, all } = fixture();
     const output = metadata(atom);
