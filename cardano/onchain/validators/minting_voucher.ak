@@ -13,9 +13,7 @@ use ibc/apps/transfer/mint_voucher_redeemer.{
   MintVoucherRedeemer, PacketBatch, ReclaimMetadata,
 }
 use ibc/apps/transfer/packet_batch
-use ibc/apps/transfer/trace_registry.{
-  InsertTrace, RolloverInsertTrace, TraceRegistryRedeemer,
-}
+use ibc/apps/transfer/trace_registry.{InsertTrace, TraceRegistryRedeemer}
 use ibc/apps/transfer/types/coin as transfer_coin
 use ibc/apps/transfer/voucher_asset_name
 use ibc/apps/transfer/voucher_metadata as voucher_metadata_datum
@@ -200,16 +198,8 @@ type TraceRegistryCompleteness {
   FirstSeenMapping
 }
 
-// Every positive voucher mint must prove registry completeness in the same tx.
-// The tx may either:
-// - carry the immutable CIP-68 reference NFT proving the exact mapping already
-//   exists, or
-// - spend the pinned registry script with the exact new mapping. That script
-//   authenticates the directory, shard identity, absence and continuation.
-//
-// Existing mappings intentionally do not depend on the growing registry
-// directory or archived shard list. This keeps re-mints/refunds usable even
-// after a bucket stops accepting new denominations.
+// Reuse the immutable reference NFT or atomically register its first mint.
+// The registry checks the bucket identifier and the proof of absence.
 fn trace_registry_completeness_satisfied(
   inputs: List<Input>,
   reference_inputs: List<Input>,
@@ -243,10 +233,6 @@ fn trace_registry_completeness_satisfied(
               expect action: TraceRegistryRedeemer = raw
               when action is {
                 InsertTrace {
-                  voucher_hash: actual_hash,
-                  full_denom: actual_denom,
-                } |
-                RolloverInsertTrace {
                   voucher_hash: actual_hash,
                   full_denom: actual_denom,
                   ..

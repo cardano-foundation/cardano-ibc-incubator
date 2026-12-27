@@ -1,101 +1,37 @@
 import * as Lucid from '@lucid-evolution/lucid';
-import {
-  type TraceRegistryDatum,
-  decodeTraceRegistryDatum,
-  encodeTraceRegistryDatum,
-  encodeTraceRegistryRedeemer,
-} from './trace-registry';
-import { convertString2Hex } from '../helpers/hex';
+import { decodeTraceRegistryDatum, encodeTraceRegistryDatum, encodeTraceRegistryRedeemer } from './trace-registry';
 
-describe('trace-registry codecs', () => {
-  it('round-trips shard and directory datums through the nested constructor layout', () => {
-    const shardDatum: TraceRegistryDatum = {
-      Shard: {
-        bucket_index: 10n,
-        entries: [
-          {
-            voucher_hash: 'ab'.repeat(32),
-            full_denom: 'transfer/channel-7/uatom',
-          },
-        ],
-      },
-    };
-    const directoryDatum: TraceRegistryDatum = {
-      Directory: {
-        buckets: [
-          {
-            bucket_index: 10n,
-            active_shard_name: '0a',
-            archived_shard_names: ['0b'],
-          },
-        ],
-      },
-    };
+describe('registration set codecs', () => {
+  const buckets = Array.from({ length: 16 }, (_, i) => ({
+    bucket_index: BigInt(i),
+    active_shard_name: i.toString(16).padStart(2, '0'),
+  }));
 
-    const encodedShard = encodeTraceRegistryDatum(shardDatum, Lucid);
-    const encodedDirectory = encodeTraceRegistryDatum(directoryDatum, Lucid);
-
-    expect(decodeTraceRegistryDatum(encodedShard, Lucid)).toEqual(shardDatum);
-    expect(decodeTraceRegistryDatum(encodedDirectory, Lucid)).toEqual(
-      directoryDatum,
-    );
+  it('round-trips the immutable directory and a single root', () => {
+    for (const datum of [{ Directory: { buckets } }, { Registered: { root: 'ab'.repeat(32) } }]) {
+      expect(decodeTraceRegistryDatum(encodeTraceRegistryDatum(datum, Lucid), Lucid)).toEqual(datum);
+    }
   });
 
-  it('encodes redeemers with the expected constructor indexes and payload ordering', () => {
-    const insert = encodeTraceRegistryRedeemer(
-      {
-        InsertTrace: {
-          voucher_hash: 'cd'.repeat(32),
-          full_denom: 'transfer/channel-7/uosmo',
-        },
-      },
-      Lucid,
-    );
-    const rollover = encodeTraceRegistryRedeemer(
-      {
-        RolloverInsertTrace: {
-          voucher_hash: 'ef'.repeat(32),
-          full_denom: 'transfer/channel-8/uatom',
-          new_active_shard_name: '0c',
-        },
-      },
-      Lucid,
-    );
-    const advance = encodeTraceRegistryRedeemer(
-      {
-        AdvanceDirectory: {
-          bucket_index: 10n,
-          voucher_hash: '12'.repeat(32),
-          full_denom: 'transfer/channel-9/utia',
-          previous_active_shard_name: '0a',
-          new_active_shard_name: '0c',
-        },
-      },
-      Lucid,
-    );
+  it('rejects legacy entry lists, duplicate identifiers and malformed roots', () => {
+    const legacy = Lucid.Data.to(new Lucid.Constr(0, [new Lucid.Constr(0, [0n, []])]));
+    expect(() => decodeTraceRegistryDatum(legacy, Lucid)).toThrow();
+    const duplicate = [...buckets.slice(0, 15), { ...buckets[15], active_shard_name: '01' }];
+    for (const datum of [{ Directory: { buckets: duplicate } }, { Registered: { root: 'ab' } }]) {
+      expect(() => decodeTraceRegistryDatum(encodeTraceRegistryDatum(datum, Lucid), Lucid)).toThrow();
+    }
+  });
 
-    const insertConstr = Lucid.Data.from(insert) as Lucid.Constr<unknown>;
-    const rolloverConstr = Lucid.Data.from(rollover) as Lucid.Constr<unknown>;
-    const advanceConstr = Lucid.Data.from(advance) as Lucid.Constr<unknown>;
-
-    expect(insertConstr.index).toBe(0);
-    expect(insertConstr.fields).toEqual([
-      'cd'.repeat(32),
-      convertString2Hex('transfer/channel-7/uosmo'),
-    ]);
-    expect(rolloverConstr.index).toBe(1);
-    expect(rolloverConstr.fields).toEqual([
-      'ef'.repeat(32),
-      convertString2Hex('transfer/channel-8/uatom'),
-      '0c',
-    ]);
-    expect(advanceConstr.index).toBe(2);
-    expect(advanceConstr.fields).toEqual([
-      10n,
-      '12'.repeat(32),
-      convertString2Hex('transfer/channel-9/utia'),
-      '0a',
-      '0c',
-    ]);
+  it('encodes the denomination in the redeemer with the compact absence proof', () => {
+    const insert = {
+      voucher_hash: 'ab'.repeat(28),
+      full_denom: 'transfer/channel-0/uatom',
+      emptyLevels: 62n,
+      siblings: ['', 'cd'.repeat(32)],
+    };
+    const encoded = encodeTraceRegistryRedeemer(insert, Lucid);
+    expect(Lucid.Data.from(encoded)).toEqual(
+      new Lucid.Constr(0, [insert.voucher_hash, Lucid.fromText(insert.full_denom), 62n, insert.siblings]),
+    );
   });
 });

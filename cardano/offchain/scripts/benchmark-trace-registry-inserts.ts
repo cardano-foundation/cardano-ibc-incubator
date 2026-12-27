@@ -5,7 +5,6 @@ import {
   Constr,
   credentialToAddress,
   Data,
-  fromHex,
   fromText,
   Kupmios,
   LucidEvolution,
@@ -13,13 +12,19 @@ import {
   type UTxO,
   validatorToScriptHash,
 } from "@lucid-evolution/lucid";
-import { generateIdentifierTokenName, hashSha3_256 } from "../src/utils.ts";
+import {
+  buildVoucherDenomHashFromFullDenom,
+  parseVoucherAssetName,
+} from "../../../packages/cardano-ibc-trace-registry/src/voucher.ts";
+import {
+  registrationBucket,
+  VoucherRegistrations,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/voucherRegistration.ts";
 import {
   buildLucidWithCompatibleProtocolParameters,
 } from "../src/protocol_parameters.ts";
-import { AuthTokenSchema, OutputReference } from "../types/index.ts";
+import { AuthTokenSchema } from "../types/index.ts";
 
-const TRACE_REGISTRY_TX_SIZE_HEADROOM_BYTES = 1024;
 const BENCHMARK_VOUCHER_AMOUNT = 1n;
 const BENCHMARK_SINK_LOVELACE = 2_000_000n;
 const BENCHMARK_SINK_PAYMENT_KEY_HASH = "11".repeat(28);
@@ -38,6 +43,7 @@ type RefUtxo = {
 type DeploymentInfo = {
   hostStateNFT: { policyId: string; name: string };
   validators: {
+    voucherMetadata: { address: string };
     mintVoucher: {
       scriptHash: string;
     };
@@ -75,112 +81,15 @@ type PlutusBlueprint = {
   }>;
 };
 
-type RuntimeTraceRegistryEntry = {
-  voucherHash: string;
-  fullDenom: string;
-};
-
-type RuntimeTraceRegistryShardDatum = {
-  bucketIndex: bigint;
-  entries: RuntimeTraceRegistryEntry[];
-};
-
-type RuntimeTraceRegistryDirectoryBucket = {
-  bucketIndex: bigint;
-  activeShardName: string;
-  archivedShardNames: string[];
-};
-
-type RuntimeTraceRegistryDirectoryDatum = {
-  buckets: RuntimeTraceRegistryDirectoryBucket[];
-};
-
-type TraceRegistryDatum =
-  | { Shard: RuntimeTraceRegistryShardDatum }
-  | { Directory: RuntimeTraceRegistryDirectoryDatum };
-
-type TraceRegistryRedeemer =
-  | {
-    InsertTrace: {
-      voucher_hash: string;
-      full_denom: string;
-    };
-  }
-  | {
-    RolloverInsertTrace: {
-      voucher_hash: string;
-      full_denom: string;
-      new_active_shard_name: string;
-    };
-  }
-  | {
-    AdvanceDirectory: {
-      bucket_index: bigint;
-      voucher_hash: string;
-      full_denom: string;
-      previous_active_shard_name: string;
-      new_active_shard_name: string;
-    };
-  };
-
 type TraceRegistryConfig = NonNullable<DeploymentInfo["traceRegistry"]>;
-
-type TraceRegistryAppendInsertContext = {
-  kind: "append";
-  directoryUtxo: UTxO;
-  shardUtxo: UTxO;
-  archivedShardWitnessUtxos: UTxO[];
-  encodedTraceRegistryRedeemer: string;
-  encodedUpdatedTraceRegistryDatum: string;
-};
-
-type TraceRegistryRolloverInsertContext = {
-  kind: "rollover";
-  directoryUtxo: UTxO;
-  shardUtxo: UTxO;
-  archivedShardWitnessUtxos: UTxO[];
-  nonceUtxo: UTxO;
-  encodedTraceRegistryDirectoryRedeemer: string;
-  encodedUpdatedTraceRegistryDirectoryDatum: string;
-  encodedTraceRegistryRedeemer: string;
-  encodedArchivedTraceRegistryDatum: string;
-  encodedNewActiveTraceRegistryDatum: string;
-  newActiveTraceRegistryShardTokenUnit: string;
-  encodedMintIdentifierRedeemer: string;
-};
-
-type PreparedInsertContexts = {
-  append: TraceRegistryAppendInsertContext;
-  rollover: TraceRegistryRolloverInsertContext;
-};
 
 type BenchmarkReferenceScripts = {
   spendTraceRegistryValidator: { type: "PlutusV3"; script: string };
-  mintIdentifierPolicy: { type: "PlutusV3"; script: string };
   mintTraceRegistryBenchmarkVoucherPolicy: {
     type: "PlutusV3";
     script: string;
   };
 };
-
-type BenchmarkInsertResult = {
-  insertIndex: number;
-  voucherHash: string;
-  fullDenom: string;
-  bucket: number;
-  txHash: string;
-  rollover: boolean;
-};
-
-type SubmittedTraceRegistryUpdate =
-  | {
-    kind: "append";
-    activeShardUnit: string;
-  }
-  | {
-    kind: "rollover";
-    activeShardUnit: string;
-  };
 
 function usage(): string {
   return ("Usage: deno run --env-file=.env.default --allow-net --allow-env --allow-read --allow-ffi scripts/benchmark-trace-registry-inserts.ts --bucket <0-15> [--inserts <count>] [--json]");
@@ -317,7 +226,7 @@ async function refreshWalletFromNodeLiveUtxos(
   lucid: LucidEvolution,
 ): Promise<void> {
   const walletAddress = await lucid.wallet().address();
-  const walletUtxos = await lucid.wallet().getUtxos();
+  const walletUtxos = await lucid.utxosAt(walletAddress);
   const liveWalletUtxos = await filterNodeLiveUtxos(walletUtxos);
 
   if (liveWalletUtxos.length === 0) {
@@ -334,6 +243,7 @@ async function refreshWalletFromNodeLiveUtxos(
 async function waitForBenchmarkStateToBeSpendable(
   lucid: LucidEvolution,
   registryUnit: string,
+  expectedHash: string,
 ): Promise<void> {
   const maxAttempts = 20;
   const retryDelayMs = 1000;
@@ -342,7 +252,7 @@ async function waitForBenchmarkStateToBeSpendable(
     try {
       const registryUtxo = await lucid.utxoByUnit(registryUnit);
       if (
-        registryUtxo &&
+        registryUtxo?.txHash === expectedHash &&
         await nodeHasLiveUtxo(registryUtxo.txHash, registryUtxo.outputIndex)
       ) {
         await refreshWalletFromNodeLiveUtxos(lucid);
@@ -532,8 +442,7 @@ function assertBenchmarkDeploymentMatchesCurrentValidators(
     throw new Error(
       "Local bridge-manifest.json is stale for spendTraceRegistry: deployed hash " +
         `${deployedSpendTraceRegistryHash} does not match current branch hash ` +
-        `${expectedSpendTraceRegistryHash}. Delete cardano/offchain/deployments ` +
-        "and redeploy the local bridge on feat/cardano-onchain-trace-registry.",
+        `${expectedSpendTraceRegistryHash}. Redeploy the local bridge with the current scripts.`,
     );
   }
 
@@ -546,9 +455,7 @@ function assertBenchmarkDeploymentMatchesCurrentValidators(
         `deployed hash ${
           String(deployedBenchmarkVoucherHash)
         } does not match ` +
-        `current branch hash ${expectedBenchmarkVoucherHash}. Delete ` +
-        "cardano/offchain/deployments and redeploy the local bridge on " +
-        "feat/cardano-onchain-trace-registry.",
+        `current branch hash ${expectedBenchmarkVoucherHash}. Redeploy the local bridge with the current scripts.`,
     );
   }
 }
@@ -570,14 +477,10 @@ function benchmarkVoucherPolicyId(deployment: DeploymentInfo): string {
     ?.scriptHash;
   if (!policyId) {
     throw new Error(
-      "Local benchmark voucher policy is missing from bridge-manifest.json. Re-run the bridge deployment on feat/cardano-onchain-trace-registry first.",
+      "Local benchmark voucher policy is missing from bridge-manifest.json. Deploy the local benchmark configuration first.",
     );
   }
   return policyId;
-}
-
-function decodeHexToText(hex: string): string {
-  return new TextDecoder().decode(fromHex(hex));
 }
 
 function expectConstr(
@@ -601,198 +504,6 @@ function expectConstr(
   }
 
   return constr;
-}
-
-function encodeEntry(entry: RuntimeTraceRegistryEntry) {
-  return new Constr(0, [entry.voucherHash, fromText(entry.fullDenom)]);
-}
-
-function decodeEntry(value: unknown): RuntimeTraceRegistryEntry {
-  const constr = expectConstr(value, 0);
-  const [voucherHash, fullDenom] = constr.fields;
-  if (typeof voucherHash !== "string" || typeof fullDenom !== "string") {
-    throw new Error("Invalid trace-registry entry fields");
-  }
-
-  return {
-    voucherHash: voucherHash.toLowerCase(),
-    fullDenom: decodeHexToText(fullDenom),
-  };
-}
-
-function encodeShardDatum(datum: RuntimeTraceRegistryShardDatum) {
-  return new Constr(0, [
-    datum.bucketIndex,
-    datum.entries.map((entry) => encodeEntry(entry)),
-  ]);
-}
-
-function decodeShardDatum(value: unknown): RuntimeTraceRegistryShardDatum {
-  const constr = expectConstr(value, 0);
-  const [bucketIndex, entries] = constr.fields;
-  if (typeof bucketIndex !== "bigint" || !Array.isArray(entries)) {
-    throw new Error("Invalid trace-registry shard datum fields");
-  }
-
-  return {
-    bucketIndex,
-    entries: entries.map((entry) => decodeEntry(entry)),
-  };
-}
-
-function encodeDirectoryBucket(
-  bucket: RuntimeTraceRegistryDirectoryBucket,
-) {
-  return new Constr(0, [
-    bucket.bucketIndex,
-    bucket.activeShardName,
-    bucket.archivedShardNames,
-  ]);
-}
-
-function decodeDirectoryBucket(
-  value: unknown,
-): RuntimeTraceRegistryDirectoryBucket {
-  const constr = expectConstr(value, 0);
-  const [bucketIndex, activeShardName, archivedShardNames] = constr.fields;
-  if (
-    typeof bucketIndex !== "bigint" ||
-    typeof activeShardName !== "string" ||
-    !Array.isArray(archivedShardNames) ||
-    !archivedShardNames.every((name) => typeof name === "string")
-  ) {
-    throw new Error("Invalid trace-registry directory bucket fields");
-  }
-
-  return {
-    bucketIndex,
-    activeShardName,
-    archivedShardNames,
-  };
-}
-
-function encodeDirectoryDatum(
-  datum: RuntimeTraceRegistryDirectoryDatum,
-) {
-  return new Constr(0, [
-    datum.buckets.map((bucket) => encodeDirectoryBucket(bucket)),
-  ]);
-}
-
-function decodeDirectoryDatum(
-  value: unknown,
-): RuntimeTraceRegistryDirectoryDatum {
-  const constr = expectConstr(value, 0);
-  const [buckets] = constr.fields;
-  if (!Array.isArray(buckets)) {
-    throw new Error("Invalid trace-registry directory datum buckets");
-  }
-
-  return {
-    buckets: buckets.map((bucket) => decodeDirectoryBucket(bucket)),
-  };
-}
-
-function encodeTraceRegistryDatum(
-  datum: RuntimeTraceRegistryShardDatum | RuntimeTraceRegistryDirectoryDatum,
-  kind: "Shard" | "Directory",
-): string {
-  if (kind === "Shard") {
-    const shard = datum as RuntimeTraceRegistryShardDatum;
-    return Data.to(
-      new Constr(0, [encodeShardDatum(shard)]) as any,
-      undefined,
-      { canonical: true },
-    );
-  }
-
-  const directory = datum as RuntimeTraceRegistryDirectoryDatum;
-  return Data.to(
-    new Constr(1, [encodeDirectoryDatum(directory)]) as any,
-    undefined,
-    { canonical: true },
-  );
-}
-
-function decodeTraceRegistryDirectoryDatum(
-  encodedDatum: string,
-): RuntimeTraceRegistryDirectoryDatum {
-  const decoded = Data.from(encodedDatum);
-  const outer = expectConstr(decoded);
-  if (outer.index !== 1) {
-    throw new Error(
-      "Trace-registry directory UTxO does not contain a directory datum",
-    );
-  }
-
-  return decodeDirectoryDatum(outer.fields[0]);
-}
-
-function decodeTraceRegistryShardDatum(
-  encodedDatum: string,
-  expectedBucketIndex: number,
-): RuntimeTraceRegistryShardDatum {
-  const decoded = Data.from(encodedDatum);
-  const outer = expectConstr(decoded);
-  if (outer.index !== 0) {
-    throw new Error("Trace-registry shard UTxO does not contain a shard datum");
-  }
-  const shard = decodeShardDatum(outer.fields[0]);
-  if (Number(shard.bucketIndex) !== expectedBucketIndex) {
-    throw new Error(
-      `Trace-registry shard datum mismatch: expected bucket ${expectedBucketIndex}, found ${shard.bucketIndex.toString()}`,
-    );
-  }
-
-  return shard;
-}
-
-function encodeTraceRegistryRedeemer(redeemer: TraceRegistryRedeemer): string {
-  if ("InsertTrace" in redeemer) {
-    return Data.to(
-      new Constr(0, [
-        redeemer.InsertTrace.voucher_hash,
-        fromText(redeemer.InsertTrace.full_denom),
-      ]) as any,
-      undefined,
-      { canonical: true },
-    );
-  }
-
-  if ("RolloverInsertTrace" in redeemer) {
-    return Data.to(
-      new Constr(1, [
-        redeemer.RolloverInsertTrace.voucher_hash,
-        fromText(redeemer.RolloverInsertTrace.full_denom),
-        redeemer.RolloverInsertTrace.new_active_shard_name,
-      ]) as any,
-      undefined,
-      { canonical: true },
-    );
-  }
-
-  return Data.to(
-    new Constr(2, [
-      redeemer.AdvanceDirectory.bucket_index,
-      redeemer.AdvanceDirectory.voucher_hash,
-      fromText(redeemer.AdvanceDirectory.full_denom),
-      redeemer.AdvanceDirectory.previous_active_shard_name,
-      redeemer.AdvanceDirectory.new_active_shard_name,
-    ]) as any,
-    undefined,
-    { canonical: true },
-  );
-}
-
-function bucketIndexForHash(voucherHash: string): number {
-  if (!/^[0-9a-f]{64}$/i.test(voucherHash)) {
-    throw new Error(`Invalid voucher hash ${voucherHash}`);
-  }
-  return Number.parseInt(voucherHash[0], 16);
-}
-
-async function computeVoucherHash(fullDenom: string): Promise<string> {
-  return (await hashSha3_256(fromText(fullDenom))).toLowerCase();
 }
 
 function benchmarkSinkAddress(lucid: LucidEvolution): string {
@@ -832,7 +543,7 @@ function loadBenchmarkReferenceScripts(
     deployment.validators.mintTraceRegistryBenchmarkVoucher;
   if (!benchmarkPolicy?.script) {
     throw new Error(
-      "Local benchmark voucher policy script is missing from bridge-manifest.json. Re-run the bridge deployment on feat/cardano-onchain-trace-registry first.",
+      "Local benchmark voucher policy script is missing from bridge-manifest.json. Deploy the local benchmark configuration first.",
     );
   }
   if (!deployment.validators.spendTraceRegistry.script) {
@@ -840,20 +551,10 @@ function loadBenchmarkReferenceScripts(
       "Trace-registry spending validator script is missing from bridge-manifest.json",
     );
   }
-  if (!deployment.validators.mintIdentifier.script) {
-    throw new Error(
-      "Identifier minting policy script is missing from bridge-manifest.json",
-    );
-  }
-
   return {
     spendTraceRegistryValidator: {
       type: "PlutusV3",
       script: deployment.validators.spendTraceRegistry.script,
-    },
-    mintIdentifierPolicy: {
-      type: "PlutusV3",
-      script: deployment.validators.mintIdentifier.script,
     },
     mintTraceRegistryBenchmarkVoucherPolicy: {
       type: "PlutusV3",
@@ -862,86 +563,17 @@ function loadBenchmarkReferenceScripts(
   };
 }
 
-async function loadDirectoryDatum(
-  lucid: LucidEvolution,
-  registry: TraceRegistryConfig,
-): Promise<{ utxo: UTxO; datum: RuntimeTraceRegistryDirectoryDatum }> {
-  const directoryUnit = registry.directory.policyId + registry.directory.name;
-  const utxo = await findUtxoByUnit(lucid, directoryUnit);
-  if (!utxo.datum) {
-    throw new Error("Trace-registry directory UTxO is missing inline datum");
-  }
-
-  return {
-    utxo,
-    datum: decodeTraceRegistryDirectoryDatum(utxo.datum),
-  };
-}
-
-function getDirectoryBucket(
-  directory: RuntimeTraceRegistryDirectoryDatum,
-  bucketIndex: number,
-): RuntimeTraceRegistryDirectoryBucket {
-  const bucket = directory.buckets.find((candidate) =>
-    Number(candidate.bucketIndex) === bucketIndex
-  );
-  if (!bucket) {
-    throw new Error(`Missing trace-registry bucket ${bucketIndex}`);
-  }
-  return bucket;
-}
-
-async function loadShardDatumByUnit(
-  lucid: LucidEvolution,
-  unit: string,
-  expectedBucketIndex: number,
-): Promise<{ utxo: UTxO; datum: RuntimeTraceRegistryShardDatum }> {
-  const utxo = await findUtxoByUnit(lucid, unit);
-  if (!utxo.datum) {
-    throw new Error(`Trace-registry shard ${unit} is missing inline datum`);
-  }
-
-  return {
-    utxo,
-    datum: decodeTraceRegistryShardDatum(utxo.datum, expectedBucketIndex),
-  };
-}
-
-async function loadBucketEntrySet(
-  lucid: LucidEvolution,
-  registry: TraceRegistryConfig,
-  bucket: RuntimeTraceRegistryDirectoryBucket,
-): Promise<Set<string>> {
-  const seen = new Set<string>();
-  const tokenNames = Array.from(
-    new Set([bucket.activeShardName, ...bucket.archivedShardNames]),
-  );
-
-  for (const tokenName of tokenNames) {
-    const shard = await loadShardDatumByUnit(
-      lucid,
-      registry.shardPolicyId + tokenName,
-      Number(bucket.bucketIndex),
-    );
-    for (const entry of shard.datum.entries) {
-      seen.add(entry.voucherHash.toLowerCase());
-    }
-  }
-
-  return seen;
-}
-
-async function chooseBenchmarkTrace(
+function chooseBenchmarkTrace(
   bucketIndex: number,
   runNonce: number,
   insertIndex: number,
   seenHashes: Set<string>,
-): Promise<{ voucherHash: string; fullDenom: string }> {
+): { voucherHash: string; fullDenom: string } {
   for (let attempt = 0; attempt < 100_000; attempt += 1) {
     const fullDenom =
       `transfer/channel-${bucketIndex}/benchmark-${runNonce}-${insertIndex}-${attempt}`;
-    const voucherHash = await computeVoucherHash(fullDenom);
-    if (bucketIndexForHash(voucherHash) !== bucketIndex) {
+    const voucherHash = buildVoucherDenomHashFromFullDenom(fullDenom);
+    if (registrationBucket(voucherHash) !== bucketIndex) {
       continue;
     }
     if (seenHashes.has(voucherHash)) {
@@ -953,62 +585,6 @@ async function chooseBenchmarkTrace(
   throw new Error(
     `Unable to derive a unique benchmark trace for bucket ${bucketIndex}`,
   );
-}
-
-function encodeIdentifierMintRedeemer(utxo: UTxO): string {
-  return Data.to(
-    {
-      transaction_id: utxo.txHash,
-      output_index: BigInt(utxo.outputIndex),
-    },
-    OutputReference,
-  );
-}
-
-async function selectUniqueIdentifierNonce(
-  lucid: LucidEvolution,
-  bucket: RuntimeTraceRegistryDirectoryBucket,
-): Promise<UTxO> {
-  const reserved = new Set(
-    [bucket.activeShardName, ...bucket.archivedShardNames].map((name) =>
-      name.toLowerCase()
-    ),
-  );
-  const walletUtxos = await lucid.wallet().getUtxos();
-
-  for (const utxo of walletUtxos) {
-    const candidateName = await generateIdentifierTokenName({
-      transaction_id: utxo.txHash,
-      output_index: BigInt(utxo.outputIndex),
-    });
-    if (!reserved.has(candidateName.toLowerCase())) {
-      return utxo;
-    }
-  }
-
-  throw new Error(
-    "Unable to derive a fresh trace-registry shard identifier from the selected wallet UTxOs",
-  );
-}
-
-function isLikelyTxSizeError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  const normalized = message.toLowerCase();
-
-  return [
-    "max transaction size",
-    "maximum transaction size",
-    "transaction too large",
-    "max tx size",
-    "tx too large",
-    "maximum transaction size exceeded",
-  ].some((pattern) => normalized.includes(pattern));
-}
-
-async function completeUnsignedTx(
-  tx: TxBuilder,
-) {
-  return await tx.complete({ localUPLCEval: false });
 }
 
 async function submitCompletedTx(
@@ -1040,336 +616,27 @@ async function submitCompletedTx(
   return txHash;
 }
 
-async function prepareInsertContexts(
-  lucid: LucidEvolution,
-  registry: TraceRegistryConfig,
-  voucherHash: string,
-  fullDenom: string,
-): Promise<PreparedInsertContexts> {
-  const bucketIndex = bucketIndexForHash(voucherHash);
-  const { utxo: directoryUtxo, datum: directoryDatum } =
-    await loadDirectoryDatum(lucid, registry);
-  const bucket = getDirectoryBucket(directoryDatum, bucketIndex);
-  const activeShardUnit = registry.shardPolicyId + bucket.activeShardName;
-  const { utxo: activeShardUtxo, datum: activeShardDatum } =
-    await loadShardDatumByUnit(
-      lucid,
-      activeShardUnit,
-      bucketIndex,
-    );
-  const archivedShards = await Promise.all(
-    bucket.archivedShardNames.map(async (name) =>
-      await loadShardDatumByUnit(
-        lucid,
-        registry.shardPolicyId + name,
-        bucketIndex,
-      )
-    ),
-  );
-  const archivedShardWitnessUtxos = archivedShards.map((shard) => shard.utxo);
-
-  const bucketMatches = activeShardDatum.entries
-    .filter((entry) => entry.voucherHash === voucherHash);
-  for (const archivedShard of archivedShards) {
-    bucketMatches.push(
-      ...archivedShard.datum.entries.filter((entry) =>
-        entry.voucherHash === voucherHash
-      ),
-    );
-  }
-  if (bucketMatches.length > 0) {
-    const conflicting = bucketMatches.find((entry) =>
-      entry.fullDenom !== fullDenom
-    );
-    if (conflicting) {
-      throw new Error(
-        `Conflicting bucket trace-registry mapping for hash ${voucherHash}: existing=${conflicting.fullDenom}, incoming=${fullDenom}`,
-      );
-    }
-    throw new Error(
-      `Benchmark trace ${voucherHash} already exists somewhere in the bucket`,
-    );
-  }
-
-  const append: TraceRegistryAppendInsertContext = {
-    kind: "append",
-    directoryUtxo,
-    shardUtxo: activeShardUtxo,
-    archivedShardWitnessUtxos,
-    encodedTraceRegistryRedeemer: encodeTraceRegistryRedeemer({
-      InsertTrace: {
-        voucher_hash: voucherHash,
-        full_denom: fullDenom,
-      },
-    }),
-    encodedUpdatedTraceRegistryDatum: encodeTraceRegistryDatum(
-      {
-        bucketIndex: activeShardDatum.bucketIndex,
-        entries: [
-          ...activeShardDatum.entries,
-          {
-            voucherHash,
-            fullDenom,
-          },
-        ],
-      },
-      "Shard",
-    ),
-  };
-
-  const nonceUtxo = await selectUniqueIdentifierNonce(lucid, bucket);
-  const newActiveShardName = await generateIdentifierTokenName({
-    transaction_id: nonceUtxo.txHash,
-    output_index: BigInt(nonceUtxo.outputIndex),
-  });
-  const updatedDirectory: RuntimeTraceRegistryDirectoryDatum = {
-    buckets: directoryDatum.buckets.map((candidate) =>
-      Number(candidate.bucketIndex) === bucketIndex
-        ? {
-          bucketIndex: candidate.bucketIndex,
-          activeShardName: newActiveShardName,
-          archivedShardNames: [
-            ...candidate.archivedShardNames,
-            candidate.activeShardName,
-          ],
-        }
-        : candidate
-    ),
-  };
-
-  const rollover: TraceRegistryRolloverInsertContext = {
-    kind: "rollover",
-    directoryUtxo,
-    shardUtxo: activeShardUtxo,
-    archivedShardWitnessUtxos,
-    nonceUtxo,
-    encodedTraceRegistryDirectoryRedeemer: encodeTraceRegistryRedeemer({
-      AdvanceDirectory: {
-        bucket_index: BigInt(bucketIndex),
-        voucher_hash: voucherHash,
-        full_denom: fullDenom,
-        previous_active_shard_name: bucket.activeShardName,
-        new_active_shard_name: newActiveShardName,
-      },
-    }),
-    encodedUpdatedTraceRegistryDirectoryDatum: encodeTraceRegistryDatum(
-      updatedDirectory,
-      "Directory",
-    ),
-    encodedTraceRegistryRedeemer: encodeTraceRegistryRedeemer({
-      RolloverInsertTrace: {
-        voucher_hash: voucherHash,
-        full_denom: fullDenom,
-        new_active_shard_name: newActiveShardName,
-      },
-    }),
-    encodedArchivedTraceRegistryDatum: encodeTraceRegistryDatum(
-      activeShardDatum,
-      "Shard",
-    ),
-    encodedNewActiveTraceRegistryDatum: encodeTraceRegistryDatum(
-      {
-        bucketIndex: BigInt(bucketIndex),
-        entries: [
-          {
-            voucherHash,
-            fullDenom,
-          },
-        ],
-      },
-      "Shard",
-    ),
-    newActiveTraceRegistryShardTokenUnit: registry.shardPolicyId +
-      newActiveShardName,
-    encodedMintIdentifierRedeemer: encodeIdentifierMintRedeemer(nonceUtxo),
-  };
-
-  return { append, rollover };
-}
-
-function buildAppendTx(
-  lucid: LucidEvolution,
-  references: BenchmarkReferenceScripts,
-  traceRegistryAddress: string,
-  sinkAddress: string,
-  benchmarkTokenUnit: string,
-  update: TraceRegistryAppendInsertContext,
-): TxBuilder {
-  return lucid
-    .newTx()
-    .readFrom([update.directoryUtxo, ...update.archivedShardWitnessUtxos])
-    .attach.SpendingValidator(references.spendTraceRegistryValidator)
-    .attach.MintingPolicy(references.mintTraceRegistryBenchmarkVoucherPolicy)
-    .collectFrom([update.shardUtxo], update.encodedTraceRegistryRedeemer)
-    .mintAssets(
-      {
-        [benchmarkTokenUnit]: BENCHMARK_VOUCHER_AMOUNT,
-      },
-      Data.void(),
+async function loadHashes(lucid: LucidEvolution, deployment: DeploymentInfo) {
+  const policy = deployment.validators.mintVoucher.scriptHash;
+  const benchmark = benchmarkVoucherPolicyId(deployment);
+  const hashes: string[] = [];
+  for (
+    const output of await lucid.utxosAt(
+      deployment.validators.voucherMetadata.address,
     )
-    .pay.ToContract(
-      traceRegistryAddress,
-      {
-        kind: "inline",
-        value: update.encodedUpdatedTraceRegistryDatum,
-      },
-      {
-        ...update.shardUtxo.assets,
-      },
-    )
-    .pay.ToAddress(sinkAddress, {
-      lovelace: BENCHMARK_SINK_LOVELACE,
-      [benchmarkTokenUnit]: BENCHMARK_VOUCHER_AMOUNT,
-    });
-}
-
-function buildRolloverTx(
-  lucid: LucidEvolution,
-  references: BenchmarkReferenceScripts,
-  traceRegistryAddress: string,
-  sinkAddress: string,
-  benchmarkTokenUnit: string,
-  update: TraceRegistryRolloverInsertContext,
-): TxBuilder {
-  return lucid
-    .newTx()
-    .readFrom(update.archivedShardWitnessUtxos)
-    .attach.SpendingValidator(references.spendTraceRegistryValidator)
-    .attach.MintingPolicy(references.mintIdentifierPolicy)
-    .attach.MintingPolicy(references.mintTraceRegistryBenchmarkVoucherPolicy)
-    .collectFrom(
-      [update.directoryUtxo],
-      update.encodedTraceRegistryDirectoryRedeemer,
-    )
-    .collectFrom([update.shardUtxo], update.encodedTraceRegistryRedeemer)
-    .collectFrom([update.nonceUtxo], Data.void())
-    .mintAssets(
-      {
-        [update.newActiveTraceRegistryShardTokenUnit]: 1n,
-      },
-      update.encodedMintIdentifierRedeemer,
-    )
-    .mintAssets(
-      {
-        [benchmarkTokenUnit]: BENCHMARK_VOUCHER_AMOUNT,
-      },
-      Data.void(),
-    )
-    .pay.ToContract(
-      traceRegistryAddress,
-      {
-        kind: "inline",
-        value: update.encodedUpdatedTraceRegistryDirectoryDatum,
-      },
-      {
-        ...update.directoryUtxo.assets,
-      },
-    )
-    .pay.ToContract(
-      traceRegistryAddress,
-      {
-        kind: "inline",
-        value: update.encodedArchivedTraceRegistryDatum,
-      },
-      {
-        ...update.shardUtxo.assets,
-      },
-    )
-    .pay.ToContract(
-      traceRegistryAddress,
-      {
-        kind: "inline",
-        value: update.encodedNewActiveTraceRegistryDatum,
-      },
-      {
-        [update.newActiveTraceRegistryShardTokenUnit]: 1n,
-      },
-    )
-    .pay.ToAddress(sinkAddress, {
-      lovelace: BENCHMARK_SINK_LOVELACE,
-      [benchmarkTokenUnit]: BENCHMARK_VOUCHER_AMOUNT,
-    });
-}
-
-async function submitBenchmarkInsert(
-  lucid: LucidEvolution,
-  registry: TraceRegistryConfig,
-  references: BenchmarkReferenceScripts,
-  benchmarkPolicyId: string,
-  voucherHash: string,
-  fullDenom: string,
-): Promise<{ txHash: string; rollover: boolean }> {
-  await refreshWalletFromNodeLiveUtxos(lucid);
-  const benchmarkTokenUnit = benchmarkPolicyId + voucherHash;
-  const sinkAddress = benchmarkSinkAddress(lucid);
-  const { append, rollover } = await prepareInsertContexts(
-    lucid,
-    registry,
-    voucherHash,
-    fullDenom,
-  );
-
-  const appendTx = buildAppendTx(
-    lucid,
-    references,
-    registry.address,
-    sinkAddress,
-    benchmarkTokenUnit,
-    append,
-  );
-
-  const maxTxSize = requireMaxTxSize(lucid.config().protocolParameters);
-
-  try {
-    // Complete the append path exactly once. Re-completing the same builder can
-    // mutate coin-selection/witness state and makes the benchmark harder to
-    // reason about when diagnosing live validator failures.
-    const completedAppendTx = await completeUnsignedTx(appendTx);
-    const unsignedSize = completedAppendTx.toCBOR().length / 2;
-
-    if (
-      unsignedSize <
-        maxTxSize - TRACE_REGISTRY_TX_SIZE_HEADROOM_BYTES
-    ) {
-      const txHash = await submitCompletedTx(
-        lucid,
-        completedAppendTx,
-        `BenchmarkTraceInsert ${voucherHash.slice(0, 8)}`,
-      );
-      await waitForBenchmarkStateToBeSpendable(
-        lucid,
-        registry.shardPolicyId + getDirectoryBucket(
-          (await loadDirectoryDatum(lucid, registry)).datum,
-          bucketIndexForHash(voucherHash),
-        ).activeShardName,
-      );
-      return { txHash, rollover: false };
-    }
-  } catch (error) {
-    if (!isLikelyTxSizeError(error)) {
-      throw error;
+  ) {
+    for (const unit of Object.keys(output.assets)) {
+      if (!unit.startsWith(policy)) continue;
+      const name = parseVoucherAssetName(unit.slice(policy.length));
+      if (name?.kind === "reference_nft") hashes.push(name.voucherDenomHash);
     }
   }
-
-  const rolloverTx = buildRolloverTx(
-    lucid,
-    references,
-    registry.address,
-    sinkAddress,
-    benchmarkTokenUnit,
-    rollover,
-  );
-  const completedRolloverTx = await completeUnsignedTx(rolloverTx);
-  const txHash = await submitCompletedTx(
-    lucid,
-    completedRolloverTx,
-    `BenchmarkTraceRollover ${voucherHash.slice(0, 8)}`,
-  );
-  await waitForBenchmarkStateToBeSpendable(
-    lucid,
-    rollover.newActiveTraceRegistryShardTokenUnit,
-  );
-  return { txHash, rollover: true };
+  for (const output of await lucid.utxosAt(benchmarkSinkAddress(lucid))) {
+    for (const unit of Object.keys(output.assets)) {
+      if (unit.startsWith(benchmark)) hashes.push(unit.slice(benchmark.length));
+    }
+  }
+  return hashes;
 }
 
 async function main() {
@@ -1389,57 +656,88 @@ async function main() {
   const registry = getTraceRegistryConfig(deployment);
   const benchmarkPolicyId = benchmarkVoucherPolicyId(deployment);
   const references = loadBenchmarkReferenceScripts(deployment);
-  const { datum: directory } = await loadDirectoryDatum(lucid, registry);
-  const initialBucket = getDirectoryBucket(directory, bucket);
-  const seenHashes = await loadBucketEntrySet(lucid, registry, initialBucket);
-  const runNonce = Date.now();
-  const results: BenchmarkInsertResult[] = [];
-
-  console.error(
-    `Running local trace-registry benchmark inserts on bucket ${bucket} (${inserts} inserts, existing entries ${seenHashes.size})`,
+  const directory = await findUtxoByUnit(
+    lucid,
+    registry.directory.policyId + registry.directory.name,
   );
-
-  for (let insertIndex = 1; insertIndex <= inserts; insertIndex += 1) {
-    const { voucherHash, fullDenom } = await chooseBenchmarkTrace(
+  const inner = expectConstr(Data.from(directory.datum!), 1).fields[0];
+  const buckets = expectConstr(inner, 0).fields[0];
+  if (!Array.isArray(buckets)) {
+    throw new Error("Invalid registration directory");
+  }
+  const entry = expectConstr(buckets[bucket], 0);
+  if (entry.fields.length !== 2 || entry.fields[0] !== BigInt(bucket)) {
+    throw new Error("Expected a registration set deployment");
+  }
+  const unit = registry.shardPolicyId + entry.fields[1];
+  const registrations = new VoucherRegistrations();
+  const seen = new Set(await loadHashes(lucid, deployment));
+  const results = [];
+  const nonce = Date.now();
+  for (let insertIndex = 1; insertIndex <= inserts; insertIndex++) {
+    const { voucherHash, fullDenom } = chooseBenchmarkTrace(
       bucket,
-      runNonce,
+      nonce,
       insertIndex,
-      seenHashes,
+      seen,
     );
-    console.error(
-      `Insert ${insertIndex}/${inserts}: voucherHash=${voucherHash} fullDenom=${fullDenom}`,
-    );
-    const { txHash, rollover } = await submitBenchmarkInsert(
-      lucid,
-      registry,
-      references,
-      benchmarkPolicyId,
+    const shard = await findUtxoByUnit(lucid, unit);
+    const root = expectConstr(Data.from(shard.datum!), 0).fields[0];
+    if (typeof root !== "string") {
+      throw new Error("Expected a registration root");
+    }
+    const proof = await registrations.prepare(
       voucherHash,
-      fullDenom,
+      root,
+      () => Promise.resolve([...seen]),
     );
-    seenHashes.add(voucherHash);
-    console.error(
-      `Insert ${insertIndex}/${inserts} confirmed in tx ${txHash}${
-        rollover ? " (rollover)" : ""
-      }`,
+    const redeemer = Data.to<Data>(
+      new Constr<Data>(0, [
+        voucherHash,
+        fromText(fullDenom),
+        proof.emptyLevels,
+        proof.siblings,
+      ]),
+      undefined,
+      { canonical: true },
     );
+    const token = benchmarkPolicyId + voucherHash;
+    const tx = lucid.newTx().readFrom([directory])
+      .attach.SpendingValidator(references.spendTraceRegistryValidator)
+      .attach.MintingPolicy(references.mintTraceRegistryBenchmarkVoucherPolicy)
+      .collectFrom([shard], redeemer)
+      .mintAssets({ [token]: BENCHMARK_VOUCHER_AMOUNT }, Data.void())
+      .pay.ToContract(registry.address, {
+        kind: "inline",
+        value: Data.to(new Constr(0, [proof.root])),
+      }, shard.assets)
+      .pay.ToAddress(benchmarkSinkAddress(lucid), {
+        lovelace: BENCHMARK_SINK_LOVELACE,
+        [token]: BENCHMARK_VOUCHER_AMOUNT,
+      });
+    const completed = await tx.complete({ localUPLCEval: false });
+    const bytes = completed.toCBOR().length / 2;
+    if (bytes > requireMaxTxSize(lucid.config().protocolParameters)) {
+      throw new Error("Registration exceeds transaction size limit");
+    }
+    const txHash = await submitCompletedTx(
+      lucid,
+      completed,
+      "Register benchmark voucher",
+    );
+    await waitForBenchmarkStateToBeSpendable(lucid, unit, txHash);
+    seen.add(voucherHash);
     results.push({
       insertIndex,
       voucherHash,
       fullDenom,
       bucket,
       txHash,
-      rollover,
+      bytes,
+      redeemerBytes: redeemer.length / 2,
     });
   }
-
-  const output = {
-    bucket,
-    inserts,
-    benchmarkPolicyId,
-    results,
-  };
-  console.log(JSON.stringify(output, null, json ? 2 : 0));
+  console.log(JSON.stringify({ bucket, inserts, results }, null, json ? 2 : 0));
 }
 
 main().catch((error) => {

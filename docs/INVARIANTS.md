@@ -60,21 +60,7 @@ Paths beginning `lib/` or `validators/` are relative to `cardano/onchain`.
   - [Connection Root Updates](#connection-root-updates)
   - [Channel Root Updates](#channel-root-updates)
   - [Packet Root Updates](#packet-root-updates)
-- [Trace Registry Append](#trace-registry-append)
-  - [Valid Append Transition](#valid-append-transition)
-  - [Append Voucher Mint Coupling](#append-voucher-mint-coupling)
-  - [Bucket Correctness](#bucket-correctness)
-  - [Active-Shard Duplicate Detection](#active-shard-duplicate-detection)
-  - [Archived-Shard Duplicate Detection](#archived-shard-duplicate-detection)
-  - [Active Shard Authority](#active-shard-authority)
-  - [Bounded Registry Capacity](#bounded-registry-capacity)
-- [Trace Registry Rollover](#trace-registry-rollover)
-  - [Valid Rollover Transition](#valid-rollover-transition)
-  - [Directory Bucket Isolation](#directory-bucket-isolation)
-  - [Archived Shard Preservation](#archived-shard-preservation)
-  - [New Active Shard Freshness](#new-active-shard-freshness)
-  - [Rollover Voucher Mint Coupling](#rollover-voucher-mint-coupling)
-  - [Append Rollover Lookup Model](#append-rollover-lookup-model)
+- [Voucher Registration](#voucher-registration)
 - [Shutdown And Compatible Redeployment](#shutdown-and-compatible-redeployment)
 - [Commitment And Wire Compatibility](#commitment-and-wire-compatibility)
 - [Probabilistic Cardano Client](#probabilistic-cardano-client)
@@ -176,10 +162,8 @@ The original property and regression groups include:
   `cardano/onchain/validators/verifying_proof_contract.test.ak`;
 - HostState root-transition checks in
   `cardano/onchain/validators/host_state_stt.test.ak`;
-- trace-registry append transitions in
-  `cardano/onchain/validators/trace_registry.test.ak`;
-- trace-registry rollover transitions in
-  `cardano/onchain/validators/trace_registry_rollover.test.ak`.
+- voucher registration proofs in
+  `cardano/onchain/validators/trace_registry.test.ak`.
 
 Additional suites cover packet lanes, staged Tendermint verification, upgrades,
 shutdown and compatible redeployment. Their sources are listed with the
@@ -766,8 +750,8 @@ the input datum to already contain the receipt. They check these invariants:
   receipts, and acknowledgements. An unordered receive may fill the final two
   remaining entries; the next receive fails closed before permanent history
   can make the channel datum too large for the ledger.
-- A sink-chain RecvPacket voucher mint can be coupled to the trace-registry
-  append that proves the new voucher denom trace.
+- A sink-chain RecvPacket voucher mint can be coupled to the registration
+  proof for the new voucher.
 
 The atomic receive transaction fixture executes the real receive marker policy
 and HostState validator over the same inputs, outputs, and redeemers. This
@@ -1090,7 +1074,7 @@ They check these invariants:
 - The display `name` must be derived from the base denomination.
 - The display `ticker` must be derived from the base denomination.
 - The display `description` must include the exact full denom trace.
-- The non-display `fullDenom` field must match the trace-registry full denom.
+- The non-display `fullDenom` field must match the full denom in the mint.
 - The embedded voucher policy id must match the voucher minting policy.
 - The metadata output must carry the canonical CIP-67 reference NFT for the
   same denom hash.
@@ -1110,14 +1094,14 @@ module callback redeemer, and trace-registry redeemer. It then runs both the
 `minting_voucher` policy and the `trace_registry` spend validator against that
 same transaction fixture. It checks these invariants:
 
-- The first voucher mint and trace-registry append are accepted together for
+- The first voucher mint and registration proof are accepted together for
   the same full denom.
-- The trace registry update commits the same voucher hash and full denom that
-  the voucher policy checks.
+- The registration proof inserts the hash of the full denom checked by the
+  voucher policy.
 - The transaction fixture contains the registry output that the registry
   validator requires, rather than only carrying a witness redeemer for the mint
   policy.
-- A first-seen voucher mint with a valid trace-registry append but wrong
+- A first-seen voucher mint with a valid registration proof but wrong
   human-readable CIP-68 metadata is rejected by the voucher policy in the same
   transaction fixture.
 
@@ -1136,9 +1120,7 @@ invariant:
 - A repeated mint or refund must reference exactly one immutable CIP-68
   reference NFT whose token name, script address, and canonical datum match the
   voucher hash and full denom.
-- Existing mapping proofs do not depend on the trace-registry directory or its
-  archived shards, so later registry admission exhaustion cannot strand
-  existing voucher funds.
+- Existing mapping proofs do not depend on the registration directory or bucket roots.
 
 ## Verifying Proof
 
@@ -1329,214 +1311,25 @@ The mutations check these invariants:
   updates with a counterparty or connection rebind.
 - A packet update committed under the wrong packet key is rejected.
 
-## Trace Registry Append
+## Voucher Registration
 
-Historical scenario suffixes:
+The `contract.trace.register` properties exercise the first issuance of a
+voucher. The registration validator authenticates the directory by its
+identifier and address. It uses the first four bits of the voucher hash to
+select the bucket token. The continuing output must retain that token and
+at least the original ADA.
 
-- `contract.trace.append.valid`
-- `contract.trace.append.invalid_missing_voucher_mint`
-- `contract.trace.append.invalid_wrong_bucket`
-- `contract.trace.append.invalid_duplicate_active_hash`
-- `contract.trace.append.invalid_duplicate_archived_hash`
-- `contract.trace.append.invalid_inactive_shard`
+The proof must establish absence in the spent root. Inserting the voucher
+hash must produce the exact continuing root. A duplicate registration,
+a changed sibling, an invalid path length or a different output root fails.
+The compact proof must give the same result as the full 64-level path.
+The independent reference calculation in
+`migration_budget_equivalence_registration` checks this across skip lengths.
 
-### Valid Append Transition
-
-Covered by `contract.trace.append.valid`.
-
-The append property constructs a valid active-shard append transaction and
-requires the shard-side validator to accept it. The valid transition must
-satisfy these invariants:
-
-- The spent shard is the active shard named by the registry directory bucket.
-- The shard bucket index matches the voucher hash bucket.
-- The updated shard contains exactly the previous entries plus the newly
-  inserted trace entry.
-- The inserted trace entry uses the expected `voucher_hash` and `full_denom`.
-- The transaction includes the registry directory as a reference input.
-- The transaction mints the matching CIP-67 user voucher asset under the
-  production voucher policy.
-
-### Append Voucher Mint Coupling
-
-Covered by `contract.trace.append.invalid_missing_voucher_mint`.
-
-The mutation replaces the expected voucher mint with an unrelated voucher asset.
-The append must be rejected, checking these invariants:
-
-- A trace append must be coupled to the voucher mint for the same voucher hash.
-- A registry write cannot be authorized by an arbitrary voucher-policy mint.
-
-### Bucket Correctness
-
-Covered by `contract.trace.append.invalid_wrong_bucket`.
-
-The mutation spends and updates a shard whose bucket does not match the voucher
-hash bucket. The append must be rejected, checking these invariants:
-
-- A trace entry may only be inserted into the bucket derived from its voucher
-  hash.
-- A valid voucher mint cannot authorize insertion into the wrong shard bucket.
-
-### Active-Shard Duplicate Detection
-
-Covered by `contract.trace.append.invalid_duplicate_active_hash`.
-
-The mutation starts from an active shard that already contains the inserted
-voucher hash. The append must be rejected, checking these invariants:
-
-- The active shard cannot contain duplicate voucher hashes.
-- Re-appending an already registered trace is rejected.
-
-### Archived-Shard Duplicate Detection
-
-Covered by `contract.trace.append.invalid_duplicate_archived_hash`.
-
-The mutation provides an archived shard reference containing the inserted
-voucher hash. The append must be rejected, checking these invariants:
-
-- A voucher hash cannot be reinserted if it already exists in an archived shard.
-- Duplicate detection covers historical shards listed by the directory, not only
-  the active shard.
-
-### Active Shard Authority
-
-Covered by `contract.trace.append.invalid_inactive_shard`.
-
-The mutation spends an archived shard while the directory names a different
-active shard. The append must be rejected, checking these invariants:
-
-- Only the currently active shard for a bucket may be appended.
-- Archived shards cannot be mutated through the append path.
-
-### Bounded Registry Capacity
-
-Covered by
-`trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_at_entry_limit`,
-`trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_near_byte_limit`,
-`trace_registry_capacity.test.trace_registry_capacity_accepts_exact_entry_and_denom_limits`,
-`trace_registry_capacity.test.trace_registry_capacity_rejects_oversized_denom_and_shard`,
-and
-`trace_registry_capacity.test.trace_registry_capacity_rejects_ninth_archive_and_ninth_hop`.
-
-These boundary fixtures check these invariants:
-
-- A full denom is at most 256 UTF-8 bytes and contains at most eight trace hops.
-- A shard contains at most 32 entries and its encoded datum is at most 3,072
-  bytes.
-- A bucket lists at most eight archived shards, while the directory contains at
-  most 16 unique bucket indices and at most 6,144 encoded bytes.
-- A first-seen append remains within execution budget while checking all eight
-  maximally populated archived shards.
-- The ninth archive is rejected as new-denomination admission exhaustion; it is
-  not a condition required by existing voucher mapping proofs.
-
-## Trace Registry Rollover
-
-Historical scenario suffixes:
-
-- `contract.trace.rollover.valid`
-- `contract.trace.rollover.invalid_non_target_bucket_changed`
-- `contract.trace.rollover.invalid_old_shard_not_preserved`
-- `contract.trace.rollover.invalid_new_shard_not_exact_entry`
-- `contract.trace.rollover.invalid_missing_voucher_mint`
-- `model.trace.append_rollover_lookup`
-
-### Valid Rollover Transition
-
-Covered by `contract.trace.rollover.valid`.
-
-The rollover property constructs a near-production rollover transaction and
-requires both the shard-side and directory-side validators to accept it. The
-valid transition must satisfy these invariants:
-
-- Exactly one target directory bucket moves from the previous active shard to a
-  new active shard.
-- The previous active shard is archived under the target bucket.
-- The previous active shard output is preserved byte-for-byte as the archived
-  shard output.
-- The new active shard is fresh and contains exactly the newly inserted trace
-  entry.
-- The inserted trace entry uses the expected `voucher_hash` and `full_denom`.
-- The transaction mints the new active shard NFT.
-- The transaction includes the matching voucher mint that authorizes the trace
-  registry write.
-- The previous active shard is itself within capacity, and appending the new
-  entry would cross either its count or encoded-byte limit.
-- The directory-side `AdvanceDirectory` redeemer and shard-side
-  `RolloverInsertTrace` redeemer agree on bucket, voucher hash, full denom, old
-  active shard, and new active shard.
-
-### Directory Bucket Isolation
-
-Covered by `contract.trace.rollover.invalid_non_target_bucket_changed`.
-
-The mutation changes only an unrelated non-target bucket. The rollover must be
-rejected, checking these invariants:
-
-- Rollover may modify only the target bucket.
-- Non-target buckets must remain byte-for-byte unchanged.
-- A valid target bucket transition cannot hide unrelated directory drift.
-
-### Archived Shard Preservation
-
-Covered by `contract.trace.rollover.invalid_old_shard_not_preserved`.
-
-The mutation changes the archived copy of the previous active shard. The
-rollover must be rejected, checking these invariants:
-
-- The archived shard must preserve the previous active shard contents exactly.
-- Existing trace entries cannot be dropped, replaced, or rewritten during
-  rollover.
-- Rollover cannot use archiving as a path to mutate historical trace data.
-
-### New Active Shard Freshness
-
-Covered by `contract.trace.rollover.invalid_new_shard_not_exact_entry`.
-
-The mutation adds an extra old entry to the new active shard. The rollover must
-be rejected, checking these invariants:
-
-- The new active shard must contain exactly the newly inserted trace entry.
-- The new active shard cannot inherit old shard entries.
-- Rollover cannot duplicate or carry forward unrelated registry entries into
-  the fresh shard.
-
-### Rollover Voucher Mint Coupling
-
-Covered by `contract.trace.rollover.invalid_missing_voucher_mint`.
-
-The mutation removes the matching voucher mint while leaving the new shard NFT
-mint. The rollover must be rejected, checking these invariants:
-
-- A rollover registry write must be coupled to a matching voucher mint.
-- Minting only the new active shard NFT is not sufficient authorization.
-- The trace registry cannot be written arbitrarily without the corresponding
-  voucher asset flow.
-
-`trace_registry_rollover.test.trace_registry_rollover_insert_rejects_before_shard_capacity`
-also checks that callers cannot force early rollovers to create cheap empty
-archives.
-
-### Append Rollover Lookup Model
-
-Covered by `model.trace.append_rollover_lookup`.
-
-The model property starts one entry below the shard count limit, appends an
-existing trace entry to reach that limit, rolls the bucket to a new active shard
-containing a newly inserted trace entry, and then performs lookup-style
-assertions across the active and archived shard sets. It also runs the
-shard-side and directory-side rollover validators for the rollover step. It
-checks these invariants:
-
-- A trace entry appended before rollover remains discoverable after the old
-  active shard becomes archived.
-- The trace entry inserted during rollover is discoverable in the new active
-  shard.
-- The modeled directory after rollover matches the validator-accepted updated
-  directory.
-- Rollover preserves historical lookup reachability instead of replacing the
-  old active shard with only the new entry.
+The denomination must hash to the voucher identifier. The transaction must
+mint both the matching user tokens and exactly one reference NFT. Only local
+benchmark deployments enable the synthetic marker policy. The denomination
+limits are tested in `trace_registry_capacity.test.ak`.
 
 ## Shutdown And Compatible Redeployment
 
@@ -1664,7 +1457,7 @@ the full production Cardano-to-Injective lifecycle.
 - Add execution-coverage feedback and a retained corpus of cases that reach new
   behavior. The scheduled campaign currently samples fresh random histories.
 - Extend randomized compiled funds histories to ordered and multiple channels
-  and first-seen voucher registration with trace-registry rollover. Existing
+  and concurrent first registrations in one bucket. Existing
   fixed packet-lane tests already exercise first-seen registration and returns.
 - Exercise client creation, updates and misbehaviour together with packet
   histories rather than supplying an authenticated counterparty reference state.

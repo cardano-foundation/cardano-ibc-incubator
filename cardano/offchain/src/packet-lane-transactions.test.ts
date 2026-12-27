@@ -1,3 +1,5 @@
+import { VoucherRegistrations } from "../../../packages/cardano-ibc-tx-builder-runtime/src/voucherRegistration.ts";
+import { ICS23MerkleTree } from "../../../packages/cardano-ibc-tx-builder-runtime/src/ics23MerkleTree.ts";
 import pair from "../scripts/fixtures/acknowledgement-pair.json" with {
   type: "json",
 };
@@ -2251,15 +2253,27 @@ for (const firstSeen of [false, true]) {
           record(
             Array.from(
               { length: 16 },
-              (_, index) => record(BigInt(index), name(index), []),
+              (_, index) => record(BigInt(index), name(index)),
             ),
           ),
         )),
       );
+      // Exercise a nonempty proof beyond the previous 288-entry limit.
+      const prior = Array.from(
+        { length: 1024 },
+        (_, i) => token[8] + i.toString(16).padStart(55, "0"),
+      );
+      const tree = new ICS23MerkleTree();
+      for (const hash of prior) tree.set(hash.toUpperCase(), "01");
+      const proof = await new VoucherRegistrations().prepare(
+        token.slice(8),
+        tree.getRoot(),
+        () => Promise.resolve(prior),
+      );
       const shard = f.seed(address, {
         lovelace: 10_000_000n,
         [policy + name(bucket)]: 1n,
-      }, encode(variant(0, record(BigInt(bucket), []))));
+      }, encode(variant(0, tree.getRoot())));
       const reference = f.seed(
         address,
         { lovelace: 100_000_000n },
@@ -2271,15 +2285,16 @@ for (const firstSeen of [false, true]) {
         shard,
         reference,
         address,
-        updated: encode(
+        updated: encode(variant(0, proof.root)),
+        redeemer: encode(
           variant(
             0,
-            record(BigInt(bucket), [
-              record(token.slice(8), fromText(fullDenom)),
-            ]),
+            token.slice(8),
+            fromText(fullDenom),
+            proof.emptyLevels,
+            proof.siblings,
           ),
         ),
-        redeemer: encode(variant(0, token.slice(8), fromText(fullDenom))),
       };
     }
     const timeout = BigInt(f.emulator.now() + 3_600_000) * 1_000_000n;

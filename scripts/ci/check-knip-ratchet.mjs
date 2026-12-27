@@ -21,8 +21,6 @@ const scopes = [
 
 const allowed = new Set([
   'gateway:src/api/api.dto.ts:exports:Coin',
-  'gateway:src/query/services/denom-trace.service.ts:types:TraceRegistryShardStats',
-  'gateway:src/query/services/denom-trace.service.ts:types:TraceRegistrySimulationSample',
   'gateway:src/shared/helpers/acknowledgement.ts:exports:acknowledgementBytesFromResponse',
   'gateway:src/shared/helpers/cip68-voucher-metadata.ts:exports:VOUCHER_METADATA_VERSION',
   'gateway:src/shared/helpers/cip68-voucher-metadata.ts:exports:decodeVoucherCip68MetadataDatum',
@@ -90,8 +88,6 @@ const allowed = new Set([
   'gateway:src/shared/types/port/ibc_module_redeemer.ts:types:IBCModulePacketData',
   'gateway:src/shared/types/schema-fragments.ts:exports:createIcs23LeafOpSchema',
   'gateway:src/shared/types/schema-fragments.ts:exports:createProofSpecSchema',
-  'gateway:src/shared/types/trace-registry.ts:types:TraceRegistryEntry',
-  'gateway:src/shared/types/trace-registry.ts:types:TraceRegistryRedeemer',
   'gateway:src/tx/dto/packet/send-packet-operator.dto.ts:types:Coin',
   'gateway:src/tx/tx-events.service.ts:types:GatewayEventAttribute',
   'gateway:src/tx/tx-operation-runner.service.ts:types:CompletedUnsignedTx',
