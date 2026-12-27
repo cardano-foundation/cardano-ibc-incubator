@@ -47,7 +47,7 @@ async function main() {
     return result;
   };
   const validators = input.deployment.validators;
-  for (const name of ['mintIdentifier', 'mintVoucher', 'mintPort', 'verifyProof']) validators[name] = {};
+  for (const name of ['mintVoucher', 'mintPort', 'verifyProof']) validators[name] = {};
   validators.spendChannel.refValidator = Object.fromEntries(
     ['chan_open_ack', 'chan_open_confirm', 'chan_close_confirm', 'chan_close_init', 'recv_packet', 'prune_packet_history', 'acknowledge_packet', 'send_packet', 'timeout_packet'].map((name) => [name, {}]),
   );

@@ -127,6 +127,7 @@ describe('LucidService channel open confirm wiring', () => {
     const service = new LucidService({} as any, {} as any, configService as any);
     const referenceScriptOutRefs = (service as any).referenceScriptOutRefs;
 
+    expect(referenceScriptOutRefs).not.toHaveProperty('mintIdentifier');
     expect(referenceScriptOutRefs.channelOpenConfirm).toEqual(
       deploymentConfig.validators.spendChannel.refValidator.chan_open_confirm.refUtxo,
     );

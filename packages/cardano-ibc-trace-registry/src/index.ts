@@ -1,16 +1,15 @@
 import {
   buildIbcDenomHashFromFullDenom,
+  buildVoucherAssetId,
   buildVoucherDenomHashFromFullDenom,
   buildVoucherUserTokenNameFromDenomHash,
   decodeVoucherCip68MetadataDatum,
   decodeVerifiedVoucherCip68MetadataDatum,
-  deriveVoucherPresentation,
   deriveVoucherReferenceAssetId,
   parseVoucherAssetName,
   splitFullDenomTrace,
   type Cip68VoucherMetadata,
   type LucidDataModule,
-  VOUCHER_DENOM_HASH_HEX_LENGTH,
 } from './voucher';
 
 export {
@@ -203,36 +202,30 @@ function buildNativeAssetTrace(
   };
 }
 
-async function mapVoucherTrace(
-  assetId: string,
-  hash: string,
-  fullDenom: string,
-  metadata: Cip68VoucherMetadata | null,
-  voucherPolicyId: string,
-): Promise<CardanoAssetDenomTrace> {
-  const trace = splitFullDenomTrace(fullDenom);
-  const presentation = deriveVoucherPresentation(fullDenom, trace.baseDenom);
-  const voucherTokenName = buildVoucherUserTokenNameFromDenomHash(hash);
-
+function mapVoucherTrace(
+  entry: TraceRegistryEntry & { metadata: Cip68VoucherMetadata },
+): CardanoAssetDenomTrace {
+  const { metadata, voucher_hash } = entry;
+  const { path, baseDenom, fullDenom, voucherTokenName, voucherPolicyId, ibcDenomHash } = metadata.extra;
   return {
-    assetId,
+    assetId: buildVoucherAssetId(voucherPolicyId, voucherTokenName),
     kind: 'ibc_voucher',
-    path: trace.path,
-    baseDenom: trace.baseDenom,
+    path,
+    baseDenom,
     fullDenom,
     voucherTokenName,
-    cip68ReferenceAssetId: deriveVoucherReferenceAssetId(voucherPolicyId, hash),
+    cip68ReferenceAssetId: deriveVoucherReferenceAssetId(voucherPolicyId, voucher_hash),
     voucherPolicyId,
-    ibcDenomHash: buildIbcDenomHashFromFullDenom(fullDenom),
-    displayName: metadata?.name ?? presentation.displayName,
-    displaySymbol: metadata?.ticker ?? presentation.displaySymbol,
-    displayDescription: metadata?.description ?? presentation.displayDescription,
-    description: metadata?.description ?? presentation.displayDescription,
-    ticker: metadata?.ticker ?? presentation.displaySymbol,
-    decimals: metadata?.decimals ?? null,
-    url: metadata?.url ?? null,
-    logo: metadata?.logo ?? null,
-    metadataVersion: metadata?.version ?? null,
+    ibcDenomHash,
+    displayName: metadata.name,
+    displaySymbol: metadata.ticker,
+    displayDescription: metadata.description,
+    description: metadata.description,
+    ticker: metadata.ticker,
+    decimals: metadata.decimals ?? null,
+    url: metadata.url ?? null,
+    logo: metadata.logo ?? null,
+    metadataVersion: metadata.version,
   };
 }
 
@@ -495,13 +488,7 @@ export function createTraceRegistryClient(
       );
     }
 
-    return await mapVoucherTrace(
-      parsed.assetId,
-      entry.voucher_hash,
-      entry.full_denom,
-      entry.metadata,
-      voucherPolicyId,
-    );
+    return mapVoucherTrace(entry);
   }
 
   async function lookupIbcDenomTrace(
@@ -512,36 +499,12 @@ export function createTraceRegistryClient(
       throw new Error('IBC denom hash cannot be empty');
     }
 
-    const manifest = await getBridgeManifest();
-    const voucherPolicyId = getVoucherPolicyId(manifest);
     const match = (await references()).find((entry) => entry.metadata.extra.ibcDenomHash === normalizedHash);
-    if (!match) return null;
-    return mapVoucherTrace(
-      `${voucherPolicyId}${buildVoucherUserTokenNameFromDenomHash(match.voucher_hash)}`.toLowerCase(),
-      match.voucher_hash,
-      match.full_denom,
-      match.metadata,
-      voucherPolicyId,
-    );
+    return match ? mapVoucherTrace(match) : null;
   }
 
   async function listCardanoIbcAssets(): Promise<CardanoAssetDenomTrace[]> {
-    const manifest = await getBridgeManifest();
-    const voucherPolicyId = getVoucherPolicyId(manifest);
-    const entries = await references();
-
-    const traces = await Promise.all(
-      entries.map(async (entry) =>
-        mapVoucherTrace(
-          `${voucherPolicyId}${buildVoucherUserTokenNameFromDenomHash(entry.voucher_hash)}`.toLowerCase(),
-          entry.voucher_hash,
-          entry.full_denom,
-          entry.metadata,
-          voucherPolicyId,
-        ),
-      ),
-    );
-
+    const traces = (await references()).map(mapVoucherTrace);
     return traces.sort(
       (left, right) =>
         left.fullDenom.localeCompare(right.fullDenom) ||

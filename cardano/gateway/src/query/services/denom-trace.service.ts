@@ -247,19 +247,6 @@ export class DenomTraceService {
     });
   }
 
-  async findByBaseDenom(baseDenom: string): Promise<ResolvedDenomTrace[]> {
-    return this.measure('findByBaseDenom', async () =>
-      (await this.references())
-        .filter((item) => item.metadata.extra.baseDenom === baseDenom)
-        .sort((a, b) => a.full_denom.localeCompare(b.full_denom))
-        .map((item) => this.materializeTrace(item)),
-    );
-  }
-
-  async getCount() {
-    return (await this.references()).length;
-  }
-
   private async measure<T>(operation: string, query: () => Promise<T>): Promise<T> {
     const start = Date.now();
     try {

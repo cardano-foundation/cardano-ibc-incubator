@@ -22,7 +22,7 @@ export class MetricsService {
     this.denomTraceQueryDuration = new Histogram({
       name: 'gateway_denom_trace_query_duration_seconds',
       help: 'Duration of on-chain voucher trace queries in seconds',
-      labelNames: ['operation'], // findByHash, findAll, findByBaseDenom
+      labelNames: ['operation'],
       buckets: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5],
     });
 
