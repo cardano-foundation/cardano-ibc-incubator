@@ -7,7 +7,17 @@ export const VOUCHER_DENOM_HASH_HEX_LENGTH = 56;
 export const LABELED_VOUCHER_TOKEN_NAME_HEX_LENGTH = 64;
 export const VOUCHER_METADATA_VERSION = 1;
 
-const CHANNEL_ID_SEGMENT_REGEX = /^channel-\d+$/;
+// Match chan_keys.is_valid_channel_id and text_bytes.trim_ascii_spaces.
+// A slash-separated base denomination can itself contain "channel-01".
+const CHANNEL_ID_SEGMENT_REGEX = /^channel-(?:0|[1-9][0-9]*)$/;
+
+function trimAsciiSpaces(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === ' ') start++;
+  while (end > start && value[end - 1] === ' ') end--;
+  return value.slice(start, end);
+}
 
 export type VoucherLabelKind = 'ft' | 'reference_nft';
 
@@ -162,7 +172,7 @@ export function isVoucherReferenceTokenName(assetNameHex: string): boolean {
 }
 
 export function splitFullDenomTrace(fullDenomPath: string): DenomTraceParts {
-  const normalized = fullDenomPath.trim();
+  const normalized = trimAsciiSpaces(fullDenomPath);
   if (!normalized) {
     throw new Error('Denom trace cannot be empty');
   }
@@ -213,7 +223,7 @@ export function deriveVoucherPresentation(
 }
 
 export function deriveVoucherCanonicalLabel(baseDenom: string): string {
-  const trimmedBaseDenom = baseDenom.trim();
+  const trimmedBaseDenom = trimAsciiSpaces(baseDenom);
   if (!trimmedBaseDenom) {
     return 'IBC';
   }
