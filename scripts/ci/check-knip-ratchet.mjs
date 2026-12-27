@@ -56,8 +56,6 @@ const allowed = new Set([
   'gateway:src/shared/helpers/voucher-asset.ts:exports:isVoucherUserTokenName',
   'gateway:src/shared/helpers/voucher-asset.ts:types:ParsedVoucherAssetName',
   'gateway:src/shared/helpers/voucher-asset.ts:types:VoucherLabelKind',
-  'gateway:src/shared/helpers/voucher-presentation.ts:exports:deriveVoucherCanonicalLabel',
-  'gateway:src/shared/helpers/voucher-presentation.ts:types:VoucherPresentation',
   'gateway:src/shared/modules/lucid/dtos/packet/fragments.ts:types:WithChannelToken',
   'gateway:src/shared/modules/lucid/dtos/packet/fragments.ts:types:WithPolicyId',
   'gateway:src/shared/types/apps/async-icq/async-icq.ts:exports:ASYNC_ICQ_CHANNEL_VERSION',

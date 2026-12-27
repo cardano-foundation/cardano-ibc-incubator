@@ -173,7 +173,6 @@ type ReferenceScripts = {
   mintChannel: UTxO;
   mintClient: UTxO;
   mintConnection: UTxO;
-  mintIdentifier: UTxO;
   spendConnection: UTxO;
   spendClient: UTxO;
   updateClient?: UTxO;
@@ -234,7 +233,6 @@ export class LucidService implements OnModuleInit {
       mintTendermintUpdateSession: deploymentConfig.validators.mintTendermintUpdateSession?.refUtxo,
       spendMockModule: deploymentConfig.validators.spendMockModule?.refUtxo,
       spendTransferModule: deploymentConfig.validators.spendTransferModule.refUtxo,
-      mintIdentifier: deploymentConfig.validators.mintIdentifier.refUtxo,
       mintChannel: deploymentConfig.validators.mintChannelStt.refUtxo,
       mintClient: deploymentConfig.validators.mintClientStt.refUtxo,
       mintConnection: deploymentConfig.validators.mintConnectionStt.refUtxo,

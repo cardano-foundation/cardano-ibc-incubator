@@ -207,8 +207,7 @@ describe('DenomTraceService', () => {
       full_denom: atom,
     });
     expect(await service.findByIbcDenomHash(hash(atom))).toBeNull();
-    expect(await service.findByBaseDenom('uatom')).toHaveLength(1);
-    expect(await service.getCount()).toBe(1);
+    expect((await service.findAll()).traces).toMatchObject([{ base_denom: 'uatom' }]);
     expect(await service.findByHash(hash(atom))).toBeNull();
   });
 
@@ -245,8 +244,12 @@ describe('DenomTraceService', () => {
     });
 
     const page = { limit: 1n, count_total: true } as never;
-    const [first, count] = await Promise.all([service.findAll(page), service.getCount()]);
-    expect(count).toBe(480);
+    const lastDenom = 'transfer/channel-0/token-0479';
+    const [first, last] = await Promise.all([
+      service.findAll(page),
+      service.findByIbcDenomHash(buildIbcDenomHashFromFullDenom(lastDenom)),
+    ]);
+    expect(last?.full_denom).toBe(lastDenom);
     expect(first.traces.map((t) => t.full_denom)).toEqual(['transfer/channel-0/token-0000']);
     expect(first.pagination.total).toBe(480n);
     expect(http).toHaveBeenCalledTimes(bulk ? 1 : 481);
@@ -273,7 +276,7 @@ describe('DenomTraceService', () => {
     const retired = metadata(atom + '2');
     const replacement = metadata(atom + '3');
     all.mockResolvedValue([stable, retired]);
-    expect(await service.getCount()).toBe(2);
+    expect((await service.findAll()).traces).toHaveLength(2);
     all.mockRejectedValueOnce(new Error('Kupo offline'));
     await expect(service.findAll()).rejects.toThrow('Kupo offline');
 
@@ -286,13 +289,13 @@ describe('DenomTraceService', () => {
 
     // Reissuing the same reference at a different out-ref must revalidate it.
     all.mockResolvedValue([{ ...stable, outputIndex: 1, loadDatum: async () => retired.datum }]);
-    await expect(service.getCount()).rejects.toThrow(/does not match/);
+    await expect(service.findAll()).rejects.toThrow(/does not match/);
     all.mockResolvedValue([stable, stable]);
-    await expect(service.getCount()).rejects.toThrow(/Duplicate/);
+    await expect(service.findAll()).rejects.toThrow(/Duplicate/);
     all.mockResolvedValue([]);
-    expect(await service.getCount()).toBe(0);
+    expect((await service.findAll()).traces).toHaveLength(0);
     all.mockResolvedValue([stable]);
-    expect(await service.getCount()).toBe(1);
+    expect((await service.findAll()).traces).toHaveLength(1);
     expect(load).toHaveBeenCalledTimes(2);
   });
 

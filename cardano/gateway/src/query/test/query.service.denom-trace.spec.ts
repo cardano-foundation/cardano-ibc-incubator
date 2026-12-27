@@ -19,7 +19,6 @@ describe('QueryService denom trace queries', () => {
   let denomTraceServiceMock: {
     findByIbcDenomHash: jest.Mock;
     findAll: jest.Mock;
-    getCount: jest.Mock;
   };
 
   beforeEach(() => {
@@ -37,7 +36,6 @@ describe('QueryService denom trace queries', () => {
     denomTraceServiceMock = {
       findByIbcDenomHash: jest.fn(),
       findAll: jest.fn(),
-      getCount: jest.fn(),
     };
 
     service = new QueryService(
@@ -102,7 +100,7 @@ describe('QueryService denom trace queries', () => {
     const response = await service.queryDenoms({ pagination } as any);
 
     expect(denomTraceServiceMock.findAll).toHaveBeenCalledWith({ ...pagination, count_total: true });
-    expect(denomTraceServiceMock.getCount).not.toHaveBeenCalled();
+    expect(denomTraceServiceMock.findAll).toHaveBeenCalledTimes(1);
     expect(response.denoms).toEqual([
       { base: 'stake', trace: [{ port_id: 'transfer', channel_id: 'channel-0' }] },
       { base: 'token', trace: [{ port_id: 'transfer', channel_id: 'channel-1' }] },

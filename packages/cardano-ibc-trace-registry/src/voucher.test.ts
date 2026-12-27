@@ -181,6 +181,20 @@ describe('voucher CIP-68 metadata', () => {
 });
 
 describe('denom trace presentation', () => {
+  for (const [fullDenom, baseDenom, symbol] of [
+    ['transfer/channel-7/uatom', 'uatom', 'uatom'],
+    ['transfer/channel-3/gamm/pool/1', 'gamm/pool/1', '1'],
+    ['transfer/channel-8/factory/osmo1abcd/mytoken', 'factory/osmo1abcd/mytoken', 'mytoken'],
+  ]) {
+    it(`uses the full trace and final token segment for ${baseDenom}`, () => {
+      assert.deepEqual(deriveVoucherPresentation(fullDenom, baseDenom), {
+        displayName: fullDenom,
+        displaySymbol: symbol,
+        displayDescription: `IBC voucher for ${fullDenom}`,
+      });
+    });
+  }
+
   it('matches the contract for channel-like segments and non-space whitespace', () => {
     assert.deepEqual(splitFullDenomTrace(' transfer/channel-0/factory/channel-01/asset '), {
       path: 'transfer/channel-0',
