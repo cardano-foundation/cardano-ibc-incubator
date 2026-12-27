@@ -98,8 +98,7 @@ function printUsage(): void {
   console.log(`Usage: npm run benchmark:denom-registry -- [--bucket 0-15] [--simulated-inserts N] [--summary-only] [--json]
 
 Runs a live on-chain registry summary plus a registration proof size simulation for one bucket.
-This mode does not submit voucher-mint transactions; it projects the fixed shard entry/CBOR
-limits and reports when the bucket's archived-shard admission limit is exhausted.`);
+Reports the largest encoded registration proof in the simulation. No transactions are submitted.`);
 }
 
 async function simulate(hashes: string[], bucket: number, count: number) {

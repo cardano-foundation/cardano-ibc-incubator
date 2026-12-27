@@ -428,6 +428,8 @@ type KupoMatch = {
   value: KupoValue;
   datum_hash: string | null;
   datum_type?: 'hash' | 'inline';
+  datum?: string | null;
+  spent_at?: unknown;
   script_hash: string | null;
 };
 
@@ -607,6 +609,45 @@ function splitUnit(unit: string): { policyId: string; assetName: string } {
   };
 }
 
+function kupoConfig(configService: ConfigService) {
+  const apiKey = configService.get('kupoApiKey') ?? process.env.KUPO_API_KEY;
+  const raw = requireConfigString(configService, 'kupoEndpoint');
+  return { endpoint: resolveManagedKupoEndpoint(raw, apiKey) ?? raw, apiKey };
+}
+
+// A policy inventory needs the live out-refs on every read. Let callers
+// resolve inline datums in bulk or fetch just the ones missing locally.
+export async function fetchKupoPolicyOutputs(
+  config: ConfigService,
+  address: string,
+  policy: string,
+  resolveHashes: boolean,
+) {
+  const { endpoint, apiKey } = kupoConfig(config);
+  const headers = resolveManagedKupmiosHeaders(endpoint, apiKey)?.kupoHeader;
+  const { queryPredicate, isAddress } = kupoQueryPredicate(address);
+  if (!isAddress || !/^[0-9a-f]{56}$/.test(policy)) throw new Error('Invalid Kupo policy lookup');
+  const matches = await fetchJson<KupoMatch[]>(
+    `${endpoint}/matches/${queryPredicate}?unspent&policy_id=${policy}${resolveHashes ? '&resolve_hashes' : ''}`,
+    headers,
+  );
+  return matches.map((match) => {
+    if (match.spent_at != null || match.address !== address || !/^[0-9a-f]{64}$/.test(match.transaction_id) ||
+        !Number.isSafeInteger(match.output_index) || match.output_index < 0) {
+      throw new Error('Invalid unspent policy output from Kupo');
+    }
+    const inlineHash = match.datum_type === 'inline' ? match.datum_hash : null;
+    return {
+      address: match.address,
+      assets: mapKupoValueToAssets(match.value),
+      txHash: match.transaction_id,
+      outputIndex: match.output_index,
+      inlineHash,
+      loadDatum: async () => match.datum ?? fetchKupoDatum(endpoint, match.datum_type, inlineHash, headers),
+    };
+  });
+}
+
 async function fetchKupoUtxos(
   kupoEndpoint: string,
   addressOrCredential: string | { hash: string },
@@ -733,10 +774,8 @@ export const LucidClient = {
   provide: LUCID_CLIENT,
   useFactory: async (configService: ConfigService) => {
     // Create Lucid provider and instance
-    const kupoApiKey = configService.get('kupoApiKey') ?? process.env.KUPO_API_KEY;
+    const { endpoint: kupoEndpoint, apiKey: kupoApiKey } = kupoConfig(configService);
     const ogmiosApiKey = configService.get('ogmiosApiKey') ?? process.env.OGMIOS_API_KEY;
-    const rawKupoEndpoint = requireConfigString(configService, 'kupoEndpoint');
-    const kupoEndpoint = resolveManagedKupoEndpoint(rawKupoEndpoint, kupoApiKey) ?? rawKupoEndpoint;
     const rawOgmiosEndpoint = requireConfigString(configService, 'ogmiosEndpoint');
     const ogmiosEndpoint = resolveManagedOgmiosHttpEndpoint(rawOgmiosEndpoint, ogmiosApiKey) ?? rawOgmiosEndpoint;
     const kupmiosHeaders = withKupoStringQuantityHeader(
