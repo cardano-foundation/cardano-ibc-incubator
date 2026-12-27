@@ -128,6 +128,23 @@ const CARDANO_POLICY_ID_HEX_LENGTH = 56;
 
 // Anybody can pay an output to the metadata address. Only the exact reference
 // NFT under the configured policy authenticates the datum.
+export function voucherReferenceHash(
+  output: Pick<MetadataOutput, 'address' | 'assets'>,
+  policy: string,
+  address: string,
+): string | undefined {
+  const units = Object.keys(output.assets).filter((unit) => unit !== 'lovelace');
+  for (const unit of units) {
+    if (!unit.startsWith(policy)) continue;
+    const name = parseVoucherAssetName(unit.slice(policy.length));
+    if (name?.kind !== 'reference_nft') continue;
+    if (output.address !== address || units.length !== 1 || output.assets[unit] !== 1n) {
+      throw new Error('Invalid voucher reference NFT output');
+    }
+    return name.voucherDenomHash;
+  }
+}
+
 export function readVoucherReferences<T extends MetadataOutput>(
   outputs: readonly T[],
   policy: string,
@@ -137,29 +154,21 @@ export function readVoucherReferences<T extends MetadataOutput>(
 ) {
   const result: Array<TraceRegistryEntry & { metadata: Cip68VoucherMetadata; output: T }> = [];
   for (const output of outputs) {
-    const units = Object.keys(output.assets).filter((unit) => unit !== 'lovelace');
-    for (const unit of units) {
-      if (!unit.startsWith(policy)) continue;
-      const name = parseVoucherAssetName(unit.slice(policy.length));
-      if (name?.kind !== 'reference_nft') continue;
-      const hash = name.voucherDenomHash;
-      if (expectedHash && hash !== expectedHash) throw new Error('Unexpected voucher reference NFT');
-      if (output.address !== address || units.length !== 1 || output.assets[unit] !== 1n ||
-          !output.datum || output.datumHash) {
-        throw new Error('Invalid voucher reference NFT output');
-      }
-      const fullDenom = decodeVoucherCip68MetadataDatum(output.datum, Lucid).extra.fullDenom;
-      if (buildVoucherDenomHashFromFullDenom(fullDenom) !== hash) {
-        throw new Error('Voucher trace does not match the reference NFT');
-      }
-      const metadata = decodeVerifiedVoucherCip68MetadataDatum(output.datum, {
-        ...splitFullDenomTrace(fullDenom), fullDenom,
-        voucherTokenName: buildVoucherUserTokenNameFromDenomHash(hash),
-        voucherPolicyId: policy,
-        ibcDenomHash: buildIbcDenomHashFromFullDenom(fullDenom),
-      }, Lucid);
-      result.push({ voucher_hash: hash, full_denom: fullDenom, metadata, output });
+    const hash = voucherReferenceHash(output, policy, address);
+    if (!hash) continue;
+    if (expectedHash && hash !== expectedHash) throw new Error('Unexpected voucher reference NFT');
+    if (!output.datum || output.datumHash) throw new Error('Invalid voucher reference NFT output');
+    const fullDenom = decodeVoucherCip68MetadataDatum(output.datum, Lucid).extra.fullDenom;
+    if (buildVoucherDenomHashFromFullDenom(fullDenom) !== hash) {
+      throw new Error('Voucher trace does not match the reference NFT');
     }
+    const metadata = decodeVerifiedVoucherCip68MetadataDatum(output.datum, {
+      ...splitFullDenomTrace(fullDenom), fullDenom,
+      voucherTokenName: buildVoucherUserTokenNameFromDenomHash(hash),
+      voucherPolicyId: policy,
+      ibcDenomHash: buildIbcDenomHashFromFullDenom(fullDenom),
+    }, Lucid);
+    result.push({ voucher_hash: hash, full_denom: fullDenom, metadata, output });
   }
   assertUniqueTraceRegistryEntries(result);
   if (expectedHash && outputs.length !== result.length) throw new Error('Missing voucher reference NFT');

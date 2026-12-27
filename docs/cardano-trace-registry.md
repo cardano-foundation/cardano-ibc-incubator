@@ -13,14 +13,21 @@ For `transfer/channel-7/ada`, the Cardano voucher token name is `0014df10e642ead
 
 Replace the label `0014df10` with `000643b0` and keep the policy ID to locate
 the reference NFT. Check that its output is at the deployed metadata script
-and holds exactly one such token. Verify the canonical datum and recompute
-the 28-byte BLAKE2b hash of `fullDenom` before using the trace.
+and holds exactly one such token. Compare the decoded Plutus data with
+the expected fields in contract order. Equivalent CBOR encodings are valid.
+Recompute the 28-byte BLAKE2b hash of `fullDenom` before using the trace.
 
 Hashing that recovered trace with SHA-256 gives the Cosmos denomination
 `ibc/295902A2AC8AF68262566DB16795B73ED2D2B31C5B05FFF6A3299008DCB42FB1`.
 This is a different lookup key. The Gateway and SDK resolve it by reading
 verified metadata at the script address. They use the same records to list
 assets. A direct lookup by Cardano asset ID needs only the matching NFT.
+
+The Gateway orders pages by full denomination. The first page needs all
+traces, so it requests the inline datums together using Kupo's
+`resolve_hashes`. Each refresh checks the current unspent outputs. It reuses
+verified metadata only for unchanged outputs and fetches missing datums in
+groups of up to 16. A failed refresh returns an error.
 
 ## First issuance
 
@@ -42,8 +49,9 @@ The validator requires the exact next root and preserves the bucket token
 and ADA reserve. The proof can omit consecutive empty siblings starting at
 the leaf. The remaining path must still reach the root at depth 64.
 
-The Gateway can rebuild a bucket from the reference NFTs after a restart,
-rollback or competing update. It only uses a cached tree if the root equals
+The Gateway rebuilds a bucket from the names of unspent reference NFTs after
+a restart, rollback or competing update. It can do this without reading
+their metadata. It only uses a cached tree if the root equals
 the current bucket root. An incomplete reconstruction or provider failure
 stops preparation. Later receives and refunds reference the NFT directly
 and need no bucket update.

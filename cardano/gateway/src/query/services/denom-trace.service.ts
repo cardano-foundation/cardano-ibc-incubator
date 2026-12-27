@@ -1,4 +1,4 @@
-import { readVoucherReferences, type Cip68VoucherMetadata } from '@cardano-ibc/trace-registry';
+import { readVoucherReferences, voucherReferenceHash, type Cip68VoucherMetadata } from '@cardano-ibc/trace-registry';
 import { registrationBucket, VoucherRegistrations } from '@cardano-ibc/tx-builder-runtime/voucherRegistration';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -54,7 +54,14 @@ export type ResolvedDenomTrace = {
   logo?: string;
 };
 
+type VerifiedReference = {
+  voucher_hash: string;
+  full_denom: string;
+  metadata: Cip68VoucherMetadata;
+};
+
 const MAX_DENOM_PAGE_LIMIT = 100n;
+const DATUM_BATCH_SIZE = 16;
 
 @Injectable()
 export class DenomTraceService {
@@ -67,16 +74,81 @@ export class DenomTraceService {
 
   private readonly registrations = new VoucherRegistrations();
 
-  private async references(hash?: string) {
-    const deployment = this.configService.get('deployment');
-    const address = deployment.validators.voucherMetadata?.address;
+  private verified = new Map<string, VerifiedReference>();
+  private refresh?: Promise<VerifiedReference[]>;
+
+  private metadataAddress(): string {
+    const address = this.configService.get('deployment').validators.voucherMetadata?.address;
     if (!address) throw new Error('Voucher metadata script address is missing');
+    return address;
+  }
+
+  private async exactReference(hash: string) {
+    const address = this.metadataAddress();
     const policy = this.getVoucherPolicyId();
     // Only a successful empty exact query can start registration.
-    const outputs = hash
-      ? await this.lucidService.lucid.utxosAtWithUnit(address, deriveVoucherReferenceAssetId(policy, hash))
-      : await this.lucidService.findUtxoAt(address);
-    return readVoucherReferences(outputs, policy, address, this.lucidService.LucidImporter, hash);
+    const unit = deriveVoucherReferenceAssetId(policy, hash);
+    const outputs = await this.lucidService.lucid.utxosAtWithUnit(address, unit);
+    return readVoucherReferences(outputs, policy, address, this.lucidService.LucidImporter, hash)[0];
+  }
+
+  private async liveReferences(resolveHashes: boolean, bucket?: number) {
+    const address = this.metadataAddress();
+    const policy = this.getVoucherPolicyId();
+    const outputs = await this.lucidService.findPolicyOutputs(address, policy, resolveHashes);
+    const live = new Map<string, (typeof outputs)[number]>();
+    for (const output of outputs) {
+      const hash = voucherReferenceHash(output, policy, address);
+      if (!hash || (bucket !== undefined && registrationBucket(hash) !== bucket)) continue;
+      if (live.has(hash)) throw new Error('Duplicate voucher reference NFT');
+      if (!output.inlineHash || !/^[0-9a-f]{64}$/.test(output.inlineHash)) {
+        throw new Error('Voucher reference NFT requires an inline datum');
+      }
+      live.set(hash, output);
+    }
+    return { address, policy, live };
+  }
+
+  private references() {
+    this.refresh ??= this.refreshReferences().finally(() => {
+      this.refresh = undefined;
+    });
+    return this.refresh;
+  }
+
+  private async refreshReferences() {
+    const { address, policy, live } = await this.liveReferences(this.verified.size === 0);
+    const next = new Map<string, VerifiedReference>();
+    // A rollback can replace a voucher even when the inventory count is unchanged.
+    // Only reuse a verification while its exact output is still unspent.
+    const pending = [];
+    for (const [hash, output] of live) {
+      const key = [address, policy, hash, output.txHash, output.outputIndex, output.inlineHash].join(':');
+      const cached = this.verified.get(key);
+      if (cached) next.set(key, cached);
+      else pending.push({ key, hash, output });
+    }
+
+    // Kupo normally returns all cold datums in the matches response. Bound
+    // requests for new outputs and providers that omit the resolved bytes.
+    for (let i = 0; i < pending.length; i += DATUM_BATCH_SIZE) {
+      const batch = pending.slice(i, i + DATUM_BATCH_SIZE);
+      const results = await Promise.allSettled(batch.map(async ({ key, hash, output }) => {
+        const datum = await output.loadDatum();
+        const [entry] = readVoucherReferences(
+          [{ address, assets: output.assets, datum }],
+          policy,
+          address,
+          this.lucidService.LucidImporter,
+          hash,
+        );
+        next.set(key, { voucher_hash: hash, full_denom: entry.full_denom, metadata: entry.metadata });
+      }));
+      const error = results.find((result) => result.status === 'rejected');
+      if (error) throw error.reason;
+    }
+    this.verified = next;
+    return [...next.values()];
   }
 
   private async thread(address: string, unit: string) {
@@ -97,7 +169,7 @@ export class DenomTraceService {
     const key = hash.toLowerCase();
     if (buildVoucherDenomHashFromFullDenom(fullDenom) !== key)
       throw new Error('Voucher hash does not match denomination');
-    const [existing] = await this.references(key);
+    const existing = await this.exactReference(key);
     if (existing) {
       if (existing.full_denom !== fullDenom) throw new Error('Conflicting voucher trace');
       return { kind: 'existing', traceRegistryMappingWitnessUtxos: [existing.output] };
@@ -106,10 +178,13 @@ export class DenomTraceService {
     const registry = this.getRequiredTraceRegistryConfig();
     const directory = await this.thread(registry.address, registry.directory.policyId + registry.directory.name);
     if (!('Directory' in directory.datum)) throw new Error('Expected the registration directory');
-    const bucket = directory.datum.Directory.buckets[registrationBucket(key)];
+    const bucketIndex = registrationBucket(key);
+    const bucket = directory.datum.Directory.buckets[bucketIndex];
     const shard = await this.thread(registry.address, registry.shardPolicyId + bucket.active_shard_name);
     if (!('Registered' in shard.datum)) throw new Error('Expected the registration root');
-    const proof = await this.registrations.prepare(key, shard.datum.Registered.root, () => this.registrationHashes());
+    const proof = await this.registrations.prepare(key, shard.datum.Registered.root, () =>
+      this.registrationHashes(bucketIndex),
+    );
     const Lucid = this.lucidService.LucidImporter;
     return {
       kind: 'register',
@@ -123,8 +198,11 @@ export class DenomTraceService {
     };
   }
 
-  async registrationHashes(): Promise<string[]> {
-    const hashes = (await this.references()).map((r) => r.voucher_hash);
+  async registrationHashes(bucket?: number): Promise<string[]> {
+    // The tree commits only to NFT names. VoucherRegistrations verifies the
+    // reconstructed bucket against the spent root before constructing a proof.
+    const { live } = await this.liveReferences(false, bucket);
+    const hashes = [...live.keys()];
     const benchmarkPolicy =
       this.configService.get('deployment').validators.mintTraceRegistryBenchmarkVoucher?.scriptHash;
     if (benchmarkPolicy) {
@@ -135,7 +213,9 @@ export class DenomTraceService {
       });
       for (const output of await this.lucidService.findUtxoAt(address)) {
         for (const unit of Object.keys(output.assets)) {
-          if (unit.startsWith(benchmarkPolicy)) hashes.push(unit.slice(benchmarkPolicy.length));
+          if (!unit.startsWith(benchmarkPolicy)) continue;
+          const hash = unit.slice(benchmarkPolicy.length);
+          if (bucket === undefined || registrationBucket(hash) === bucket) hashes.push(hash);
         }
       }
     }
@@ -144,7 +224,7 @@ export class DenomTraceService {
 
   async findByHash(hash: string): Promise<ResolvedDenomTrace | null> {
     return this.measure('findByHash', async () => {
-      const [match] = await this.references(this.normalizeVoucherDenomHash(hash));
+      const match = await this.exactReference(this.normalizeVoucherDenomHash(hash));
       return match ? this.materializeTrace(match) : null;
     });
   }
@@ -248,11 +328,7 @@ export class DenomTraceService {
     }
   }
 
-  private materializeTrace(entry: {
-    voucher_hash: string;
-    full_denom: string;
-    metadata: Cip68VoucherMetadata;
-  }): ResolvedDenomTrace {
+  private materializeTrace(entry: VerifiedReference): ResolvedDenomTrace {
     const { voucher_hash: hash, full_denom: fullDenom, metadata } = entry;
     const trace = splitFullDenomTrace(fullDenom);
     const voucherPolicyId = this.getVoucherPolicyId();

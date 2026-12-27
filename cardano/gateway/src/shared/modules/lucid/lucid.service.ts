@@ -101,7 +101,7 @@ import {
   UnsignedSendPacketModuleDto,
   UnsignedTimeoutPacketModuleDto,
 } from './dtos';
-import { LUCID_CLIENT, LUCID_IMPORTER } from './lucid.provider';
+import { fetchKupoPolicyOutputs, LUCID_CLIENT, LUCID_IMPORTER } from './lucid.provider';
 
 export type CodecType =
   | 'client'
@@ -517,6 +517,10 @@ export class LucidService implements OnModuleInit {
 
     const liveRefs = new Set(liveUtxos.map((utxo) => `${utxo.txHash}#${utxo.outputIndex}`));
     return utxos.filter((utxo) => liveRefs.has(`${utxo.txHash}#${utxo.outputIndex}`));
+  }
+
+  public findPolicyOutputs(address: string, policy: string, resolveHashes: boolean) {
+    return fetchKupoPolicyOutputs(this.configService, address, policy, resolveHashes);
   }
 
   public async findUtxoAt(addressOrCredential: string): Promise<UTxO[]> {
