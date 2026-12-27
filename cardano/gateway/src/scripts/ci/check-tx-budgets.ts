@@ -16,7 +16,6 @@ import { encodeVerifyProofRedeemer } from '@shared/types/connection/verify-proof
 import {
   encodeTraceRegistryDatum,
   encodeTraceRegistryRedeemer,
-  TRACE_REGISTRY_LIMITS,
 } from '@shared/types/trace-registry';
 import { encodeRecoverClientWithdrawalRedeemer } from '@shared/types/recover-client-redeemer';
 
@@ -766,39 +765,17 @@ function createTransferEscrowShardRedeemer(): string {
   );
 }
 
-function traceShardDatum(entryCount: number): string {
-  return encodeTraceRegistryDatum(
-    {
-      Shard: {
-        bucket_index: 7n,
-        entries: Array.from({ length: entryCount }, (_, index) => ({
-          voucher_hash: hexOfBytes(28, (10 + (index % 80)).toString(16).padStart(2, '0')),
-          full_denom: `transfer/channel-${index}/uosmo`,
-        })),
-      },
-    },
-    Lucid,
-  );
+function registrationProof() {
+  return encodeTraceRegistryRedeemer({
+    voucher_hash: hexOfBytes(28, '44'),
+    full_denom: 'port-99/channel-99/ibc/usdt',
+    emptyLevels: 0n,
+    siblings: Array.from({ length: 64 }, () => hexOfBytes(32, 'ab')),
+  }, Lucid);
 }
 
-function traceDirectoryDatum(archivedCount: number): string {
-  return encodeTraceRegistryDatum(
-    {
-      Directory: {
-        buckets: Array.from({ length: TRACE_REGISTRY_LIMITS.bucketCount }, (_, bucketIndex) => ({
-          bucket_index: BigInt(bucketIndex),
-          active_shard_name: hexOfBytes(32, (32 + bucketIndex).toString(16).padStart(2, '0')),
-          archived_shard_names:
-            bucketIndex === 7
-              ? Array.from({ length: archivedCount }, (_, index) =>
-                  hexOfBytes(32, (80 + index).toString(16).padStart(2, '0')),
-                )
-              : [],
-        })),
-      },
-    },
-    Lucid,
-  );
+function registrationRoot() {
+  return encodeTraceRegistryDatum({ Registered: { root: hexOfBytes(32, '55') } }, Lucid);
 }
 
 async function buildMinimumHistoryRecoveryScenario(): Promise<ScenarioInput> {
@@ -1268,90 +1245,18 @@ async function buildScenarios(
       ],
     },
     {
-      id: 'trace_registry_append_at_capacity',
-      name: 'Trace registry append at bounded worst-case history',
+      id: 'voucher_registration',
+      name: 'Voucher registration with a dense 64-level proof',
       inputCount: 2,
       outputCount: 1,
       mintPolicyCount: 0,
       referenceScriptTitles: ['trace_registry.spend_trace_registry.spend'],
-      redeemers: [
-        sized(
-          'trace registry InsertTrace',
-          encodeTraceRegistryRedeemer(
-            {
-              InsertTrace: {
-                voucher_hash: hexOfBytes(28, '44'),
-                full_denom: 'port-99/channel-99/ibc/usdt',
-              },
-            },
-            Lucid,
-          ),
-        ),
-      ],
-      datums: [dataBytes('max encoded shard datum', TRACE_REGISTRY_LIMITS.maxShardDatumBytes)],
-      largestProofPayloadBytes: 0,
-      aikenTests: ['trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_at_entry_limit'],
-      nonScriptReferenceInputCount: 1 + TRACE_REGISTRY_LIMITS.maxArchivedShardsPerBucket,
+      redeemers: [sized('registration proof', registrationProof())],
+      datums: [sized('registration root', registrationRoot())],
+      largestProofPayloadBytes: 64 * 32,
+      aikenTests: ['trace_registry.test.trace_registry_dense_insertion'],
+      nonScriptReferenceInputCount: 1,
     },
-    {
-      id: 'trace_registry_rollover',
-      name: 'Trace registry rollover',
-      inputCount: 3,
-      outputCount: 3,
-      mintPolicyCount: 1,
-      referenceScriptTitles: [
-        'trace_registry.spend_trace_registry.spend',
-        'minting_identifier.minting_identifier.mint',
-      ],
-      redeemers: [
-        sized(
-          'trace registry RolloverInsertTrace',
-          encodeTraceRegistryRedeemer(
-            {
-              RolloverInsertTrace: {
-                voucher_hash: hexOfBytes(32, '44'),
-                full_denom: 'transfer/channel-0/uosmo',
-                new_active_shard_name: hexOfBytes(32, '55'),
-              },
-            },
-            Lucid,
-          ),
-        ),
-        sized(
-          'trace directory AdvanceDirectory',
-          encodeTraceRegistryRedeemer(
-            {
-              AdvanceDirectory: {
-                bucket_index: 7n,
-                voucher_hash: hexOfBytes(32, '44'),
-                full_denom: 'transfer/channel-0/uosmo',
-                previous_active_shard_name: hexOfBytes(32, '66'),
-                new_active_shard_name: hexOfBytes(32, '55'),
-              },
-            },
-            Lucid,
-          ),
-        ),
-        dataBytes('mint identifier redeemer', 64),
-      ],
-      datums: [
-        sized('updated directory datum', traceDirectoryDatum(8)),
-        dataBytes('max archived shard datum', TRACE_REGISTRY_LIMITS.maxShardDatumBytes),
-        sized('new active shard datum', traceShardDatum(1)),
-      ],
-      largestProofPayloadBytes: 0,
-      aikenTests: [
-        'trace_registry_rollover.test.trace_registry_rollover_insert_succeeds_and_preserves_old_shard',
-        'trace_registry_rollover.test.trace_registry_advance_directory_succeeds_for_valid_rollover',
-        // Conservatively charge a full archive scan to each rollover validator.
-        'trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_at_entry_limit',
-        'trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_at_entry_limit',
-      ],
-      nonScriptReferenceInputCount: TRACE_REGISTRY_LIMITS.maxArchivedShardsPerBucket - 1,
-    },
-    // First-seen voucher receives are intentionally split into a trace-registry
-    // prelude and a normal receive transaction. The component scenarios below
-    // keep their individual budget ratchets without combining both paths.
     {
       id: 'first_seen_voucher_mint',
       name: 'First-seen voucher mint component at packet capacity',
@@ -1364,61 +1269,24 @@ async function buildScenarios(
           'mint voucher with 512-byte packet fields',
           voucherRedeemer('MintVoucher', MAXIMUM_ICS20_PACKET.packet, MAXIMUM_ICS20_PACKET.data),
         ),
-        sized(
-          'trace registry InsertTrace',
-          encodeTraceRegistryRedeemer(
-            {
-              InsertTrace: {
-                voucher_hash: hexOfBytes(28, '44'),
-                full_denom: 'port-99/channel-99/ibc/usdt',
-              },
-            },
-            Lucid,
-          ),
-        ),
+        sized('registration proof', registrationProof()),
       ],
       datums: [
-        dataBytes('max encoded shard datum', TRACE_REGISTRY_LIMITS.maxShardDatumBytes),
+        sized('registration root', registrationRoot()),
         dataBytes('CIP-68 voucher metadata datum', 900),
       ],
-      largestProofPayloadBytes: 0,
-      aikenTests: [],
+      largestProofPayloadBytes: 64 * 32,
+      aikenTests: ['trace_registry.test.trace_registry_dense_insertion'],
       aikenTestMaxGroups: [
         {
-          name: 'ICS-20 wire profile and archive shape',
+          name: 'ICS-20 wire profile',
           alternatives: [
-            {
-              name: 'ibc-go v10 late match, archive entry limit',
-              tests: [
-                'minting_voucher.test.test_mint_voucher_maximum_v10_ics20_packet_with_eight_archives_at_entry_limit',
-                'trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_at_entry_limit',
-              ],
-            },
-            {
-              name: 'ibc-go v10 late match, archive byte limit',
-              tests: [
-                'minting_voucher.test.test_mint_voucher_maximum_v10_ics20_packet_with_eight_archives_near_byte_limit',
-                'trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_near_byte_limit',
-              ],
-            },
-            {
-              name: 'ibc-go v8 late match, archive entry limit',
-              tests: [
-                'minting_voucher.test.test_mint_voucher_maximum_v8_ics20_packet_with_eight_archives_at_entry_limit',
-                'trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_at_entry_limit',
-              ],
-            },
-            {
-              name: 'ibc-go v8 late match, archive byte limit',
-              tests: [
-                'minting_voucher.test.test_mint_voucher_maximum_v8_ics20_packet_with_eight_archives_near_byte_limit',
-                'trace_registry_capacity.test.trace_registry_boundary_append_eight_archives_near_byte_limit',
-              ],
-            },
+            { name: 'ibc-go v10', tests: ['minting_voucher.test.test_mint_voucher_maximum_ics20_packet'] },
+            { name: 'ibc-go v8', tests: ['minting_voucher.test.test_mint_voucher_maximum_v8_ics20_packet'] },
           ],
         },
       ],
-      nonScriptReferenceInputCount: 1 + TRACE_REGISTRY_LIMITS.maxArchivedShardsPerBucket,
+      nonScriptReferenceInputCount: 1,
     },
   ];
 
@@ -1497,7 +1365,7 @@ async function main() {
   printReport(reports, maxTxSize);
   console.log('\nLedger-limit enforcement runs separately through cardano/offchain deno task test:tx-budgets.');
   console.log(
-    'Complete-transaction coverage does not yet include registry rollover, first-seen voucher minting or Injective capacity profiles.',
+    'Complete-transaction coverage does not yet include first-seen voucher minting or Injective capacity profiles.',
   );
 }
 

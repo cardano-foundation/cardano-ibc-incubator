@@ -45,40 +45,17 @@ With IAVL, the root also depends on tree structure and node versions, which refl
 
 So IAVL recovery needs either a snapshot preserving that structure and those versions, or replay of the exact updates and version boundaries.
 
-## Why is voucher denom trace mapping on-chain, but still outside HostState?
+## Where does the bridge store a voucher's denomination trace?
 
-Because the security roles are different.
-
-Voucher trace lookup now lives on-chain because Cardano apps need a canonical
-way to reverse a voucher asset hash into the original full denom trace without
-depending on a Gateway database. However, that lookup data is still not part of
-the IBC proof root exposed to counterparties.
-
-`HostState` remains reserved for consensus-relevant IBC state: clients,
-connections, channels, packet commitments, and the commitment root selected by
-the active Cardano light client and used for ICS-23 verification. Voucher trace
-mappings are Cardano-local lookup metadata.
-Keeping them in a separate registry avoids bloating the IBC proof root and avoids
-making counterparties care about local voucher reverse-lookup state.
-
-The trace registry is still protected on-chain:
-
-- only real voucher mint transactions can create first-seen entries
-- the full denom must hash to the voucher token name exactly
-- mappings are append-only and immutable once recorded
-
-So the registry is canonical for Cardano-side correctness, while `HostState`
-remains canonical for cross-chain verification.
+The [CIP-68 reference NFT](cardano-trace-registry.md#worked-example) holds
+the full trace. A small registration set lets Cardano verify that each voucher
+gets only one reference NFT. Neither belongs in `HostState` because
+counterparties verify IBC packet state independently of local asset metadata.
 
 ## Why don't all wallets automatically show a friendly voucher name?
 
-The registry solves correctness and reversibility, not universal presentation.
-
-A generic Cardano wallet usually sees only the asset unit: policy id plus hashed
-token name. To display a friendly name, the wallet needs to resolve the on-chain
-registry or consume metadata derived from it. Our dapps and SDKs can do that, but
-third-party wallets will only show better names if they choose to integrate that
-resolution path.
+A wallet sees a policy ID and a token name that contains a hash. It needs
+to resolve the corresponding CIP-68 reference NFT to display the name.
 
 ## Can a counterparty verify that a packet receipt exists?
 

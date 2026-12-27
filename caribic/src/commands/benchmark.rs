@@ -12,19 +12,12 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 struct TraceRegistryBucketStats {
     bucket_index: u8,
-    shard_count: usize,
-    rollover_count: usize,
     total_entries: usize,
-    active_shard_entry_count: usize,
-    active_shard_datum_bytes: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TraceRegistrySummary {
-    max_tx_size: usize,
-    tx_headroom_bytes: usize,
-    projected_max_shard_datum_bytes_upper_bound: usize,
     total_entries: usize,
     buckets: Vec<TraceRegistryBucketStats>,
 }
@@ -76,22 +69,13 @@ pub fn run_denom_registry_benchmark(
         None => initial_summary
             .buckets
             .iter()
-            .max_by_key(|candidate| {
-                (
-                    candidate.total_entries,
-                    candidate.active_shard_entry_count,
-                    -(candidate.bucket_index as isize),
-                )
-            })
+            .max_by_key(|candidate| (candidate.total_entries, -(candidate.bucket_index as isize)))
             .map(|candidate| candidate.bucket_index)
             .ok_or_else(|| "Trace-registry summary returned no buckets".to_string())?,
     };
     logger::log(&format!(
-        "Trace registry before benchmark: totalEntries={} maxTxSize={} headroom={} projectedActiveShardUpperBound={}",
-        initial_summary.total_entries,
-        initial_summary.max_tx_size,
-        initial_summary.tx_headroom_bytes,
-        initial_summary.projected_max_shard_datum_bytes_upper_bound
+        "Registered voucher hashes before benchmark: {}",
+        initial_summary.total_entries
     ));
     logger::log(&format!(
         "Running fast local denom-registry benchmark inserts against bucket {} ({} inserts)",
@@ -108,24 +92,20 @@ pub fn run_denom_registry_benchmark(
     let final_summary =
         query_registry_summary(&gateway_dir, &normalized_bridge_manifest_path, &profile)?;
     logger::log(&format!(
-        "Denom-registry benchmark finished: totalEntries={} maxTxSize={} projectedUpperBound={}",
-        final_summary.total_entries,
-        final_summary.max_tx_size,
-        final_summary.projected_max_shard_datum_bytes_upper_bound
+        "Registered voucher hashes after benchmark: {}",
+        final_summary.total_entries
     ));
-    if let Some(bucket_stats) = final_summary
-        .buckets
-        .iter()
-        .find(|candidate| candidate.bucket_index == target_bucket)
-    {
-        logger::log(&format!(
-            "Target bucket {} final state: totalEntries={} shardCount={} rollovers={} activeEntries={} activeDatumBytes={}",
-            target_bucket,
-            bucket_stats.total_entries,
-            bucket_stats.shard_count,
-            bucket_stats.rollover_count,
-            bucket_stats.active_shard_entry_count,
-            bucket_stats.active_shard_datum_bytes
+    let count = |summary: &TraceRegistrySummary| {
+        summary
+            .buckets
+            .iter()
+            .find(|b| b.bucket_index == target_bucket)
+            .map(|b| b.total_entries)
+            .unwrap_or(0)
+    };
+    if count(&final_summary) != count(&initial_summary) + inserts {
+        return Err(format!(
+            "Unexpected registration count in bucket {target_bucket}"
         ));
     }
 

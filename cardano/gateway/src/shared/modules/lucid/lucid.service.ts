@@ -1,3 +1,4 @@
+import type { TraceRegistryUpdate } from '../../types/trace-registry';
 import { assertCurrentParameters, assertTransactionLimits } from '@cardano-ibc/tx-builder-runtime/protocolParameters';
 import { initializeValidatorCache, readValidatorCache, validatorCacheToken, type CacheToken, type ValidatorCache } from '@cardano-ibc/tx-builder-runtime/tendermintCache';
 import type { CachedTendermintConfig } from '../../../config/bridge-manifest';
@@ -45,12 +46,10 @@ import {
   GrpcInternalException,
   GrpcNotFoundException,
 } from '~@/exception/grpc_exceptions';
-import { TRANSACTION_SET_COLLATERAL, TRANSACTION_TIME_TO_LIVE } from '../../../config/constant.config';
 import { CHANNEL_TOKEN_PREFIX, CLIENT_PREFIX, CONNECTION_TOKEN_PREFIX } from '../../../constant';
-import { gatewayDiagnostics } from '../../helpers/gateway-diagnostics';
 import { convertString2Hex, hashSha3_256 } from '../../helpers/hex';
 import { LedgerStateUtxo, queryLedgerStateUtxosAtAddresses } from '../../helpers/ogmios-utxo';
-import { computeLedgerAnchoredValidityWindow, queryLedgerTime } from '../../helpers/time';
+import { queryLedgerTime } from '../../helpers/time';
 import { getHeightMapValue } from '../../helpers/verify';
 import { AuthToken, encodeAuthToken } from '../../types/auth-token';
 import { ChannelDatum, decodeChannelDatum, encodeChannelDatum } from '../../types/channel/channel-datum';
@@ -2191,215 +2190,18 @@ export class LucidService implements OnModuleInit {
     return this.configService.get('deployment').validators.mintChannelStt.scriptHash;
   }
 
-  public applyTraceRegistryUpdate(
-    tx: TxBuilder,
-    dto: {
-      traceRegistryUpdate?:
-        | {
-            kind: 'existing';
-            traceRegistryMappingWitnessUtxos: UTxO[];
-          }
-        | {
-            kind: 'append';
-            traceRegistryDirectoryUtxo: UTxO;
-            traceRegistryShardUtxo: UTxO;
-            traceRegistryArchivedShardWitnessUtxos: UTxO[];
-            encodedTraceRegistryRedeemer: string;
-            encodedUpdatedTraceRegistryDatum: string;
-          }
-        | {
-            kind: 'rollover';
-            traceRegistryDirectoryUtxo: UTxO;
-            traceRegistryShardUtxo: UTxO;
-            traceRegistryArchivedShardWitnessUtxos: UTxO[];
-            traceRegistryMintNonceUtxo: UTxO;
-            encodedTraceRegistryDirectoryRedeemer: string;
-            encodedUpdatedTraceRegistryDirectoryDatum: string;
-            encodedTraceRegistryRedeemer: string;
-            encodedArchivedTraceRegistryDatum: string;
-            encodedNewActiveTraceRegistryDatum: string;
-            newActiveTraceRegistryShardTokenUnit: string;
-            encodedMintIdentifierRedeemer: string;
-          }
-        | null;
-    },
-  ): void {
-    if (!dto.traceRegistryUpdate) {
+  public applyTraceRegistryUpdate(tx: TxBuilder, dto: { traceRegistryUpdate: TraceRegistryUpdate }): void {
+    const update = dto.traceRegistryUpdate;
+    if (update.kind === 'existing') {
+      tx.readFrom(update.traceRegistryMappingWitnessUtxos);
       return;
     }
-
-    if (dto.traceRegistryUpdate.kind === 'existing') {
-      tx.readFrom(dto.traceRegistryUpdate.traceRegistryMappingWitnessUtxos);
-      return;
-    }
-
-    const deploymentConfig = this.configService.get('deployment');
-    const traceRegistryAddress = deploymentConfig.traceRegistry?.address;
-    if (!traceRegistryAddress) {
-      throw new GrpcInternalException('Trace registry address is missing from deployment config');
-    }
-    if (!this.referenceScripts.spendTraceRegistry) {
-      throw new GrpcInternalException('Trace registry reference script is missing from deployment config');
-    }
-
-    // Every positive voucher mint now carries a registry witness:
-    // - first-seen traces append or roll over the registry in the same tx
-    // - repeated mints carry a reference proof of the existing canonical mapping
-    if (dto.traceRegistryUpdate.kind === 'append') {
-      tx.readFrom([
-        this.referenceScripts.spendTraceRegistry,
-        dto.traceRegistryUpdate.traceRegistryDirectoryUtxo,
-        ...dto.traceRegistryUpdate.traceRegistryArchivedShardWitnessUtxos,
-      ])
-        .collectFrom(
-          [dto.traceRegistryUpdate.traceRegistryShardUtxo],
-          dto.traceRegistryUpdate.encodedTraceRegistryRedeemer,
-        )
-        .pay.ToContract(
-          traceRegistryAddress,
-          {
-            kind: 'inline',
-            value: dto.traceRegistryUpdate.encodedUpdatedTraceRegistryDatum,
-          },
-          {
-            ...dto.traceRegistryUpdate.traceRegistryShardUtxo.assets,
-          },
-        );
-      return;
-    }
-
-    tx.readFrom([
-      this.referenceScripts.spendTraceRegistry,
-      this.referenceScripts.mintIdentifier,
-      ...dto.traceRegistryUpdate.traceRegistryArchivedShardWitnessUtxos,
-    ])
-      .collectFrom(
-        [dto.traceRegistryUpdate.traceRegistryDirectoryUtxo],
-        dto.traceRegistryUpdate.encodedTraceRegistryDirectoryRedeemer,
-      )
-      .collectFrom(
-        [dto.traceRegistryUpdate.traceRegistryShardUtxo],
-        dto.traceRegistryUpdate.encodedTraceRegistryRedeemer,
-      )
-      .collectFrom([dto.traceRegistryUpdate.traceRegistryMintNonceUtxo])
-      .mintAssets(
-        {
-          [dto.traceRegistryUpdate.newActiveTraceRegistryShardTokenUnit]: 1n,
-        },
-        dto.traceRegistryUpdate.encodedMintIdentifierRedeemer,
-      )
-      .pay.ToContract(
-        traceRegistryAddress,
-        {
-          kind: 'inline',
-          value: dto.traceRegistryUpdate.encodedUpdatedTraceRegistryDirectoryDatum,
-        },
-        {
-          ...dto.traceRegistryUpdate.traceRegistryDirectoryUtxo.assets,
-        },
-      )
-      .pay.ToContract(
-        traceRegistryAddress,
-        {
-          kind: 'inline',
-          value: dto.traceRegistryUpdate.encodedArchivedTraceRegistryDatum,
-        },
-        {
-          ...dto.traceRegistryUpdate.traceRegistryShardUtxo.assets,
-        },
-      )
-      .pay.ToContract(
-        traceRegistryAddress,
-        {
-          kind: 'inline',
-          value: dto.traceRegistryUpdate.encodedNewActiveTraceRegistryDatum,
-        },
-        {
-          [dto.traceRegistryUpdate.newActiveTraceRegistryShardTokenUnit]: 1n,
-        },
-      );
-  }
-
-  public async estimateUnsignedTxBudget(tx: TxBuilder): Promise<{
-    unsignedSizeBytes: number;
-    executionUnits: { memory: number; cpu: number };
-  }> {
-    const completed = await this.completeUnsignedTxForEstimation(tx);
-    const transaction = completed.toTransaction();
-    gatewayDiagnostics.record('transactionBudget', () => ({
-      cbor: completed.toCBOR(),
-    }));
-    return {
-      unsignedSizeBytes: completed.toCBOR().length / 2,
-      executionUnits: this.sumRedeemerExecutionUnits(transaction),
-    };
-  }
-
-  public async estimateUnsignedTxSizeBytes(tx: TxBuilder): Promise<number> {
-    const completed = await this.completeUnsignedTxForEstimation(tx);
-    return completed.toCBOR().length / 2;
-  }
-
-  private async completeUnsignedTxForEstimation(tx: TxBuilder) {
-    // The trace-registry sizing probe completes a candidate tx before the outer
-    // packet handlers attach their final validity window. Several on-chain IBC
-    // validators expect a finite upper bound, so give the probe the same
-    // ledger-anchored validity style the production tx runner uses.
-    const ogmiosEndpoint = this.configService.get<string>('ogmiosEndpoint');
-    const cardanoNetwork = this.configService.get<'Mainnet' | 'Preview' | 'Preprod' | 'Custom'>('cardanoNetwork');
-    const slotConfig = cardanoNetwork ? this.LucidImporter.SLOT_CONFIG_NETWORK?.[cardanoNetwork] : undefined;
-
-    if (ogmiosEndpoint && slotConfig && slotConfig.slotLength > 0) {
-      const { validFromTime, validToTime } = await computeLedgerAnchoredValidityWindow(
-        ogmiosEndpoint,
-        slotConfig,
-        TRANSACTION_TIME_TO_LIVE,
-      );
-      tx.validFrom(validFromTime);
-      tx.validTo(validToTime);
-    } else {
-      tx.validTo(Date.now() + TRANSACTION_TIME_TO_LIVE);
-    }
-
-    // Keep the rollover sizing probe aligned with the real tx runner. Using
-    // Lucid's default local evaluator here can fail on candidate append txs
-    // even though the production completion path uses Ogmios evaluation.
-    return await tx.complete({
-      localUPLCEval: false,
-      setCollateral: TRANSACTION_SET_COLLATERAL,
-    });
-  }
-
-  private sumRedeemerExecutionUnits(transaction: any): {
-    memory: number;
-    cpu: number;
-  } {
-    const redeemers = transaction.witness_set().redeemers();
-    const executionUnits = { memory: 0, cpu: 0 };
-    if (!redeemers) {
-      return executionUnits;
-    }
-
-    const legacyRedeemers = redeemers.as_arr_legacy_redeemer?.();
-    if (legacyRedeemers) {
-      for (let i = 0; i < legacyRedeemers.len(); i += 1) {
-        const redeemer = legacyRedeemers.get(i);
-        executionUnits.memory += Number(redeemer.ex_units().mem().toString());
-        executionUnits.cpu += Number(redeemer.ex_units().steps().toString());
-      }
-    }
-
-    const redeemerMap = redeemers.as_map_redeemer_key_to_redeemer_val?.();
-    if (redeemerMap) {
-      const keys = redeemerMap.keys();
-      for (let i = 0; i < (keys.len() || 0); i += 1) {
-        const value = redeemerMap.get(keys.get(i));
-        executionUnits.memory += Number(value.ex_units().mem().toString());
-        executionUnits.cpu += Number(value.ex_units().steps().toString());
-      }
-    }
-
-    return executionUnits;
+    const script = this.referenceScripts.spendTraceRegistry;
+    if (!script) throw new GrpcInternalException('Registration reference script is missing from deployment config');
+    const shard = update.traceRegistryShardUtxo;
+    tx.readFrom([script, update.traceRegistryDirectoryUtxo])
+      .collectFrom([shard], update.encodedTraceRegistryRedeemer)
+      .pay.ToContract(shard.address, { kind: 'inline', value: update.encodedUpdatedTraceRegistryDatum }, shard.assets);
   }
 
   public generateTokenName = (baseToken: AuthToken, prefix: string, postfix: bigint): string => {

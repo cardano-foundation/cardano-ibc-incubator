@@ -442,7 +442,7 @@ export async function buildReclaimStateTx(
       : 2,
     transfer: 2,
     module: 2,
-    trace: 3,
+    trace: 1,
     metadata: 0,
     "packet-config": 0,
     "packet-registry": 0,

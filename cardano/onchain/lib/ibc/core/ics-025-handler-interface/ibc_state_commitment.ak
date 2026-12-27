@@ -360,3 +360,48 @@ fn updated_roots(
     }
   }
 }
+
+// A registration inserts into an empty subtree. Omit the consecutive empty
+// siblings from the leaf up. The old subtree must authenticate as empty at
+// exactly that height. A populated position uses the normal bucket witness.
+pub fn insert(
+  root: ByteArray,
+  key: ByteArray,
+  value: ByteArray,
+  empty_levels: Int,
+  siblings: List<ByteArray>,
+) -> ByteArray {
+  expect value != #""
+  if empty_levels == 0 {
+    apply_update(root, key, #"", value, siblings)
+  } else {
+    expect empty_levels > 0 && empty_levels <= merkle_depth_bits
+    let digest = builtin.sha2_256(key)
+    let path = builtin.slice_bytearray(0, 8, digest)
+    let leaf = leaf_hash_validated(digest, value_hash(value))
+    let upper = through_empty(path, leaf, 0, empty_levels)
+    let (computed, result) =
+      updated_roots(path, empty_hash, upper, siblings, empty_levels)
+    expect computed == root
+    result
+  }
+}
+
+fn through_empty(
+  path: ByteArray,
+  child: ByteArray,
+  depth: Int,
+  end: Int,
+) -> ByteArray {
+  if depth == end {
+    child
+  } else {
+    let node =
+      if builtin.read_bit(path, depth) {
+        inner_hash_validated(empty_hash, child)
+      } else {
+        inner_hash_validated(child, empty_hash)
+      }
+    through_empty(path, node, depth + 1, end)
+  }
+}

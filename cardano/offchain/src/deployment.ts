@@ -1,3 +1,4 @@
+import { EMPTY_REGISTRATION_ROOT } from "../../../packages/cardano-ibc-tx-builder-runtime/src/voucherRegistration.ts";
 import { requireMaxTxSize } from "../../../packages/cardano-ibc-tx-builder-runtime/src/protocolParameters.ts";
 import { DeploymentJournal, deploymentJournal } from "./deployment-journal.ts";
 import { awaitWalletTx, confirmSignedTx } from "./utils.ts";
@@ -96,7 +97,6 @@ import {
   ModuleRegistration,
   OutputReference,
   type TraceRegistryDirectoryDatum,
-  type TraceRegistryShardDatum,
   TransferModuleDatum,
 } from "../types/index.ts";
 import {
@@ -2378,7 +2378,6 @@ export const deployTraceRegistry = async (
     const { token, thread } = await prepareTraceRegistryShard(
       mintIdentifierValidator,
       address,
-      BigInt(shardIndex),
       shardNonce,
     );
     shards.push({
@@ -2435,7 +2434,6 @@ export const deployTraceRegistry = async (
 const prepareTraceRegistryShard = async (
   mintIdentifierValidator: MintingPolicy,
   traceRegistryAddress: string,
-  shardIndex: bigint,
   nonceUtxo: UTxO,
 ): Promise<{ token: AuthToken; thread: IdentifierThreadMint }> => {
   const outputReference = buildOutputReference(nonceUtxo);
@@ -2443,22 +2441,10 @@ const prepareTraceRegistryShard = async (
   const shardTokenName = await generateIdentifierTokenName(outputReference);
   const shardTokenUnit = shardPolicyId + shardTokenName;
 
-  const emptyShardDatum: TraceRegistryShardDatum = {
-    bucket_index: shardIndex,
-    entries: [],
-  };
   const encodedShardDatum = encodeRawDatum(
-    new Constr(0, [
-      new Constr(0, [
-        emptyShardDatum.bucket_index,
-        [],
-      ]),
-    ]),
+    new Constr(0, [EMPTY_REGISTRATION_ROOT]),
   );
 
-  // Each shard starts as its own append-only thread UTxO with a unique shard NFT
-  // and an empty entry list. Later mint transactions spend exactly one shard when
-  // they need to record a first-seen voucher trace.
   return {
     token: {
       policy_id: shardPolicyId,
@@ -2498,7 +2484,6 @@ const prepareTraceRegistryDirectory = async (
     buckets: shards.map((shard) => ({
       bucket_index: shard.index,
       active_shard_name: shard.token.name,
-      archived_shard_names: [],
     })),
   };
 
@@ -2509,7 +2494,6 @@ const prepareTraceRegistryDirectory = async (
           new Constr(0, [
             bucket.bucket_index,
             bucket.active_shard_name,
-            bucket.archived_shard_names,
           ])
         ),
       ]),

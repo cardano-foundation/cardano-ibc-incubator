@@ -3,6 +3,8 @@ import { testDeploymentGovernance } from "./testing/deployment-governance.ts";
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   CML,
+  Constr,
+  Data,
   getAddressDetails,
   Lucid,
   type LucidEvolution,
@@ -187,12 +189,22 @@ Deno.test("trace registry shards and directory are adopted in one block", async 
         output_index: BigInt(nonceUtxos[index].outputIndex),
       }),
     );
-    assert(threads.some((utxo) => utxo.assets[policyId + shard.token.name]));
+    const holder = threads.find((utxo) =>
+      utxo.assets[policyId + shard.token.name]
+    );
+    assert(holder?.datum);
+    assertEquals(Data.from(holder.datum), new Constr(0, ["00".repeat(32)]));
   }
-  assert(
-    threads.some((utxo) =>
-      utxo.assets[policyId + plan.directoryAuthToken.name] === 1n
-    ),
+  const directory = threads.find((utxo) =>
+    utxo.assets[policyId + plan.directoryAuthToken.name] === 1n
+  );
+  assert(directory?.datum);
+  const buckets = registry.shards.map(({ index, token }) =>
+    new Constr<Data>(0, [index, token.name])
+  );
+  assertEquals(
+    Data.from(directory.datum),
+    new Constr(1, [new Constr(0, [buckets])]),
   );
   // Each thread paid for itself from its nonce; no other wallet input moved.
   const remaining = new Set((await lucid.wallet().getUtxos()).map(refKey));

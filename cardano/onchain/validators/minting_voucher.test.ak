@@ -17,10 +17,9 @@ use ibc/apps/transfer/mint_voucher_redeemer.{
 }
 use ibc/apps/transfer/packet_batch
 use ibc/apps/transfer/trace_registry.{
-  Directory, InsertTrace, Shard, TraceRegistryDatum,
-  TraceRegistryDirectoryBucket, TraceRegistryDirectoryDatum, TraceRegistryEntry,
-  TraceRegistryRedeemer, TraceRegistryShardDatum, bucket_index_for_hash,
-  entry_is_admissible, max_archived_shards_per_bucket, max_entries_per_shard,
+  Directory, InsertTrace, Registered, TraceRegistryDatum,
+  TraceRegistryDirectoryBucket, TraceRegistryDirectoryDatum,
+  TraceRegistryRedeemer, bucket_index_for_hash,
 }
 use ibc/apps/transfer/transfer_module_redeemer.{Transfer}
 use ibc/apps/transfer/types/coin as transfer_coin
@@ -43,6 +42,7 @@ use ibc/core/ics_005/types/ibc_module_redeemer.{
 }
 use ibc/core/ics_023_vector_commitments/merkle.{MerkleProof}
 use ibc/core/ics_025_handler_interface/host_state.{host_state_token_name}
+use ibc/core/ics_025_handler_interface/ibc_state_commitment as tree
 use ibc/encoding/hex
 use ibc/testing/fuzz_dsl
 use minting_voucher
@@ -162,20 +162,6 @@ fn make_directory_input(
   bucket_index: Int,
   active_shard_name: ByteArray,
 ) -> Input {
-  make_directory_input_with_archived(
-    directory_auth_token,
-    bucket_index,
-    active_shard_name,
-    [],
-  )
-}
-
-fn make_directory_input_with_archived(
-  directory_auth_token: AuthToken,
-  bucket_index: Int,
-  active_shard_name: ByteArray,
-  archived_shard_names: List<ByteArray>,
-) -> Input {
   Input {
     output_reference: OutputReference {
       transaction_id: #"17b9c5259b2a19052508957a025b5f150204027f1c6545fd886da6d281f6e926",
@@ -192,11 +178,7 @@ fn make_directory_input_with_archived(
         Directory(
           TraceRegistryDirectoryDatum {
             buckets: [
-              TraceRegistryDirectoryBucket {
-                bucket_index,
-                active_shard_name,
-                archived_shard_names,
-              },
+              TraceRegistryDirectoryBucket { bucket_index, active_shard_name },
             ],
           },
         ),
@@ -206,67 +188,10 @@ fn make_directory_input_with_archived(
   }
 }
 
-fn make_shard_reference_input(
-  shard_policy_id: PolicyId,
-  shard_name: ByteArray,
-  bucket_index: Int,
-  voucher_hash: ByteArray,
-  full_denom: ByteArray,
-) -> Input {
-  make_shard_reference_input_with_output_index(
-    shard_policy_id,
-    shard_name,
-    bucket_index,
-    voucher_hash,
-    full_denom,
-    1,
-  )
-}
-
-fn make_shard_reference_input_with_output_index(
-  shard_policy_id: PolicyId,
-  shard_name: ByteArray,
-  bucket_index: Int,
-  voucher_hash: ByteArray,
-  full_denom: ByteArray,
-  output_index: Int,
-) -> Input {
-  make_shard_reference_input_with_entries(
-    shard_policy_id,
-    shard_name,
-    bucket_index,
-    [TraceRegistryEntry { voucher_hash, full_denom }],
-    output_index,
-  )
-}
-
-fn make_shard_reference_input_with_entries(
-  shard_policy_id: PolicyId,
-  shard_name: ByteArray,
-  bucket_index: Int,
-  entries: List<TraceRegistryEntry>,
-  output_index: Int,
-) -> Input {
-  Input {
-    output_reference: OutputReference {
-      transaction_id: #"27b9c5259b2a19052508957a025b5f150204027f1c6545fd886da6d281f6e926",
-      output_index,
-    },
-    output: Output {
-      address: from_script("trace registry script hash"),
-      value: from_asset(shard_policy_id, shard_name, 1),
-      datum: InlineDatum(
-        Shard(TraceRegistryShardDatum { bucket_index, entries }),
-      ),
-      reference_script: None,
-    },
-  }
-}
-
 fn make_shard_spend_input(
   shard_policy_id: PolicyId,
   shard_name: ByteArray,
-  bucket_index: Int,
+  _bucket_index: Int,
 ) -> Input {
   Input {
     output_reference: OutputReference {
@@ -276,9 +201,7 @@ fn make_shard_spend_input(
     output: Output {
       address: from_script("trace registry script hash"),
       value: from_asset(shard_policy_id, shard_name, 1),
-      datum: InlineDatum(
-        Shard(TraceRegistryShardDatum { bucket_index, entries: [] }),
-      ),
+      datum: InlineDatum(Registered { root: tree.empty_hash }),
       reference_script: None,
     },
   }
@@ -287,21 +210,18 @@ fn make_shard_spend_input(
 fn make_shard_output(
   shard_policy_id: PolicyId,
   shard_name: ByteArray,
-  bucket_index: Int,
   voucher_hash: ByteArray,
-  full_denom: ByteArray,
 ) -> Output {
+  let root =
+    tree.compute_value_root(
+      builtin.encode_utf8(bytearray.to_hex(voucher_hash)),
+      #"01",
+      list.repeat(#"", 64),
+    )
   Output {
     address: from_script("trace registry script hash"),
     value: from_asset(shard_policy_id, shard_name, 1),
-    datum: InlineDatum(
-      Shard(
-        TraceRegistryShardDatum {
-          bucket_index,
-          entries: [TraceRegistryEntry { voucher_hash, full_denom }],
-        },
-      ),
-    ),
+    datum: InlineDatum(Registered { root }),
     reference_script: None,
   }
 }
@@ -514,9 +434,19 @@ fn first_seen_voucher_fixture(
     )
   let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
   let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace { voucher_hash: voucher_denom_hash, full_denom: prefixed_denom }
+    InsertTrace {
+      voucher_hash: voucher_denom_hash,
+      full_denom: prefixed_denom,
+      empty_levels: 64,
+      siblings: [],
+    }
   let trace_registry_redeemer =
-    InsertTrace { voucher_hash: voucher_denom_hash, full_denom: prefixed_denom }
+    InsertTrace {
+      voucher_hash: voucher_denom_hash,
+      full_denom: prefixed_denom,
+      empty_levels: 64,
+      siblings: [],
+    }
   let redeemers: Pairs<ScriptPurpose, Redeemer> =
     [
       Pair(
@@ -560,9 +490,7 @@ fn first_seen_voucher_fixture(
     make_shard_output(
       mock_data.directory_auth_token.policy_id,
       active_shard_name,
-      bucket_index,
       voucher_denom_hash,
-      prefixed_denom,
     )
   let transaction =
     Transaction {
@@ -579,9 +507,7 @@ fn first_seen_voucher_fixture(
     redeemer: mint_voucher_redeemer,
     transaction,
     mutation,
-    trace_registry_datum: Shard(
-      TraceRegistryShardDatum { bucket_index, entries: [] },
-    ),
+    trace_registry_datum: Registered { root: tree.empty_hash },
     trace_registry_redeemer,
     trace_registry_spent_output_ref: active_shard_input.output_reference,
   }
@@ -930,133 +856,6 @@ fn mint_voucher_succeeds(
   authenticated_packet_data: ByteArray,
   expected_packet_bytes: Int,
 ) -> Bool {
-  mint_voucher_succeeds_with_archive_profile(
-    memo,
-    authenticated_packet_data,
-    expected_packet_bytes,
-    NoArchiveHistory,
-  )
-}
-
-type VoucherArchiveProfile {
-  NoArchiveHistory
-  ArchivesAtEntryLimit
-  ArchivesNearByteLimit
-}
-
-const near_byte_limit_entries_per_shard = 10
-
-fn maximum_archive_names() -> List<ByteArray> {
-  let names =
-    [
-      "archive-0", "archive-1", "archive-2", "archive-3", "archive-4",
-      "archive-5", "archive-6", "archive-7",
-    ]
-  expect list.length(names) == max_archived_shards_per_bucket
-  names
-}
-
-fn short_archive_decoy_entry() -> TraceRegistryEntry {
-  TraceRegistryEntry {
-    voucher_hash: #"3a136c94898983c5024f7899ffad2c26221506aca6b2d1dea403d706",
-    full_denom: "u7",
-  }
-}
-
-fn near_byte_limit_archive_decoy_entry() -> TraceRegistryEntry {
-  TraceRegistryEntry {
-    voucher_hash: #"30d60a79fc0499ac2540f2d4c6a23019a0a032ed9da1c6d5d919bb9c",
-    full_denom: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxe",
-  }
-}
-
-test archive_decoy_entries_are_admissible_and_match_target_bucket() {
-  let target_hash =
-    voucher_asset_name.voucher_denom_hash("port-99/channel-99/ibc/usdt")
-  let short_decoy = short_archive_decoy_entry()
-  let near_byte_limit_decoy = near_byte_limit_archive_decoy_entry()
-
-  and {
-    entry_is_admissible(short_decoy),
-    entry_is_admissible(near_byte_limit_decoy),
-    short_decoy.voucher_hash != target_hash,
-    near_byte_limit_decoy.voucher_hash != target_hash,
-    bucket_index_for_hash(short_decoy.voucher_hash) == bucket_index_for_hash(
-      target_hash,
-    ),
-    bucket_index_for_hash(near_byte_limit_decoy.voucher_hash) == bucket_index_for_hash(
-      target_hash,
-    ),
-  }
-}
-
-fn maximum_archive_reference_inputs(
-  shard_policy_id: PolicyId,
-  bucket_index: Int,
-  shard_names: List<ByteArray>,
-  entries_per_shard: Int,
-  decoy_entry: TraceRegistryEntry,
-) -> List<Input> {
-  shard_names
-    |> list.indexed_map(
-        fn(index, shard_name) {
-          // Mirror the trace-registry capacity fixtures: repeating one
-          // individually admissible, same-bucket decoy isolates the bounded
-          // entry/byte scan workload. It does not model a reachable set of
-          // duplicate mappings.
-          make_shard_reference_input_with_entries(
-            shard_policy_id,
-            shard_name,
-            bucket_index,
-            list.repeat(decoy_entry, entries_per_shard),
-            index + 10,
-          )
-        },
-      )
-}
-
-fn archive_history(
-  profile: VoucherArchiveProfile,
-  shard_policy_id: PolicyId,
-  bucket_index: Int,
-) -> (List<ByteArray>, List<Input>) {
-  when profile is {
-    NoArchiveHistory -> ([], [])
-    ArchivesAtEntryLimit -> {
-      let shard_names = maximum_archive_names()
-      (
-        shard_names,
-        maximum_archive_reference_inputs(
-          shard_policy_id,
-          bucket_index,
-          shard_names,
-          max_entries_per_shard,
-          short_archive_decoy_entry(),
-        ),
-      )
-    }
-    ArchivesNearByteLimit -> {
-      let shard_names = maximum_archive_names()
-      (
-        shard_names,
-        maximum_archive_reference_inputs(
-          shard_policy_id,
-          bucket_index,
-          shard_names,
-          near_byte_limit_entries_per_shard,
-          near_byte_limit_archive_decoy_entry(),
-        ),
-      )
-    }
-  }
-}
-
-fn mint_voucher_succeeds_with_archive_profile(
-  memo: ByteArray,
-  authenticated_packet_data: ByteArray,
-  expected_packet_bytes: Int,
-  archive_profile: VoucherArchiveProfile,
-) -> Bool {
   let mock_data = prepare_mock_data()
 
   let packet_source_port = "transfer"
@@ -1116,18 +915,11 @@ fn mint_voucher_succeeds_with_archive_profile(
     )
   let bucket_index = bucket_index_for_hash(voucher_denom_hash)
   let active_shard_name = "active-shard-0a"
-  let (archived_shard_names, archived_shard_reference_inputs) =
-    archive_history(
-      archive_profile,
-      mock_data.directory_auth_token.policy_id,
-      bucket_index,
-    )
   let directory_input =
-    make_directory_input_with_archived(
+    make_directory_input(
       mock_data.directory_auth_token,
       bucket_index,
       active_shard_name,
-      archived_shard_names,
     )
   let active_shard_input =
     make_shard_spend_input(
@@ -1157,7 +949,12 @@ fn mint_voucher_succeeds_with_archive_profile(
   let spend_module_redeemer_in_data: Redeemer = spend_module_redeemer
   let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
   let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace { voucher_hash: voucher_denom_hash, full_denom: prefixed_denom }
+    InsertTrace {
+      voucher_hash: voucher_denom_hash,
+      full_denom: prefixed_denom,
+      empty_levels: 64,
+      siblings: [],
+    }
 
   let redeemers: Pairs<ScriptPurpose, Redeemer> =
     [
@@ -1210,7 +1007,7 @@ fn mint_voucher_succeeds_with_archive_profile(
     Transaction {
       ..transaction.placeholder,
       inputs: [mock_data.module_input, channel_input, active_shard_input],
-      reference_inputs: [directory_input, ..archived_shard_reference_inputs],
+      reference_inputs: [directory_input],
       outputs: [voucher_output, metadata_output],
       redeemers,
       mint,
@@ -1270,46 +1067,6 @@ fn maximum_v8_ics20_packet() -> (ByteArray, ByteArray) {
   (
     #"3c61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
     #"7b22616d6f756e74223a22313030222c2264656e6f6d223a226962632f75736474222c226d656d6f223a225c753030336361616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c227265636569766572223a223532356636653262306638613135613363393564383263383131336239396466656266653430663132346362326263373165653939653232222c2273656e646572223a22636f736d6f732073656e6465722061646472657373227d",
-  )
-}
-
-test test_mint_voucher_maximum_v10_ics20_packet_with_eight_archives_at_entry_limit() {
-  let (memo, authenticated_packet_data) = maximum_v10_ics20_packet()
-  mint_voucher_succeeds_with_archive_profile(
-    memo,
-    authenticated_packet_data,
-    fungible_token_packet_data.max_packet_bytes,
-    ArchivesAtEntryLimit,
-  )
-}
-
-test test_mint_voucher_maximum_v10_ics20_packet_with_eight_archives_near_byte_limit() {
-  let (memo, authenticated_packet_data) = maximum_v10_ics20_packet()
-  mint_voucher_succeeds_with_archive_profile(
-    memo,
-    authenticated_packet_data,
-    fungible_token_packet_data.max_packet_bytes,
-    ArchivesNearByteLimit,
-  )
-}
-
-test test_mint_voucher_maximum_v8_ics20_packet_with_eight_archives_at_entry_limit() {
-  let (memo, authenticated_packet_data) = maximum_v8_ics20_packet()
-  mint_voucher_succeeds_with_archive_profile(
-    memo,
-    authenticated_packet_data,
-    fungible_token_packet_data.max_packet_bytes,
-    ArchivesAtEntryLimit,
-  )
-}
-
-test test_mint_voucher_maximum_v8_ics20_packet_with_eight_archives_near_byte_limit() {
-  let (memo, authenticated_packet_data) = maximum_v8_ics20_packet()
-  mint_voucher_succeeds_with_archive_profile(
-    memo,
-    authenticated_packet_data,
-    fungible_token_packet_data.max_packet_bytes,
-    ArchivesNearByteLimit,
   )
 }
 
@@ -1400,7 +1157,12 @@ test test_mint_voucher_fails_with_wrong_mint_quantity() fail {
   let spend_module_redeemer_in_data: Redeemer = spend_module_redeemer
   let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
   let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace { voucher_hash: voucher_denom_hash, full_denom: prefixed_denom }
+    InsertTrace {
+      voucher_hash: voucher_denom_hash,
+      full_denom: prefixed_denom,
+      empty_levels: 64,
+      siblings: [],
+    }
 
   let mint =
     from_asset(mock_data.voucher_minting_policy_id, token_name, wrong_amount)
@@ -1560,7 +1322,12 @@ test test_mint_voucher_fails_with_noncanonical_metadata_datum() fail {
   let spend_module_redeemer_in_data: Redeemer = spend_module_redeemer
   let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
   let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace { voucher_hash: voucher_denom_hash, full_denom: prefixed_denom }
+    InsertTrace {
+      voucher_hash: voucher_denom_hash,
+      full_denom: prefixed_denom,
+      empty_levels: 64,
+      siblings: [],
+    }
 
   let redeemers: Pairs<ScriptPurpose, Redeemer> =
     [
@@ -2362,14 +2129,11 @@ test test_refund_voucher_fail() fail {
       active_shard_name,
     )
   let shard_reference_input =
-    make_shard_reference_input(
+    make_shard_spend_input(
       mock_data.directory_auth_token.policy_id,
       active_shard_name,
       bucket_index,
-      voucher_denom_hash,
-      ftpd.denom,
     )
-
   expect Some(sender_public_key_hash) = hex.decode(sender)
 
   let mint =
