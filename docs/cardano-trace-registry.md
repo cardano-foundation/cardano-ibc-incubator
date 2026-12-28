@@ -9,8 +9,13 @@ spendable ATOM. Minting vouchers still requires a verified IBC packet.
 
 ## Register an asset
 
-Open **Register asset** in the transfer dapp. Select the receiving Cardano
-channel and enter the source base denomination or its expanded IBC trace.
+Open **Register asset** in the dapp and choose the source chain and asset.
+The list includes configured assets and tokens reported by that chain's
+bank module. Opening registration from a transfer preselects both options.
+The dapp verifies the transfer route and displays the channel and full
+trace for review. If it cannot identify a unique route, it stops before
+asking for a signature.
+
 Review the ADA that will stay locked and the network fee before signing.
 The sponsor cannot reclaim that ADA. Even a return of the entire circulating
 supply leaves the NFT in place. Only authorized shutdown can reclaim it

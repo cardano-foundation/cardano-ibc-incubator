@@ -98,7 +98,7 @@ import {
 
 type EstimateFeeType = {
   voucherTrace?: string;
-  missingRegistration?: string;
+  missingRegistration?: { source: string; asset: string; channel: string };
   intentChannel?: string;
   display: boolean;
   canEst: boolean;
@@ -869,7 +869,14 @@ const Transfer = () => {
             message:
               'This asset needs a one-time registration on the destination channel before you can send it.',
           });
-          return { ...initEstData, missingRegistration: voucherTrace };
+          return {
+            ...initEstData,
+            missingRegistration: {
+              source: fromNetwork.networkId!,
+              asset: transferToken.denom,
+              channel: voucherTrace.split('/')[1],
+            },
+          };
         }
         const est = await estimateFee(msg);
         if (estimateGenerationRef.current !== estimateGeneration) {
@@ -1089,7 +1096,11 @@ const Transfer = () => {
         ) {
           setEstData({
             ...initEstData,
-            missingRegistration: estData.voucherTrace,
+            missingRegistration: {
+              source: estData.sourceChainId!,
+              asset: estData.tokenId!,
+              channel: estData.voucherTrace.split('/')[1],
+            },
           });
           setIsProcessingTransfer(false);
           return;
@@ -1562,13 +1573,7 @@ const Transfer = () => {
                 rel="noopener noreferrer"
                 href={{
                   pathname: '/register',
-                  query: {
-                    channel: estData.missingRegistration.split('/')[1],
-                    denom: estData.missingRegistration
-                      .split('/')
-                      .slice(2)
-                      .join('/'),
-                  },
+                  query: estData.missingRegistration,
                 }}
               >
                 Register asset on Cardano ↗
