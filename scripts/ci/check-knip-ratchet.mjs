@@ -22,10 +22,6 @@ const scopes = [
 const allowed = new Set([
   'gateway:src/api/api.dto.ts:exports:Coin',
   'gateway:src/shared/helpers/acknowledgement.ts:exports:acknowledgementBytesFromResponse',
-  'gateway:src/shared/helpers/cip68-voucher-metadata.ts:exports:VOUCHER_METADATA_VERSION',
-  'gateway:src/shared/helpers/cip68-voucher-metadata.ts:exports:decodeVoucherCip68MetadataDatum',
-  'gateway:src/shared/helpers/cip68-voucher-metadata.ts:types:BuildVoucherMetadataParams',
-  'gateway:src/shared/helpers/cip68-voucher-metadata.ts:types:Cip68VoucherMetadata',
   'gateway:src/shared/helpers/denom-trace.ts:types:DenomTraceParts',
   'gateway:src/shared/helpers/helper.ts:exports:insertSortMap',
   'gateway:src/shared/helpers/helper.ts:exports:sortedStringify',

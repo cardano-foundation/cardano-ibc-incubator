@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import * as Lucid from '@lucid-evolution/lucid';
 import { packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
+import { createTransferState } from './transferState';
+import { validateRegistrationTrace } from './voucherBuilder';
 import { createTxBuilderRuntime } from './index';
 import { normalizeBridgeManifestConfig } from './bridgeManifest';
 import { LucidIbcAdapter } from './lucidIbcAdapter';
@@ -143,4 +145,35 @@ test('a live intent is tied to the guard, channel, out-ref and owner', async () 
   await assert.rejects(reader.isIntentFunded({ channel: channelId, hash }), /Multiple intents/);
   rows.shift();
   await assert.rejects(reader.buildIntentCancellation(ref, wrongOwner), { status: 409 });
+});
+
+test('cold registration reads just reference token names for the selected bucket', async () => {
+  const address = validators.voucher_metadata.address;
+  const policy = validators.mint_voucher.script_hash;
+  const a = 'ab'.repeat(28);
+  const b = 'bc'.repeat(28);
+  let requests = 0;
+  const state = createTransferState(manifest, 'https://kupo.test', undefined, async (input) => {
+    requests++;
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/matches/' + address);
+    assert.equal(url.searchParams.get('policy_id'), policy);
+    assert.ok(url.searchParams.has('unspent'));
+    assert.ok(!url.searchParams.has('resolve_hashes'));
+    return Response.json([
+      row(address, '', policy + '.000643b0' + a),
+      row(address, '', policy + '.000643b0' + b),
+      row(address, '', policy + '.0014df10' + a),
+    ]);
+  });
+  assert.deepEqual(await state.registrationHashes(10), [a]);
+  assert.equal(requests, 1);
+});
+
+test('registration requires a full Cardano transfer trace with a valid base denomination', () => {
+  validateRegistrationTrace('transfer/channel-7/transfer/channel-2/uatom');
+  for (const invalid of [
+    'uatom', 'transfer/channel-01/uatom', 'transfer/channel-1/', 'other/channel-1/uatom',
+    'transfer/channel-1/uatom ', 'transfer/channel-1/\ud800', 'transfer/channel-1/' + 'a'.repeat(240),
+  ]) assert.throws(() => validateRegistrationTrace(invalid));
 });

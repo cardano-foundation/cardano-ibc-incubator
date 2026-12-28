@@ -16,13 +16,7 @@ import {
   VOUCHER_DENOM_HASH_HEX_LENGTH,
 } from '../../shared/helpers/voucher-asset';
 import { LucidService } from '../../shared/modules/lucid/lucid.service';
-import {
-  decodeTraceRegistryDatum,
-  encodeTraceRegistryDatum,
-  encodeTraceRegistryRedeemer,
-  TRACE_REGISTRY_LIMITS,
-  type TraceRegistryUpdate,
-} from '../../shared/types/trace-registry';
+import { prepareRegistration } from '@cardano-ibc/tx-builder-runtime/voucherBuilder';
 
 type TraceRegistryTokenConfig = {
   policyId: string;
@@ -151,51 +145,20 @@ export class DenomTraceService {
     return [...next.values()];
   }
 
-  private async thread(address: string, unit: string) {
-    const utxo = await this.lucidService.findUtxoByUnit(unit);
-    if (
-      utxo.address !== address ||
-      !utxo.datum ||
-      utxo.datumHash ||
-      utxo.assets[unit] !== 1n ||
-      Object.keys(utxo.assets).some((k) => k !== 'lovelace' && k !== unit)
-    ) {
-      throw new Error('Invalid registration thread ' + unit);
-    }
-    return { utxo, datum: decodeTraceRegistryDatum(utxo.datum, this.lucidService.LucidImporter) };
+  async voucherWitness(fullDenom: string) {
+    const existing = await this.exactReference(buildVoucherDenomHashFromFullDenom(fullDenom));
+    if (existing && existing.full_denom !== fullDenom) throw new Error('Conflicting voucher trace');
+    return existing?.output;
   }
 
-  async prepareOnChainInsert(hash: string, fullDenom: string): Promise<TraceRegistryUpdate> {
-    const key = hash.toLowerCase();
-    if (buildVoucherDenomHashFromFullDenom(fullDenom) !== key)
-      throw new Error('Voucher hash does not match denomination');
-    const existing = await this.exactReference(key);
-    if (existing) {
-      if (existing.full_denom !== fullDenom) throw new Error('Conflicting voucher trace');
-      return { kind: 'existing', traceRegistryMappingWitnessUtxos: [existing.output] };
-    }
-    this.assertNewDenomWithinLimits(fullDenom);
-    const registry = this.getRequiredTraceRegistryConfig();
-    const directory = await this.thread(registry.address, registry.directory.policyId + registry.directory.name);
-    if (!('Directory' in directory.datum)) throw new Error('Expected the registration directory');
-    const bucketIndex = registrationBucket(key);
-    const bucket = directory.datum.Directory.buckets[bucketIndex];
-    const shard = await this.thread(registry.address, registry.shardPolicyId + bucket.active_shard_name);
-    if (!('Registered' in shard.datum)) throw new Error('Expected the registration root');
-    const proof = await this.registrations.prepare(key, shard.datum.Registered.root, () =>
-      this.registrationHashes(bucketIndex),
-    );
-    const Lucid = this.lucidService.LucidImporter;
-    return {
-      kind: 'register',
-      traceRegistryDirectoryUtxo: directory.utxo,
-      traceRegistryShardUtxo: shard.utxo,
-      encodedTraceRegistryRedeemer: encodeTraceRegistryRedeemer(
-        { voucher_hash: key, full_denom: fullDenom, ...proof },
-        Lucid,
-      ),
-      encodedUpdatedTraceRegistryDatum: encodeTraceRegistryDatum({ Registered: { root: proof.root } }, Lucid),
-    };
+  async prepareOnChainInsert(hash: string, fullDenom: string) {
+    return prepareRegistration(fullDenom, hash, this.registrations, {
+      Lucid: this.lucidService.LucidImporter,
+      registry: () => this.getRequiredTraceRegistryConfig(),
+      reference: () => this.voucherWitness(fullDenom),
+      byUnit: (unit) => this.lucidService.findUtxoByUnit(unit),
+      hashes: (bucket) => this.registrationHashes(bucket),
+    });
   }
 
   async registrationHashes(bucket?: number): Promise<string[]> {
@@ -294,25 +257,6 @@ export class DenomTraceService {
     }
 
     return expectVoucherAssetName(normalized).voucherDenomHash;
-  }
-
-  private assertNewDenomWithinLimits(fullDenom: string): void {
-    const fullDenomBytes = Buffer.byteLength(fullDenom, 'utf8');
-    if (fullDenomBytes === 0 || fullDenomBytes > TRACE_REGISTRY_LIMITS.maxFullDenomBytes) {
-      throw new Error(
-        `New voucher denomination is ${fullDenomBytes} UTF-8 bytes; ` +
-          `the trace-registry limit is ${TRACE_REGISTRY_LIMITS.maxFullDenomBytes}`,
-      );
-    }
-
-    const trace = splitFullDenomTrace(fullDenom);
-    const traceHops = trace.path === '' ? 0 : trace.path.split('/').length / 2;
-    if (traceHops > TRACE_REGISTRY_LIMITS.maxTraceHops) {
-      throw new Error(
-        `New voucher denomination has ${traceHops} trace hops; ` +
-          `the trace-registry limit is ${TRACE_REGISTRY_LIMITS.maxTraceHops}`,
-      );
-    }
   }
 
   private materializeTrace(entry: VerifiedReference): ResolvedDenomTrace {

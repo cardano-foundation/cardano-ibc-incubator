@@ -1,16 +1,12 @@
-import { PacketLaneAccountingCapacityError, VOUCHER_LIMIT_ACK } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
+import { PacketLaneAccountingCapacityError, receiveAcknowledgement, VOUCHER_LIMIT_ACK } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { PacketInputsBusyError } from './tx-input-reservations';
 import { consensusHistoryWitnessSchema } from '../shared/types/consensus-state-datum';
 import { HISTORY_SERVICE, type HistoryService } from '../query/services/history.service';
 import { PacketStateService } from '../query/services/packet-state.service';
 import { DenomTraceService } from '../query/services/denom-trace.service';
-import { buildVoucherCip68Metadata, encodeVoucherCip68MetadataDatum } from '../shared/helpers/cip68-voucher-metadata';
-import {
-  buildIbcDenomHashFromFullDenom,
-  buildVoucherDenomHashFromFullDenom,
-  buildVoucherReferenceTokenNameFromFullDenom,
-} from '../shared/helpers/voucher-asset';
-import { splitFullDenomTrace } from '../shared/helpers/denom-trace';
+import { gatewayGrpcError, GATEWAY_GRPC_ERROR_CODE, GrpcFailedPreconditionException } from '../exception/grpc_exceptions';
+import { registrationTransaction, validateRegistrationTrace } from '@cardano-ibc/tx-builder-runtime/voucherBuilder';
+import { buildVoucherDenomHashFromFullDenom } from '../shared/helpers/voucher-asset';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Constr, Data, Network, TxBuilder, UTxO } from '@lucid-evolution/lucid';
@@ -36,9 +32,7 @@ import {
   buildPacketReceive,
   record,
   variant,
-  encode,
   localAssetUnit,
-  voucherTokenName,
   type PacketLaneDeployment,
 } from '@cardano-ibc/tx-builder-runtime/packetLaneTransactions';
 import { MerkleProof } from '@cardano-ibc/proto-types/build/ibc/core/commitment/v1/commitment';
@@ -204,7 +198,7 @@ export class PacketLaneService {
     // never inherit another request's wallet selection.
     const result = await this.runner.runChain({
       operationName: name,
-      ...(name !== 'transferIntent' && name !== 'cancelTransferIntent'
+      ...(name !== 'transferIntent' && name !== 'cancelTransferIntent' && name !== 'registerVoucher'
         ? { reservation: { now: window.validFromTime, expiresAt: window.validToTime } }
         : {}),
       wallet: { mode: 'refresh_from_address', address: signer, context: name },
@@ -624,6 +618,23 @@ export class PacketLaneService {
     );
   }
 
+  async registerVoucher(fullDenom: string, signer: string) {
+    try {
+      validateRegistrationTrace(fullDenom);
+    } catch {
+      throw new BadRequestException('Invalid voucher denomination trace');
+    }
+    const deployment = this.config.getOrThrow<DeploymentConfig>('deployment');
+    const hash = buildVoucherDenomHashFromFullDenom(fullDenom);
+    const update = await this.traces.prepareOnChainInsert(hash, fullDenom);
+    if (update.kind === 'existing') return { registered: true };
+    const unsigned = await this.complete(signer, 'registerVoucher', async () => ({
+      tx: await registrationTransaction(this.lucid.lucid, this.lucid.LucidImporter, deployment, fullDenom, update),
+      input: update.traceRegistryShardUtxo,
+    }));
+    return { registered: false, unsigned_tx: { value: Buffer.from(unsigned.value).toString('base64') } };
+  }
+
   async settle(
     request: MsgRecvPacket | MsgAcknowledgement | MsgTimeout | MsgTimeoutOnClose,
     kind: 'receive' | 'acknowledge' | 'timeout',
@@ -637,6 +648,32 @@ export class PacketLaneService {
     const incoming = kind === 'receive';
     const channel = incoming ? p.destination_channel : p.source_channel;
     const port = incoming ? p.destination_port : p.source_port;
+    const data = JSON.parse(Buffer.from(p.data).toString('utf8'));
+    const ack =
+      kind === 'acknowledge'
+        ? JSON.parse(Buffer.from((request as MsgAcknowledgement).acknowledgement).toString('utf8'))
+        : undefined;
+    // The refund carries these exact bytes, escapes included, because the proof
+    // commits to them. Reject other encodings before selecting liquidity.
+    if (ack?.error) acknowledgementField((request as MsgAcknowledgement).acknowledgement, 'error');
+    const prefix = `${p.source_port}/${p.source_channel}/`;
+    const denom = incoming && data.denom.startsWith(prefix) ? data.denom.slice(prefix.length) : data.denom;
+    const voucherDenom =
+      incoming && !data.denom.startsWith(prefix)
+        ? `${port}/${channel}/${data.denom}`
+        : !incoming && (kind === 'timeout' || ack?.error) && data.denom.startsWith(`${port}/${channel}/`)
+          ? data.denom
+          : undefined;
+    // Missing metadata defers only an otherwise valid voucher mint. Native
+    // returns and error acknowledgements never need the reference NFT.
+    const rejected = incoming && receiveAcknowledgement(p.source_port, p.source_channel, data) === VOUCHER_LIMIT_ACK;
+    const reference = voucherDenom && !rejected ? await this.traces.voucherWitness(voucherDenom) : undefined;
+    if (voucherDenom && !rejected && !reference) {
+      if (!incoming) throw new Error('Missing registered voucher metadata for refund');
+      throw new GrpcFailedPreconditionException(
+        gatewayGrpcError(GATEWAY_GRPC_ERROR_CODE.VOUCHER_UNREGISTERED, 'Register this voucher on Cardano before receiving it'),
+      );
+    }
     if (incoming) {
       const initialization = await this.initialize({ signer: request.signer, channel_id: channel });
       if (initialization)
@@ -654,22 +691,6 @@ export class PacketLaneService {
           ? (request as MsgTimeout).proof_unreceived
           : (request as MsgAcknowledgement).proof_acked,
     );
-    const data = JSON.parse(Buffer.from(p.data).toString('utf8'));
-    const ack =
-      kind === 'acknowledge'
-        ? JSON.parse(Buffer.from((request as MsgAcknowledgement).acknowledgement).toString('utf8'))
-        : undefined;
-    // The refund carries these exact bytes, escapes included, because the proof
-    // commits to them. Reject other encodings before selecting liquidity.
-    if (ack?.error) acknowledgementField((request as MsgAcknowledgement).acknowledgement, 'error');
-    const prefix = `${p.source_port}/${p.source_channel}/`;
-    const denom = incoming && data.denom.startsWith(prefix) ? data.denom.slice(prefix.length) : data.denom;
-    const voucherDenom =
-      incoming && !data.denom.startsWith(prefix)
-        ? `${port}/${channel}/${data.denom}`
-        : !incoming && (kind === 'timeout' || ack?.error) && data.denom.startsWith(`${port}/${channel}/`)
-          ? data.denom
-          : undefined;
     let consolidating = false;
     const unsigned_tx = await this.complete(request.signer, `packet${kind}`, async (from, to, availableInputs) => {
       let liquidity: UTxO[] = [];
@@ -686,11 +707,8 @@ export class PacketLaneService {
         }
       }
       let built: Awaited<ReturnType<typeof buildPacketAcknowledgement>>;
-      let rejected = false;
       if (kind === 'receive') {
-        const receive = await buildPacketReceive(this.lucid.lucid, deployment, packet, height, proof, liquidity, from, to);
-        rejected = receive.acknowledgement === VOUCHER_LIMIT_ACK;
-        built = receive;
+        built = await buildPacketReceive(this.lucid.lucid, deployment, packet, height, proof, liquidity, from, to);
       } else if (kind === 'timeout' && 'proof_close' in request)
         built = await buildPacketTimeoutOnClose(
           this.lucid.lucid,
@@ -723,31 +741,7 @@ export class PacketLaneService {
         built = await buildPacketAcknowledgement(this.lucid.lucid, deployment, packet, height, proof, from, to);
       }
       const tx = built.tx;
-      if (voucherDenom && !rejected) {
-        const update = await this.traces.prepareOnChainInsert(
-          buildVoucherDenomHashFromFullDenom(voucherDenom),
-          voucherDenom,
-        );
-        this.lucid.applyTraceRegistryUpdate(tx, { traceRegistryUpdate: update });
-        if (update.kind !== 'existing') {
-          const trace = splitFullDenomTrace(voucherDenom);
-          const metadata = buildVoucherCip68Metadata({
-            path: trace.path,
-            baseDenom: trace.baseDenom,
-            fullDenom: voucherDenom,
-            voucherTokenName: voucherTokenName(voucherDenom),
-            voucherPolicyId: deployment.voucherPolicy!,
-            ibcDenomHash: buildIbcDenomHashFromFullDenom(voucherDenom),
-          });
-          const unit = deployment.voucherPolicy! + buildVoucherReferenceTokenNameFromFullDenom(voucherDenom);
-          const address = this.config.getOrThrow<DeploymentConfig>('deployment').validators.voucherMetadata!.address;
-          tx.mintAssets({ [unit]: 1n }, encode(variant(4))).pay.ToContract(
-            address,
-            { kind: 'inline', value: encodeVoucherCip68MetadataDatum(metadata, this.lucid.LucidImporter) },
-            { [unit]: 1n },
-          );
-        }
-      }
+      if (reference) tx.readFrom([reference]);
       return { tx, inputs: [built.input, ...liquidity] };
     });
     return {

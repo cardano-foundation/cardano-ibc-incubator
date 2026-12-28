@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+import { registration } from '@/apis/restapi/registration';
+import { incomingVoucher } from '@/utils/voucherRegistration';
 import type { FundedIntent } from '@/utils/cardanoIntent';
 
 import {
@@ -94,6 +97,8 @@ import {
 } from './index.style';
 
 type EstimateFeeType = {
+  voucherTrace?: string;
+  missingRegistration?: string;
   intentChannel?: string;
   display: boolean;
   canEst: boolean;
@@ -848,6 +853,24 @@ const Transfer = () => {
         transferToken,
       );
       try {
+        const voucherTrace =
+          toNetwork.networkId === CARDANO_CHAIN_ID
+            ? await incomingVoucher(
+                routePlan,
+                transferToken.denom,
+                findRuntimeChain(fromNetwork.networkId)?.restEndpoint,
+              )
+            : undefined;
+        if (voucherTrace && !(await registration(voucherTrace)).registered) {
+          if (estimateGenerationRef.current !== estimateGeneration) return null;
+          setRoutePreview({
+            status: 'error',
+            chainIds: liveRouteChainIds,
+            message:
+              'This asset needs a one-time registration on the destination channel before you can send it.',
+          });
+          return { ...initEstData, missingRegistration: voucherTrace };
+        }
         const est = await estimateFee(msg);
         if (estimateGenerationRef.current !== estimateGeneration) {
           return null;
@@ -861,6 +884,7 @@ const Transfer = () => {
         return {
           display: true,
           canEst: true,
+          voucherTrace,
           msgs: msg,
           estReceiveAmount: baseAmountToDisplayAmount(
             estReceiveAmount.toFixed(0),
@@ -1059,6 +1083,17 @@ const Transfer = () => {
       // Cosmos
       if (cosmosChainsSupported.includes(fromNetwork.networkId!)) {
         setIsProcessingTransfer(true);
+        if (
+          estData.voucherTrace &&
+          !(await registration(estData.voucherTrace)).registered
+        ) {
+          setEstData({
+            ...initEstData,
+            missingRegistration: estData.voucherTrace,
+          });
+          setIsProcessingTransfer(false);
+          return;
+        }
         const client = await cosmosChain.getSigningStargateClient();
         const tx = await client.signAndBroadcast(
           cosmosChain.address!,
@@ -1466,7 +1501,11 @@ const Transfer = () => {
     Boolean(currentConfiguredRoute?.enabled) &&
     (routeAvailability === 'unknown' ||
       routeAvailability === 'unavailable' ||
-      routePreview.status === 'unknown') &&
+      routePreview.status === 'unknown' ||
+      (routePreview.status === 'error' &&
+        fromNetwork.networkId !== CARDANO_CHAIN_ID &&
+        toNetwork.networkId === CARDANO_CHAIN_ID &&
+        !estData.missingRegistration)) &&
     !isProcessingTransfer &&
     !isPreparingTransfer;
   const transferButtonDisabled =
@@ -1511,6 +1550,37 @@ const Transfer = () => {
             }
           />
           <SelectToken onOpenTokenModal={onOpenTokenModal} />
+          {estData.missingRegistration && (
+            <Box
+              display="flex"
+              alignItems="center"
+              justifyContent="space-between"
+              mt={3}
+            >
+              <Link
+                target="_blank"
+                rel="noopener noreferrer"
+                href={{
+                  pathname: '/register',
+                  query: {
+                    channel: estData.missingRegistration.split('/')[1],
+                    denom: estData.missingRegistration
+                      .split('/')
+                      .slice(2)
+                      .join('/'),
+                  },
+                }}
+              >
+                Register asset on Cardano ↗
+              </Link>
+              <Button
+                size="sm"
+                onClick={() => setRoutePreparationAttempt((n) => n + 1)}
+              >
+                Check again
+              </Button>
+            </Box>
+          )}
           {estData.display && <CalculatorBox {...estData} />}
           <CustomInput
             title="Destination address"

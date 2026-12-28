@@ -1,4 +1,3 @@
-import type { TraceRegistryUpdate } from '../../types/trace-registry';
 import { assertCurrentParameters, assertTransactionLimits } from '@cardano-ibc/tx-builder-runtime/protocolParameters';
 import { initializeValidatorCache, readValidatorCache, validatorCacheToken, type CacheToken, type ValidatorCache } from '@cardano-ibc/tx-builder-runtime/tendermintCache';
 import type { CachedTendermintConfig } from '../../../config/bridge-manifest';
@@ -169,7 +168,6 @@ type ReferenceScripts = {
   cacheCore?: UTxO;
   cacheGeneral?: UTxO;
   spendChannel: UTxO;
-  spendTraceRegistry?: UTxO;
   mintChannel: UTxO;
   mintClient: UTxO;
   mintConnection: UTxO;
@@ -225,7 +223,6 @@ export class LucidService implements OnModuleInit {
       cacheGeneral: deploymentConfig.cachedTendermint?.validators.generalUpdateCore.refUtxo,
       spendConnection: deploymentConfig.validators.spendConnection.refUtxo,
       spendChannel: deploymentConfig.validators.spendChannel.refUtxo,
-      spendTraceRegistry: deploymentConfig.validators.spendTraceRegistry?.refUtxo,
       spendClient: deploymentConfig.validators.spendClient.refUtxo,
       updateClient: deploymentConfig.validators.updateClient?.refUtxo,
       recoverClient: deploymentConfig.validators.recoverClient?.refUtxo,
@@ -2190,20 +2187,6 @@ export class LucidService implements OnModuleInit {
   }
   private getMintChannelScriptHash(): string {
     return this.configService.get('deployment').validators.mintChannelStt.scriptHash;
-  }
-
-  public applyTraceRegistryUpdate(tx: TxBuilder, dto: { traceRegistryUpdate: TraceRegistryUpdate }): void {
-    const update = dto.traceRegistryUpdate;
-    if (update.kind === 'existing') {
-      tx.readFrom(update.traceRegistryMappingWitnessUtxos);
-      return;
-    }
-    const script = this.referenceScripts.spendTraceRegistry;
-    if (!script) throw new GrpcInternalException('Registration reference script is missing from deployment config');
-    const shard = update.traceRegistryShardUtxo;
-    tx.readFrom([script, update.traceRegistryDirectoryUtxo])
-      .collectFrom([shard], update.encodedTraceRegistryRedeemer)
-      .pay.ToContract(shard.address, { kind: 'inline', value: update.encodedUpdatedTraceRegistryDatum }, shard.assets);
   }
 
   public generateTokenName = (baseToken: AuthToken, prefix: string, postfix: bigint): string => {

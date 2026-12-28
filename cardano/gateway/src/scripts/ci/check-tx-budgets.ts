@@ -768,7 +768,7 @@ function createTransferEscrowShardRedeemer(): string {
 function registrationProof() {
   return encodeTraceRegistryRedeemer({
     voucher_hash: hexOfBytes(28, '44'),
-    full_denom: 'port-99/channel-99/ibc/usdt',
+    full_denom: 'transfer/channel-99/ibc/usdt',
     emptyLevels: 0n,
     siblings: Array.from({ length: 64 }, () => hexOfBytes(32, 'ab')),
   }, Lucid);
@@ -1246,37 +1246,39 @@ async function buildScenarios(
     },
     {
       id: 'voucher_registration',
-      name: 'Voucher registration with a dense 64-level proof',
+      name: 'Standalone voucher registration with a dense 64-level proof',
       inputCount: 2,
-      outputCount: 1,
-      mintPolicyCount: 0,
-      referenceScriptTitles: ['trace_registry.spend_trace_registry.spend'],
-      redeemers: [sized('registration proof', registrationProof())],
-      datums: [sized('registration root', registrationRoot())],
+      outputCount: 3,
+      mintPolicyCount: 1,
+      referenceScriptTitles: ['minting_voucher.mint_voucher.mint', 'trace_registry.spend_trace_registry.spend'],
+      redeemers: [
+        sized('registration proof', registrationProof()),
+        sized('register metadata', Lucid.Data.to(new Lucid.Constr(5, []))),
+      ],
+      datums: [sized('registration root', registrationRoot()), dataBytes('CIP-68 voucher metadata datum', 900)],
       largestProofPayloadBytes: 64 * 32,
-      aikenTests: ['trace_registry.test.trace_registry_dense_insertion'],
-      nonScriptReferenceInputCount: 1,
+      aikenTests: [
+        'trace_registry.test.trace_registry_dense_insertion',
+        'minting_voucher.test.regression_registration_policy_accepts_valid_metadata',
+      ],
+      nonScriptReferenceInputCount: 3,
     },
     {
-      id: 'first_seen_voucher_mint',
-      name: 'First-seen voucher mint component at packet capacity',
-      inputCount: 3,
-      outputCount: 4,
-      mintPolicyCount: 2,
-      referenceScriptTitles: ['minting_voucher.mint_voucher.mint', 'trace_registry.spend_trace_registry.spend'],
+      id: 'registered_voucher_mint',
+      name: 'Registered voucher mint component at packet capacity',
+      inputCount: 2,
+      outputCount: 3,
+      mintPolicyCount: 1,
+      referenceScriptTitles: ['minting_voucher.mint_voucher.mint'],
       redeemers: [
         sized(
           'mint voucher with 512-byte packet fields',
           voucherRedeemer('MintVoucher', MAXIMUM_ICS20_PACKET.packet, MAXIMUM_ICS20_PACKET.data),
         ),
-        sized('registration proof', registrationProof()),
       ],
-      datums: [
-        sized('registration root', registrationRoot()),
-        dataBytes('CIP-68 voucher metadata datum', 900),
-      ],
-      largestProofPayloadBytes: 64 * 32,
-      aikenTests: ['trace_registry.test.trace_registry_dense_insertion'],
+      datums: [],
+      largestProofPayloadBytes: 0,
+      aikenTests: [],
       aikenTestMaxGroups: [
         {
           name: 'ICS-20 wire profile',
@@ -1365,7 +1367,7 @@ async function main() {
   printReport(reports, maxTxSize);
   console.log('\nLedger-limit enforcement runs separately through cardano/offchain deno task test:tx-budgets.');
   console.log(
-    'Complete-transaction coverage does not yet include first-seen voucher minting or Injective capacity profiles.',
+    'The packet-lane integration suite measures standalone registration and the subsequent receive separately.',
   );
 }
 

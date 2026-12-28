@@ -9,6 +9,8 @@ use ibc/apps/transfer/trace_registry.{
   full_denom_is_within_limits,
 }
 use ibc/apps/transfer/voucher_asset_name
+use ibc/apps/transfer/voucher_metadata
+use ibc/utils/text_bytes
 use ibc/auth.{AuthToken}
 use ibc/core/ics_025_handler_interface/ibc_state_commitment as tree
 use ibc/utils/shutdown
@@ -45,7 +47,13 @@ validator spend_trace_registry(
       expect Some(Registered { root }) = datum
       expect InsertTrace { voucher_hash, full_denom, empty_levels, siblings } =
         redeemer
+      // A public registration is not backed by packet parsing. Reject traces
+      // that a UTF-8 reader could not reconstruct from the metadata.
       expect full_denom_is_within_limits(full_denom)
+      expect builtin.encode_utf8(builtin.decode_utf8(full_denom)) == full_denom
+      expect text_bytes.trim_ascii_spaces(full_denom) == full_denom
+      expect bytearray.take(full_denom, 9) == "transfer/"
+      expect voucher_metadata.split_full_denom_trace(full_denom).path != ""
       expect voucher_asset_name.voucher_denom_hash(full_denom) == voucher_hash
       expect Some(input) =
         transaction.find_input(transaction.inputs, spent_output_ref)
@@ -75,7 +83,7 @@ validator spend_trace_registry(
       expect or {
           and {
             quantity_of(transaction.mint, voucher_minting_policy_id, reference) == 1,
-            quantity_of(transaction.mint, voucher_minting_policy_id, user) > 0,
+            quantity_of(transaction.mint, voucher_minting_policy_id, user) == 0,
           },
           and {
             benchmark_voucher_minting_policy_id != #"",

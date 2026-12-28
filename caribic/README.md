@@ -168,7 +168,7 @@ caribic create-channel --a-chain cardano-devnet --b-chain v8-classic-1 --a-port 
 
 ### `caribic demo token-transfer`
 
-`caribic demo token-transfer` prepares direct Cardano-to-Cosmos or Cardano-to-Injective routes and runs token transfers against those channel ids. It defaults to Cosmos `v8-classic`. The Injective demo sends a Cardano mock token to Injective and independently sends funded INJ to Cardano.
+`caribic demo token-transfer` prepares direct Cardano-to-Cosmos or Cardano-to-Injective routes and runs token transfers against those channel ids. It defaults to Cosmos `v8-classic`. The Injective demo sends a Cardano mock token to Injective and uses the local devnet wallet to register the INJ voucher before sending INJ to Cardano.
 
 The Cosmos selector supports the currently testable Classic profiles:
 
@@ -289,7 +289,7 @@ The legacy numbered suite is ordered and will **skip** later tests if prerequisi
 - **Test 7**: creates a direct Cardano-to-target IBC connection.
 - **Test 8**: creates a direct ICS-20 transfer channel.
 - **Test 9**: queries Cardano channel proofs at exact historical heights through Gateway and Hermes before token transfers run.
-- **Test 10**: transfers target-chain tokens to Cardano, relays packets, verifies voucher minting and `ibc_state_root` changes, and captures voucher identity for later checks.
+- **Test 10**: uses the local devnet wallet to register the voucher before it transfers target-chain tokens to Cardano, relays packets, verifies voucher minting and `ibc_state_root` changes, and captures voucher identity for later checks.
 - **Test 11**: round-trips that voucher back to the target chain, verifies voucher burn and denom-trace reverse lookup still succeeds.
 - **Test 12**: transfers Cardano native `lovelace` to the target chain, verifies Cardano escrow, target-chain voucher minting, and denom-trace reverse lookup.
 - **Test 13**: round-trips that target-chain voucher back to Cardano, verifies burn plus unescrow, and checks balance recovery within a fee budget.
@@ -424,7 +424,7 @@ This creates the `08-cardano-probabilistic` client on Injective testnet and the 
 caribic demo token-transfer --chain injective --network testnet
 ```
 
-This sends a Cardano mock token to Injective and independently sends funded INJ to Cardano.
+This sends a Cardano mock token to Injective and uses the local devnet wallet to register the INJ voucher before sending INJ to Cardano.
 
 ### 8. Run IBC Transfer on Cardano Preprod and Injective testnet
 

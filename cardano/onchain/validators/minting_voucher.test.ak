@@ -13,7 +13,7 @@ use cardano/transaction.{
   ScriptPurpose, Spend, Transaction,
 }
 use ibc/apps/transfer/mint_voucher_redeemer.{
-  BurnVoucher, MintVoucher, MintVoucherRedeemer, PacketBatch, RefundVoucher,
+  BurnVoucher, MintVoucher, MintVoucherRedeemer, PacketBatch, RefundVoucher, RegisterMetadata,
 }
 use ibc/apps/transfer/packet_batch
 use ibc/apps/transfer/trace_registry.{
@@ -41,7 +41,7 @@ use ibc/core/ics_005/types/ibc_module_redeemer.{
   OnRecvPacket, OnTimeoutPacket, Operator,
 }
 use ibc/core/ics_023_vector_commitments/merkle.{MerkleProof}
-use ibc/core/ics_025_handler_interface/host_state.{host_state_token_name}
+use ibc/core/ics_025_handler_interface/host_state.{Active, MintLocked, host_state_token_name}
 use ibc/core/ics_025_handler_interface/ibc_state_commitment as tree
 use ibc/encoding/hex
 use ibc/testing/fuzz_dsl
@@ -58,8 +58,8 @@ type MockData {
   module_input: Input,
 }
 
-type FirstSeenVoucherFixture {
-  FirstSeenVoucherFixture {
+type RegistrationFixture {
+  RegistrationFixture {
     mock_data: MockData,
     redeemer: MintVoucherRedeemer,
     transaction: Transaction,
@@ -328,7 +328,7 @@ fn custom_metadata_datum(
   let extra_map =
     builtin.map_data(
       [
-        Pair(builtin.b_data("path"), builtin.b_data("port-99/channel-99")),
+        Pair(builtin.b_data("path"), builtin.b_data("transfer/channel-99")),
         Pair(builtin.b_data("baseDenom"), builtin.b_data("ibc/usdt")),
         Pair(builtin.b_data("fullDenom"), builtin.b_data(full_denom)),
         Pair(
@@ -350,42 +350,28 @@ fn custom_metadata_datum(
   builtin.constr_data(0, [metadata_map, builtin.i_data(1), extra_map])
 }
 
-fn first_seen_voucher_fixture(
+fn registration_host(mock: MockData, active: Bool) -> Input {
+  let shutdown: Data = if active { Active } else { MintLocked }
+  let blank = builtin.i_data(0)
+  let control = builtin.constr_data(0, [blank, shutdown])
+  let datum = builtin.constr_data(0, [blank, blank, blank, control])
+  Input {
+    output_reference: OutputReference { transaction_id: #"ff", output_index: 0 },
+    output: Output {
+      ..mock.module_input.output,
+      value: from_asset(mock.host_state_nft_policy_id, host_state_token_name, 1),
+      datum: InlineDatum(datum),
+    },
+  }
+}
+
+fn registration_fixture(
   metadata_output: Output,
   mutation: fuzz_dsl.Mutation,
-) -> FirstSeenVoucherFixture {
+) -> RegistrationFixture {
   let mock_data = prepare_mock_data()
-  let packet_source_port = "transfer"
-  let packet_source_channel = "channel-1"
-  let packet_dest_port = "port-99"
-  let packet_dest_channel = "channel-99"
-  let transfer_amount = 100
-  let receiver =
-    #"3532356636653262306638613135613363393564383263383131336239396466656266653430663132346362326263373165653939653232"
-  let ftpd =
-    FungibleTokenPacketData {
-      denom: "ibc/usdt",
-      amount: string.from_int(transfer_amount) |> string.to_bytearray(),
-      sender: "cosmos sender address",
-      receiver,
-      memo: "",
-    }
-  let mint_voucher_redeemer =
-    MintVoucher {
-      packet_source_port,
-      packet_source_channel,
-      packet_dest_port,
-      packet_dest_channel,
-      data: ftpd,
-    }
-  let source_prefix =
-    transfer_coin.get_denom_prefix(packet_dest_port, packet_dest_channel)
-  let prefixed_denom = bytearray.concat(source_prefix, ftpd.denom)
+  let prefixed_denom = "transfer/channel-99/ibc/usdt"
   let voucher_denom_hash = voucher_asset_name.voucher_denom_hash(prefixed_denom)
-  let token_name =
-    voucher_asset_name.voucher_user_token_name_from_denom_hash(
-      voucher_denom_hash,
-    )
   let reference_token_name =
     voucher_asset_name.voucher_reference_token_name_from_denom_hash(
       voucher_denom_hash,
@@ -404,42 +390,19 @@ fn first_seen_voucher_fixture(
       active_shard_name,
       bucket_index,
     )
-  let channel_input =
-    make_channel_input(
-      mock_data.channel_minting_policy_id,
-      mock_data.host_state_nft_policy_id,
-      packet_dest_channel,
-    )
-  let channel_redeemer =
-    RecvPacket {
-      packet: make_packet(
-        packet_source_port,
-        packet_source_channel,
-        packet_dest_port,
-        packet_dest_channel,
-        fungible_token_packet_data.get_bytes(ftpd),
-      ),
-      proof_commitment: mock_proof(),
-      proof_height: Height { revision_number: 1, revision_height: 1 },
-    }
-  let mint_voucher_redeemer_in_data: Redeemer = mint_voucher_redeemer
-  let spend_module_redeemer_in_data: Redeemer =
-    Callback(
-      OnRecvPacket {
-        channel_id: packet_dest_channel,
-        packet_data: fungible_token_packet_data.get_bytes(ftpd),
-        acknowledgement: acknowledgement.new_result_acknowledgement(#[1]),
-        data: ModuleDataV1(ftpd),
-      },
-    )
-  let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
-  let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace {
-      voucher_hash: voucher_denom_hash,
-      full_denom: prefixed_denom,
-      empty_levels: 64,
-      siblings: [],
-    }
+  let config = PacketConfig {
+    host_policy: mock_data.host_state_nft_policy_id,
+    state_policy: #"00",
+    batch_policy: #"01",
+    guard_hash: #"00",
+    lane_count: 16,
+    trace_registry_hash: "trace registry script hash",
+  }
+  let configuration = Input {
+    ..mock_data.module_input,
+    output: Output { ..mock_data.module_input.output, datum: InlineDatum(config) },
+  }
+  let host = registration_host(mock_data, True)
   let trace_registry_redeemer =
     InsertTrace {
       voucher_hash: voucher_denom_hash,
@@ -447,45 +410,9 @@ fn first_seen_voucher_fixture(
       empty_levels: 64,
       siblings: [],
     }
-  let redeemers: Pairs<ScriptPurpose, Redeemer> =
-    [
-      Pair(
-        Mint(mock_data.voucher_minting_policy_id),
-        mint_voucher_redeemer_in_data,
-      ),
-      Pair(
-        Spend(mock_data.module_input.output_reference),
-        spend_module_redeemer_in_data,
-      ),
-      Pair(
-        Spend(channel_input.output_reference),
-        spend_channel_redeemer_in_data,
-      ),
-      Pair(
-        Spend(active_shard_input.output_reference),
-        trace_registry_redeemer_in_data,
-      ),
-    ]
-  let mint =
-    from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
-      |> assets.add(
-          mock_data.voucher_minting_policy_id,
-          reference_token_name,
-          1,
-        )
-
-  expect Some(receiver_public_key_hash) = hex.decode(receiver)
-  let voucher_output =
-    Output {
-      address: from_verification_key(receiver_public_key_hash),
-      value: from_asset(
-        mock_data.voucher_minting_policy_id,
-        token_name,
-        transfer_amount,
-      ),
-      datum: NoDatum,
-      reference_script: None,
-    }
+  let raw: Redeemer = trace_registry_redeemer
+  let redeemers = [Pair(Spend(active_shard_input.output_reference), raw)]
+  let mint = from_asset(mock_data.voucher_minting_policy_id, reference_token_name, 1)
   let updated_shard_output =
     make_shard_output(
       mock_data.directory_auth_token.policy_id,
@@ -495,16 +422,16 @@ fn first_seen_voucher_fixture(
   let transaction =
     Transaction {
       ..transaction.placeholder,
-      inputs: [mock_data.module_input, channel_input, active_shard_input],
-      reference_inputs: [directory_input],
-      outputs: [voucher_output, metadata_output, updated_shard_output],
+      inputs: [active_shard_input],
+      reference_inputs: [directory_input, configuration, host],
+      outputs: [metadata_output, updated_shard_output],
       redeemers,
       mint,
     }
 
-  FirstSeenVoucherFixture {
+  RegistrationFixture {
     mock_data,
-    redeemer: mint_voucher_redeemer,
+    redeemer: RegisterMetadata,
     transaction,
     mutation,
     trace_registry_datum: Registered { root: tree.empty_hash },
@@ -513,9 +440,9 @@ fn first_seen_voucher_fixture(
   }
 }
 
-fn canonical_first_seen_metadata_output() -> Output {
+fn canonical_registration_metadata_output() -> Output {
   let mock_data = prepare_mock_data()
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let voucher_denom_hash = voucher_asset_name.voucher_denom_hash(full_denom)
   let token_name =
     voucher_asset_name.voucher_user_token_name_from_denom_hash(
@@ -535,7 +462,7 @@ fn canonical_first_seen_metadata_output() -> Output {
   )
 }
 
-fn mutated_first_seen_metadata_output(
+fn mutated_registration_metadata_output(
   metadata_datum: Data,
   metadata_policy_id: PolicyId,
   reference_token_name: ByteArray,
@@ -550,8 +477,8 @@ fn mutated_first_seen_metadata_output(
   )
 }
 
-fn run_first_seen_voucher_mint_transition(
-  fixture: FirstSeenVoucherFixture,
+fn run_registration_transition(
+  fixture: RegistrationFixture,
 ) -> fuzz_dsl.ProtocolTxFixture {
   fuzz_dsl.protocol_tx_from_transaction(
     fuzz_dsl.model("voucher", "first_mint"),
@@ -561,7 +488,7 @@ fn run_first_seen_voucher_mint_transition(
   )
     |> fuzz_dsl.with_protocol_validator_check(
         "minting_voucher",
-        check_packet_voucher(
+        minting_voucher.mint_voucher.mint(
           fixture.mock_data.module_token,
           fixture.mock_data.directory_auth_token,
           fixture.mock_data.voucher_metadata_script_hash,
@@ -575,10 +502,10 @@ fn run_first_seen_voucher_mint_transition(
       )
 }
 
-fn run_first_seen_voucher_mint_tx(
-  fixture: FirstSeenVoucherFixture,
+fn run_registration_tx(
+  fixture: RegistrationFixture,
 ) -> fuzz_dsl.ProtocolTxFixture {
-  run_first_seen_voucher_mint_transition(fixture)
+  run_registration_transition(fixture)
     |> fuzz_dsl.with_protocol_validator_check(
         "trace_registry",
         trace_registry_validator.spend_trace_registry.spend(
@@ -595,7 +522,7 @@ fn run_first_seen_voucher_mint_tx(
       )
 }
 
-fn first_seen_metadata_datum_with(
+fn registration_metadata_datum_with(
   name: ByteArray,
   ticker: ByteArray,
   description: ByteArray,
@@ -618,38 +545,37 @@ fn first_seen_metadata_datum_with(
   )
 }
 
-test regression_voucher_first_mint_policy_accepts_valid_metadata() {
-  // First-seen voucher mint must create the canonical CIP-68 metadata output
+test regression_registration_policy_accepts_valid_metadata() {
+  // Registration must create the canonical CIP-68 metadata output
   // for the full denom trace and voucher policy.
-  first_seen_voucher_fixture(
-    canonical_first_seen_metadata_output(),
+  registration_fixture(
+    canonical_registration_metadata_output(),
     fuzz_dsl.no_mutation(),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_accept
 }
 
-test regression_tx_first_seen_voucher_mint_couples_registry_append() {
-  fuzz.label(@"regression.contract.packet.recv.valid_sink_mints_voucher")
+test regression_tx_registration_couples_registry_append() {
 
-  // tx.* depth: voucher mint and trace-registry append are checked together so
+  // tx.* depth: registration and trace-registry append are checked together so
   // metadata cannot be minted without the matching denom trace entry.
-  first_seen_voucher_fixture(
-    canonical_first_seen_metadata_output(),
+  registration_fixture(
+    canonical_registration_metadata_output(),
     fuzz_dsl.no_mutation(),
   )
-    |> run_first_seen_voucher_mint_tx
+    |> run_registration_tx
     |> fuzz_dsl.assert_protocol_checks_accept
 }
 
-test regression_tx_first_seen_voucher_mint_rejects_wrong_metadata_registry_coupled() {
+test regression_tx_registration_rejects_wrong_metadata_registry_coupled() {
   // The trace-registry append still matches the minted denom, but the CIP-68
   // metadata output tells a different human-readable story. The composed tx
   // must fail through the voucher policy while the registry check remains
   // tied to the same transaction.
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let metadata_datum =
-    first_seen_metadata_datum_with(
+    registration_metadata_datum_with(
       "usdt",
       "usdt",
       "not the real denom trace",
@@ -662,23 +588,23 @@ test regression_tx_first_seen_voucher_mint_rejects_wrong_metadata_registry_coupl
       voucher_denom_hash,
     )
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_metadata_registry_coupled"),
   )
-    |> run_first_seen_voucher_mint_tx
+    |> run_registration_tx
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-test regression_voucher_first_mint_policy_rejects_wrong_name() {
+test regression_registration_policy_rejects_wrong_name() {
   // Human-readable name must be derived from the same full denom as the token.
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let metadata_datum =
-    first_seen_metadata_datum_with(
+    registration_metadata_datum_with(
       "fake-usdt",
       "usdt",
       metadata_description(full_denom),
@@ -691,24 +617,24 @@ test regression_voucher_first_mint_policy_rejects_wrong_name() {
       voucher_denom_hash,
     )
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_name"),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-test regression_voucher_first_mint_policy_rejects_wrong_ticker() {
+test regression_registration_policy_rejects_wrong_ticker() {
   // Ticker is also canonical; otherwise wallets could display a misleading
   // asset symbol for a correctly named voucher.
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let metadata_datum =
-    first_seen_metadata_datum_with(
+    registration_metadata_datum_with(
       "usdt",
       "FAKE",
       metadata_description(full_denom),
@@ -721,24 +647,24 @@ test regression_voucher_first_mint_policy_rejects_wrong_ticker() {
       voucher_denom_hash,
     )
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_ticker"),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-test regression_voucher_first_mint_policy_rejects_wrong_description() {
+test regression_registration_policy_rejects_wrong_description() {
   // Description carries the denom trace. It must not tell a different route
   // story than the actual voucher asset name.
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let metadata_datum =
-    first_seen_metadata_datum_with(
+    registration_metadata_datum_with(
       "usdt",
       "usdt",
       "not the real denom trace",
@@ -751,25 +677,25 @@ test regression_voucher_first_mint_policy_rejects_wrong_description() {
       voucher_denom_hash,
     )
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_description"),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-test regression_voucher_first_mint_policy_rejects_wrong_full_denom() {
+test regression_registration_policy_rejects_wrong_full_denom() {
   // The metadata is internally consistent for the wrong denom, but the minted
   // asset name is derived from the correct denom. That mismatch must fail.
   let wrong_full_denom = "port-99/channel-404/ibc/usdt"
-  let correct_full_denom = "port-99/channel-99/ibc/usdt"
+  let correct_full_denom = "transfer/channel-99/ibc/usdt"
   let metadata_datum =
-    first_seen_metadata_datum_with(
+    registration_metadata_datum_with(
       "usdt",
       "usdt",
       metadata_description(wrong_full_denom),
@@ -783,23 +709,23 @@ test regression_voucher_first_mint_policy_rejects_wrong_full_denom() {
       voucher_denom_hash,
     )
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_full_denom"),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-test regression_voucher_first_mint_policy_rejects_wrong_policy() {
+test regression_registration_policy_rejects_wrong_policy() {
   // Metadata must name the policy that actually controls the voucher supply.
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let metadata_datum =
-    first_seen_metadata_datum_with(
+    registration_metadata_datum_with(
       "usdt",
       "usdt",
       metadata_description(full_denom),
@@ -812,23 +738,23 @@ test regression_voucher_first_mint_policy_rejects_wrong_policy() {
       voucher_denom_hash,
     )
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_policy"),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-test regression_voucher_first_mint_policy_rejects_wrong_reference_asset() {
+test regression_registration_policy_rejects_wrong_reference_asset() {
   // The CIP-68 reference NFT name is derived from the same denom hash as the
   // user token. A wrong reference asset would let metadata attach to another
   // denom.
-  let full_denom = "port-99/channel-99/ibc/usdt"
+  let full_denom = "transfer/channel-99/ibc/usdt"
   let wrong_full_denom = "port-99/channel-404/ibc/usdt"
   let metadata_datum =
     voucher_metadata.build_datum(
@@ -839,19 +765,46 @@ test regression_voucher_first_mint_policy_rejects_wrong_reference_asset() {
   let wrong_reference_token_name =
     voucher_asset_name.voucher_reference_token_name(wrong_full_denom)
 
-  first_seen_voucher_fixture(
-    mutated_first_seen_metadata_output(
+  registration_fixture(
+    mutated_registration_metadata_output(
       metadata_datum,
       "mint voucher policy id",
       wrong_reference_token_name,
     ),
     fuzz_dsl.mutation("wrong_reference_asset"),
   )
-    |> run_first_seen_voucher_mint_transition
+    |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
-fn mint_voucher_succeeds(
+test registration_cannot_mint_spendable_vouchers() {
+  let f = registration_fixture(canonical_registration_metadata_output(), fuzz_dsl.no_mutation())
+  let user = voucher_asset_name.voucher_user_token_name("transfer/channel-99/ibc/usdt")
+  let mint = assets.add(f.transaction.mint, f.mock_data.voucher_minting_policy_id, user, 1)
+  RegistrationFixture { ..f, transaction: Transaction { ..f.transaction, mint } }
+    |> run_registration_transition
+    |> fuzz_dsl.assert_protocol_checks_reject
+}
+
+test registration_obeys_mint_lock() fail {
+  let f = registration_fixture(canonical_registration_metadata_output(), fuzz_dsl.no_mutation())
+  expect [directory, config, _] = f.transaction.reference_inputs
+  let reference_inputs = [directory, config, registration_host(f.mock_data, False)]
+  RegistrationFixture { ..f, transaction: Transaction { ..f.transaction, reference_inputs } }
+    |> run_registration_transition
+    |> fuzz_dsl.assert_protocol_checks_accept
+}
+
+type ReceiveCase {
+  ValidReceive
+  WrongQuantity
+  WrongMetadata
+  MissingReference
+  ExtraReferenceMint
+}
+
+fn check_receive(
+  scenario: ReceiveCase,
   memo: ByteArray,
   authenticated_packet_data: ByteArray,
   expected_packet_bytes: Int,
@@ -860,7 +813,7 @@ fn mint_voucher_succeeds(
 
   let packet_source_port = "transfer"
   let packet_source_channel = "channel-1"
-  let packet_dest_port = "port-99"
+  let packet_dest_port = "transfer"
   let packet_dest_channel = "channel-99"
 
   let transfer_amount = 100
@@ -913,20 +866,6 @@ fn mint_voucher_succeeds(
     voucher_asset_name.voucher_reference_token_name_from_denom_hash(
       voucher_denom_hash,
     )
-  let bucket_index = bucket_index_for_hash(voucher_denom_hash)
-  let active_shard_name = "active-shard-0a"
-  let directory_input =
-    make_directory_input(
-      mock_data.directory_auth_token,
-      bucket_index,
-      active_shard_name,
-    )
-  let active_shard_input =
-    make_shard_spend_input(
-      mock_data.directory_auth_token.policy_id,
-      active_shard_name,
-      bucket_index,
-    )
   let channel_input =
     make_channel_input(
       mock_data.channel_minting_policy_id,
@@ -948,14 +887,6 @@ fn mint_voucher_succeeds(
   let mint_voucher_redeemer_in_data: Redeemer = mint_voucher_redeemer
   let spend_module_redeemer_in_data: Redeemer = spend_module_redeemer
   let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
-  let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace {
-      voucher_hash: voucher_denom_hash,
-      full_denom: prefixed_denom,
-      empty_levels: 64,
-      siblings: [],
-    }
-
   let redeemers: Pairs<ScriptPurpose, Redeemer> =
     [
       Pair(purpose, mint_voucher_redeemer_in_data),
@@ -967,19 +898,9 @@ fn mint_voucher_succeeds(
         Spend(channel_input.output_reference),
         spend_channel_redeemer_in_data,
       ),
-      Pair(
-        Spend(active_shard_input.output_reference),
-        trace_registry_redeemer_in_data,
-      ),
     ]
 
-  let mint =
-    from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
-      |> assets.add(
-          mock_data.voucher_minting_policy_id,
-          reference_token_name,
-          1,
-        )
+  let mint = from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
 
   expect Some(receiver_public_key_hash) = hex.decode(receiver)
 
@@ -994,8 +915,8 @@ fn mint_voucher_succeeds(
       datum: NoDatum,
       reference_script: None,
     }
-  let metadata_output =
-    make_metadata_output(
+  let reference =
+    make_metadata_reference_input(
       mock_data.voucher_metadata_script_hash,
       prefixed_denom,
       mock_data.voucher_minting_policy_id,
@@ -1006,11 +927,32 @@ fn mint_voucher_succeeds(
   let transaction =
     Transaction {
       ..transaction.placeholder,
-      inputs: [mock_data.module_input, channel_input, active_shard_input],
-      reference_inputs: [directory_input],
-      outputs: [voucher_output, metadata_output],
+      inputs: [mock_data.module_input, channel_input],
+      reference_inputs: [reference],
+      outputs: [voucher_output],
       redeemers,
       mint,
+    }
+  let policy = mock_data.voucher_minting_policy_id
+  let transaction =
+    when scenario is {
+      ValidReceive -> transaction
+      WrongQuantity ->
+        Transaction {
+          ..transaction,
+          mint: from_asset(policy, token_name, transfer_amount + 1),
+        }
+      WrongMetadata -> {
+        let bad_output = Output { ..reference.output, datum: InlineDatum(0) }
+        let bad_input = Input { ..reference, output: bad_output }
+        Transaction { ..transaction, reference_inputs: [bad_input] }
+      }
+      MissingReference -> Transaction { ..transaction, reference_inputs: [] }
+      ExtraReferenceMint ->
+        Transaction {
+          ..transaction,
+          mint: assets.add(mint, policy, reference_token_name, 1),
+        }
     }
 
   check_packet_voucher(
@@ -1027,7 +969,9 @@ fn mint_voucher_succeeds(
 }
 
 test test_mint_voucher() {
-  mint_voucher_succeeds(
+  fuzz.label(@"regression.contract.packet.recv.valid_sink_mints_voucher")
+  check_receive(
+    ValidReceive,
     "",
     #"7b22616d6f756e74223a22313030222c2264656e6f6d223a226962632f75736474222c227265636569766572223a223532356636653262306638613135613363393564383263383131336239396466656266653430663132346362326263373165653939653232222c2273656e646572223a22636f736d6f732073656e6465722061646472657373227d",
     138,
@@ -1038,7 +982,8 @@ test test_mint_voucher_maximum_ics20_packet() {
   // The lowercase long control makes the ibc-rs candidate build and reject its
   // uppercase form before the v10 candidate succeeds.
   let (memo, authenticated_packet_data) = maximum_v10_ics20_packet()
-  mint_voucher_succeeds(
+  check_receive(
+    ValidReceive,
     memo,
     authenticated_packet_data,
     fungible_token_packet_data.max_packet_bytes,
@@ -1049,7 +994,8 @@ test test_mint_voucher_maximum_v8_ics20_packet() {
   // A single HTML-safe escape keeps the raw memo long and makes the Cardano
   // candidate fail before the v8 candidate succeeds.
   let (memo, authenticated_packet_data) = maximum_v8_ics20_packet()
-  mint_voucher_succeeds(
+  check_receive(
+    ValidReceive,
     memo,
     authenticated_packet_data,
     fungible_token_packet_data.max_packet_bytes,
@@ -1070,444 +1016,25 @@ fn maximum_v8_ics20_packet() -> (ByteArray, ByteArray) {
   )
 }
 
-test test_mint_voucher_fails_with_wrong_mint_quantity() fail {
-  let mock_data = prepare_mock_data()
-
-  let packet_source_port = "transfer"
-  let packet_source_channel = "channel-1"
-  let packet_dest_port = "port-99"
-  let packet_dest_channel = "channel-99"
-  let transfer_amount = 100
-  let wrong_amount = transfer_amount - 1
-  let receiver =
-    #"3532356636653262306638613135613363393564383263383131336239396466656266653430663132346362326263373165653939653232"
-
-  let ftpd =
-    FungibleTokenPacketData {
-      denom: "ibc/usdt",
-      amount: string.from_int(transfer_amount) |> string.to_bytearray(),
-      sender: "cosmos sender address",
-      receiver,
-      memo: "",
-    }
-  let mint_voucher_redeemer =
-    MintVoucher {
-      packet_source_port,
-      packet_source_channel,
-      packet_dest_port,
-      packet_dest_channel,
-      data: ftpd,
-    }
-  let spend_module_redeemer =
-    Callback(
-      OnRecvPacket {
-        channel_id: packet_dest_channel,
-        packet_data: fungible_token_packet_data.get_bytes(ftpd),
-        acknowledgement: acknowledgement.new_result_acknowledgement(#[1]),
-        data: ModuleDataV1(ftpd),
-      },
-    )
-  let purpose = Mint(mock_data.voucher_minting_policy_id)
-
-  let source_prefix =
-    transfer_coin.get_denom_prefix(packet_dest_port, packet_dest_channel)
-  let prefixed_denom = bytearray.concat(source_prefix, ftpd.denom)
-  let voucher_denom_hash = voucher_asset_name.voucher_denom_hash(prefixed_denom)
-  let token_name =
-    voucher_asset_name.voucher_user_token_name_from_denom_hash(
-      voucher_denom_hash,
-    )
-  let reference_token_name =
-    voucher_asset_name.voucher_reference_token_name_from_denom_hash(
-      voucher_denom_hash,
-    )
-  let bucket_index = bucket_index_for_hash(voucher_denom_hash)
-  let active_shard_name = "active-shard-0a"
-  let directory_input =
-    make_directory_input(
-      mock_data.directory_auth_token,
-      bucket_index,
-      active_shard_name,
-    )
-  let active_shard_input =
-    make_shard_spend_input(
-      mock_data.directory_auth_token.policy_id,
-      active_shard_name,
-      bucket_index,
-    )
-  let channel_input =
-    make_channel_input(
-      mock_data.channel_minting_policy_id,
-      mock_data.host_state_nft_policy_id,
-      packet_dest_channel,
-    )
-  let channel_redeemer =
-    RecvPacket {
-      packet: make_packet(
-        packet_source_port,
-        packet_source_channel,
-        packet_dest_port,
-        packet_dest_channel,
-        fungible_token_packet_data.get_bytes(ftpd),
-      ),
-      proof_commitment: mock_proof(),
-      proof_height: Height { revision_number: 1, revision_height: 1 },
-    }
-  let mint_voucher_redeemer_in_data: Redeemer = mint_voucher_redeemer
-  let spend_module_redeemer_in_data: Redeemer = spend_module_redeemer
-  let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
-  let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace {
-      voucher_hash: voucher_denom_hash,
-      full_denom: prefixed_denom,
-      empty_levels: 64,
-      siblings: [],
-    }
-
-  let mint =
-    from_asset(mock_data.voucher_minting_policy_id, token_name, wrong_amount)
-      |> assets.add(
-          mock_data.voucher_minting_policy_id,
-          reference_token_name,
-          1,
-        )
-
-  expect Some(receiver_public_key_hash) = hex.decode(receiver)
-  let voucher_output =
-    Output {
-      address: from_verification_key(receiver_public_key_hash),
-      value: from_asset(
-        mock_data.voucher_minting_policy_id,
-        token_name,
-        wrong_amount,
-      ),
-      datum: NoDatum,
-      reference_script: None,
-    }
-  let metadata_output =
-    make_metadata_output(
-      mock_data.voucher_metadata_script_hash,
-      prefixed_denom,
-      mock_data.voucher_minting_policy_id,
-      token_name,
-      reference_token_name,
-    )
-  let transaction =
-    Transaction {
-      ..transaction.placeholder,
-      inputs: [mock_data.module_input, channel_input, active_shard_input],
-      reference_inputs: [directory_input],
-      outputs: [voucher_output, metadata_output],
-      redeemers: [
-        Pair(purpose, mint_voucher_redeemer_in_data),
-        Pair(
-          Spend(mock_data.module_input.output_reference),
-          spend_module_redeemer_in_data,
-        ),
-        Pair(
-          Spend(channel_input.output_reference),
-          spend_channel_redeemer_in_data,
-        ),
-        Pair(
-          Spend(active_shard_input.output_reference),
-          trace_registry_redeemer_in_data,
-        ),
-      ],
-      mint,
-    }
-
-  check_packet_voucher(
-    mock_data.module_token,
-    mock_data.directory_auth_token,
-    mock_data.voucher_metadata_script_hash,
-    mock_data.channel_minting_policy_id,
-    mock_data.host_state_nft_policy_id,
-    mock_data.module_token,
-    mint_voucher_redeemer,
-    mock_data.voucher_minting_policy_id,
-    transaction,
-  )
+fn rejected_receive(scenario: ReceiveCase) -> Bool {
+  let (memo, packet) = maximum_v10_ics20_packet()
+  !check_receive(scenario, memo, packet, fungible_token_packet_data.max_packet_bytes)
 }
 
-test test_mint_voucher_fails_with_noncanonical_metadata_datum() fail {
-  let mock_data = prepare_mock_data()
-
-  let packet_source_port = "transfer"
-  let packet_source_channel = "channel-1"
-  let packet_dest_port = "port-99"
-  let packet_dest_channel = "channel-99"
-
-  let transfer_amount = 100
-
-  let receiver =
-    #"3532356636653262306638613135613363393564383263383131336239396466656266653430663132346362326263373165653939653232"
-
-  let ftpd =
-    FungibleTokenPacketData {
-      denom: "ibc/usdt",
-      amount: string.from_int(transfer_amount) |> string.to_bytearray(),
-      sender: "cosmos sender address",
-      receiver,
-      memo: "",
-    }
-
-  let mint_voucher_redeemer =
-    MintVoucher {
-      packet_source_port,
-      packet_source_channel,
-      packet_dest_port,
-      packet_dest_channel,
-      data: ftpd,
-    }
-
-  let packet_data = ModuleDataV1(ftpd)
-
-  let spend_module_redeemer =
-    Callback(
-      OnRecvPacket {
-        channel_id: packet_dest_channel,
-        packet_data: fungible_token_packet_data.get_bytes(ftpd),
-        acknowledgement: acknowledgement.new_result_acknowledgement(#[1]),
-        data: packet_data,
-      },
-    )
-
-  let purpose = Mint(mock_data.voucher_minting_policy_id)
-
-  let source_prefix =
-    transfer_coin.get_denom_prefix(packet_dest_port, packet_dest_channel)
-  let prefixed_denom = bytearray.concat(source_prefix, ftpd.denom)
-  let voucher_denom_hash = voucher_asset_name.voucher_denom_hash(prefixed_denom)
-  let token_name =
-    voucher_asset_name.voucher_user_token_name_from_denom_hash(
-      voucher_denom_hash,
-    )
-  let reference_token_name =
-    voucher_asset_name.voucher_reference_token_name_from_denom_hash(
-      voucher_denom_hash,
-    )
-  let bucket_index = bucket_index_for_hash(voucher_denom_hash)
-  let active_shard_name = "active-shard-0a"
-  let directory_input =
-    make_directory_input(
-      mock_data.directory_auth_token,
-      bucket_index,
-      active_shard_name,
-    )
-  let active_shard_input =
-    make_shard_spend_input(
-      mock_data.directory_auth_token.policy_id,
-      active_shard_name,
-      bucket_index,
-    )
-  let channel_input =
-    make_channel_input(
-      mock_data.channel_minting_policy_id,
-      mock_data.host_state_nft_policy_id,
-      packet_dest_channel,
-    )
-  let channel_redeemer =
-    RecvPacket {
-      packet: make_packet(
-        packet_source_port,
-        packet_source_channel,
-        packet_dest_port,
-        packet_dest_channel,
-        fungible_token_packet_data.get_bytes(ftpd),
-      ),
-      proof_commitment: mock_proof(),
-      proof_height: Height { revision_number: 1, revision_height: 1 },
-    }
-  let mint_voucher_redeemer_in_data: Redeemer = mint_voucher_redeemer
-  let spend_module_redeemer_in_data: Redeemer = spend_module_redeemer
-  let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
-  let trace_registry_redeemer_in_data: Redeemer =
-    InsertTrace {
-      voucher_hash: voucher_denom_hash,
-      full_denom: prefixed_denom,
-      empty_levels: 64,
-      siblings: [],
-    }
-
-  let redeemers: Pairs<ScriptPurpose, Redeemer> =
-    [
-      Pair(purpose, mint_voucher_redeemer_in_data),
-      Pair(
-        Spend(mock_data.module_input.output_reference),
-        spend_module_redeemer_in_data,
-      ),
-      Pair(
-        Spend(channel_input.output_reference),
-        spend_channel_redeemer_in_data,
-      ),
-      Pair(
-        Spend(active_shard_input.output_reference),
-        trace_registry_redeemer_in_data,
-      ),
-    ]
-
-  let mint =
-    from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
-      |> assets.add(
-          mock_data.voucher_minting_policy_id,
-          reference_token_name,
-          1,
-        )
-
-  expect Some(receiver_public_key_hash) = hex.decode(receiver)
-
-  let voucher_output =
-    Output {
-      address: from_verification_key(receiver_public_key_hash),
-      value: from_asset(
-        mock_data.voucher_minting_policy_id,
-        token_name,
-        transfer_amount,
-      ),
-      datum: NoDatum,
-      reference_script: None,
-    }
-  let metadata_output =
-    make_metadata_output(
-      mock_data.voucher_metadata_script_hash,
-      "transfer/channel-404/ibc/usdt",
-      mock_data.voucher_minting_policy_id,
-      token_name,
-      reference_token_name,
-    )
-
-  let transaction =
-    Transaction {
-      ..transaction.placeholder,
-      inputs: [mock_data.module_input, channel_input, active_shard_input],
-      reference_inputs: [directory_input],
-      outputs: [voucher_output, metadata_output],
-      redeemers,
-      mint,
-    }
-
-  check_packet_voucher(
-    mock_data.module_token,
-    mock_data.directory_auth_token,
-    mock_data.voucher_metadata_script_hash,
-    mock_data.channel_minting_policy_id,
-    mock_data.host_state_nft_policy_id,
-    mock_data.module_token,
-    mint_voucher_redeemer,
-    mock_data.voucher_minting_policy_id,
-    transaction,
-  )
+test test_mint_voucher_fails_with_wrong_mint_quantity() {
+  rejected_receive(WrongQuantity)
 }
 
-test test_mint_voucher_fails_without_trace_registry_witness() fail {
-  let mock_data = prepare_mock_data()
+test test_mint_voucher_fails_with_noncanonical_metadata_datum() {
+  rejected_receive(WrongMetadata)
+}
 
-  let packet_source_port = "transfer"
-  let packet_source_channel = "channel-1"
-  let packet_dest_port = "port-99"
-  let packet_dest_channel = "channel-99"
+test test_mint_voucher_fails_without_trace_registry_witness() {
+  rejected_receive(MissingReference)
+}
 
-  let transfer_amount = 100
-  let receiver =
-    #"3532356636653262306638613135613363393564383263383131336239396466656266653430663132346362326263373165653939653232"
-
-  let ftpd =
-    FungibleTokenPacketData {
-      denom: "ibc/usdt",
-      amount: string.from_int(transfer_amount) |> string.to_bytearray(),
-      sender: "cosmos sender address",
-      receiver,
-      memo: "",
-    }
-
-  let mint_voucher_redeemer =
-    MintVoucher {
-      packet_source_port,
-      packet_source_channel,
-      packet_dest_port,
-      packet_dest_channel,
-      data: ftpd,
-    }
-
-  let source_prefix =
-    transfer_coin.get_denom_prefix(packet_dest_port, packet_dest_channel)
-  let prefixed_denom = bytearray.concat(source_prefix, ftpd.denom)
-  let token_name = voucher_asset_name.voucher_user_token_name(prefixed_denom)
-
-  let mint =
-    from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
-  let channel_input =
-    make_channel_input(
-      mock_data.channel_minting_policy_id,
-      mock_data.host_state_nft_policy_id,
-      packet_dest_channel,
-    )
-  let channel_redeemer =
-    RecvPacket {
-      packet: make_packet(
-        packet_source_port,
-        packet_source_channel,
-        packet_dest_port,
-        packet_dest_channel,
-        fungible_token_packet_data.get_bytes(ftpd),
-      ),
-      proof_commitment: mock_proof(),
-      proof_height: Height { revision_number: 1, revision_height: 1 },
-    }
-  let mint_voucher_redeemer_in_data: Redeemer = mint_voucher_redeemer
-  let spend_channel_redeemer_in_data: Redeemer = channel_redeemer
-  let spend_module_redeemer_in_data: Redeemer =
-    Callback(
-      OnRecvPacket {
-        channel_id: packet_dest_channel,
-        packet_data: fungible_token_packet_data.get_bytes(ftpd),
-        acknowledgement: acknowledgement.new_result_acknowledgement(#[1]),
-        data: ModuleDataV1(ftpd),
-      },
-    )
-
-  expect Some(receiver_public_key_hash) = hex.decode(receiver)
-
-  let transaction =
-    Transaction {
-      ..transaction.placeholder,
-      inputs: [mock_data.module_input, channel_input],
-      outputs: [
-        Output {
-          address: from_verification_key(receiver_public_key_hash),
-          value: mint,
-          datum: NoDatum,
-          reference_script: None,
-        },
-      ],
-      redeemers: [
-        Pair(
-          Mint(mock_data.voucher_minting_policy_id),
-          mint_voucher_redeemer_in_data,
-        ),
-        Pair(
-          Spend(mock_data.module_input.output_reference),
-          spend_module_redeemer_in_data,
-        ),
-        Pair(
-          Spend(channel_input.output_reference),
-          spend_channel_redeemer_in_data,
-        ),
-      ],
-      mint,
-    }
-
-  check_packet_voucher(
-    mock_data.module_token,
-    mock_data.directory_auth_token,
-    mock_data.voucher_metadata_script_hash,
-    mock_data.channel_minting_policy_id,
-    mock_data.host_state_nft_policy_id,
-    mock_data.module_token,
-    mint_voucher_redeemer,
-    mock_data.voucher_minting_policy_id,
-    transaction,
-  )
+test test_mint_voucher_cannot_also_register() {
+  rejected_receive(ExtraReferenceMint)
 }
 
 test test_burn_voucher() {

@@ -91,6 +91,10 @@ An [ICS-20 channel upgrade](docs/channel-upgrades.md) can replace the connection
 
 A [contract migration](docs/state-preserving-redeployment.md#mechanism-and-compatibility) pauses packet settlement and final client updates while the bridge moves its state to the new contracts. If even one escrow output cannot move, the [registry](cardano/onchain/validators/implementation_registry.ak) cannot activate the new contracts. **Once migration begins, governance cannot cancel it or replace the target.** A failed migration can [leave the bridge paused indefinitely](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1174) while packets time out and clients expire on the other chain.
 
+### Voucher Registration
+
+Before the first ATOM transfer on a channel, a sponsor must [register the full denomination](docs/cardano-trace-registry.md) and permanently lock ADA for the reference NFT. A packet sent outside the dapp can time out if nobody registers it. Anyone can register a trace so registration alone says nothing about the issuer.
+
 ### ICS-20 Voucher Mint Limits
 
 A single transfer of `10` INJ cannot mint vouchers on Cardano. With `18` decimals it exceeds the [signed 64-bit mint limit](docs/cardano-trace-registry.md#voucher-amounts) of `9,223,372,036,854,775,807` base units per asset per transaction. That is about `9.22` tokens for an 18-decimal asset or `9.22` trillion tokens for a 6-decimal asset.

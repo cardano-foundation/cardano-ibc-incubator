@@ -36,6 +36,11 @@ For hosted Demeter endpoints, Caribic reads the active Gateway `.env` profile an
 
 Set the signing limits to match how much the relayer wallet should spend. In particular, `max_wallet_lovelace_top_up` limits how much extra lovelace the wallet can contribute beyond the transaction fee and any explicitly requested outbound lovelace transfer.
 
+The relayer never sponsors [voucher registration](cardano-trace-registry.md).
+If the Gateway reports `VOUCHER_UNREGISTERED`, Hermes defers that receive
+and retries it while other packets proceed. Its signing policy also rejects
+a packet transaction that would create a reference NFT.
+
 ## Connect to a remote Gateway
 
 Hermes allows plaintext connections only on loopback. Use `https://` for a remote Gateway. If it uses a private certificate authority, set `gateway_tls_ca_file` to the CA certificate. For bearer authentication, configure `gateway_auth_token_file` in Hermes and `GRPC_AUTH_TOKEN_FILE` in the Gateway with files containing the same token. See [Securing the Hermes gRPC connection](../cardano/gateway/README.md#securing-the-hermes-grpc-connection).

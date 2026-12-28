@@ -31,7 +31,7 @@
     "fuzz.contract.trace.register.invalid_disabled_benchmark",
     "fuzz.contract.trace.register.invalid_duplicate",
     "fuzz.contract.trace.register.invalid_missing_reference_nft",
-    "fuzz.contract.trace.register.invalid_missing_voucher",
+    "fuzz.contract.trace.register.invalid_fungible_mint",
     "fuzz.contract.trace.register.invalid_short_path",
     "fuzz.contract.trace.register.invalid_wrong_address",
     "fuzz.contract.trace.register.invalid_wrong_bucket",

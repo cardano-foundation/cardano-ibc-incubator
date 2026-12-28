@@ -46,8 +46,8 @@ Paths beginning `lib/` or `validators/` are relative to `cardano/onchain`.
   - [Voucher Mint, Burn, And Refunds](#voucher-mint-burn-and-refunds)
   - [Accounting Mutations](#accounting-mutations)
 - [Voucher Metadata](#voucher-metadata)
-  - [First Mint Canonical Metadata](#first-mint-canonical-metadata)
-  - [First Mint Transaction Coupling](#first-mint-transaction-coupling)
+  - [Registration Metadata](#registration-metadata)
+  - [Registration And Packet Separation](#registration-and-packet-separation)
   - [Existing Mapping Mint](#existing-mapping-mint)
 - [Verifying Proof](#verifying-proof)
   - [Membership Verification](#membership-verification)
@@ -156,7 +156,7 @@ The original property and regression groups include:
   `cardano/onchain/lib/ibc/apps/transfer/transfer_accounting_contract.test.ak`;
 - voucher metadata checks in
   `cardano/onchain/lib/ibc/apps/transfer/voucher_metadata_contract.test.ak`
-  and validator-level first-seen mint checks in
+  and validator-level registration checks in
   `cardano/onchain/validators/minting_voucher.test.ak`;
 - verifying-proof membership, non-membership, and batch checks in
   `cardano/onchain/validators/verifying_proof_contract.test.ak`;
@@ -750,8 +750,8 @@ the input datum to already contain the receipt. They check these invariants:
   receipts, and acknowledgements. An unordered receive may fill the final two
   remaining entries; the next receive fails closed before permanent history
   can make the channel datum too large for the ledger.
-- A sink-chain RecvPacket voucher mint can be coupled to the registration
-  proof for the new voucher.
+- A sink-chain voucher mint must reference the existing registration NFT
+  for the full denomination computed from the packet.
 
 The atomic receive transaction fixture executes the real receive marker policy
 and HostState validator over the same inputs, outputs, and redeemers. This
@@ -1045,7 +1045,7 @@ Historical scenario suffixes:
 - `tx.voucher.first_mint.valid_registry_coupled`
 - `tx.voucher.first_mint.invalid_wrong_metadata_registry_coupled`
 
-### First Mint Canonical Metadata
+### Registration Metadata
 
 Covered by `unit.voucher.first_mint.valid_metadata`,
 `unit.voucher.first_mint.invalid_wrong_name`,
@@ -1062,14 +1062,10 @@ Covered by `unit.voucher.first_mint.valid_metadata`,
 `contract.voucher.first_mint.invalid_wrong_policy`, and
 `contract.voucher.first_mint.invalid_wrong_reference_asset`.
 
-The first-mint metadata properties now have two layers. The small library tests
-compare candidate metadata against the same canonical
-`voucher_metadata.build_datum` value used by the minting validator. The
-validator-level properties build a first-seen voucher mint transaction with a
-matching trace-registry shard update, channel callback, reference NFT output,
-and CIP-68 metadata datum, then run the real `minting_voucher` policy. Each
-invalid validator property mutates one metadata or reference-asset component.
-They check these invariants:
+The library tests compare candidate metadata against the canonical
+`voucher_metadata.build_datum` value. The validator properties run the
+`minting_voucher` policy on a registration with a matching bucket update.
+Each negative case changes a metadata field or the reference asset.
 
 - The display `name` must be derived from the base denomination.
 - The display `ticker` must be derived from the base denomination.
@@ -1081,29 +1077,17 @@ They check these invariants:
 - Human-readable metadata cannot claim a different denom, policy, or display
   identity than the voucher asset it describes.
 
-### First Mint Transaction Coupling
+### Registration And Packet Separation
 
-Covered by `tx.voucher.first_mint.valid_registry_coupled`,
-`contract.packet.recv.valid_sink_mints_voucher`, and
-`tx.voucher.first_mint.invalid_wrong_metadata_registry_coupled`.
+`regression_tx_registration_couples_registry_append` checks the reference
+NFT mint and the bucket update in the same transaction. The policy checks
+the active host and the metadata output. The registry verifies absence
+and inserts the hash of that same trace.
 
-The transaction-level property builds the first-seen voucher mint transaction
-with the voucher output, reference NFT metadata output, active trace shard input
-and output, trace directory reference input, channel packet redeemer, transfer
-module callback redeemer, and trace-registry redeemer. It then runs both the
-`minting_voucher` policy and the `trace_registry` spend validator against that
-same transaction fixture. It checks these invariants:
-
-- The first voucher mint and registration proof are accepted together for
-  the same full denom.
-- The registration proof inserts the hash of the full denom checked by the
-  voucher policy.
-- The transaction fixture contains the registry output that the registry
-  validator requires, rather than only carrying a witness redeemer for the mint
-  policy.
-- A first-seen voucher mint with a valid registration proof but wrong
-  human-readable CIP-68 metadata is rejected by the voucher policy in the same
-  transaction fixture.
+`registration_cannot_mint_spendable_vouchers` and
+`registration_obeys_mint_lock` check that registration cannot create
+spendable tokens or bypass a mint lock. The first receive uses the same
+existing NFT check as every subsequent receive.
 
 ### Existing Mapping Mint
 
@@ -1115,9 +1099,8 @@ The existing-mapping property constructs the mint value for an already-registere
 voucher mapping and mutates it by adding a reference NFT. It checks this
 invariant:
 
-- Existing voucher mappings may mint only the user voucher asset; reference NFT
-  creation is reserved for first-seen mappings.
-- A repeated mint or refund must reference exactly one immutable CIP-68
+- A packet transaction may mint only the user voucher asset.
+- Every voucher mint or refund must reference exactly one immutable CIP-68
   reference NFT whose token name, script address, and canonical datum match the
   voucher hash and full denom.
 - Existing mapping proofs do not depend on the registration directory or bucket roots.
@@ -1313,8 +1296,8 @@ The mutations check these invariants:
 
 ## Voucher Registration
 
-The `contract.trace.register` properties exercise the first issuance of a
-voucher. The registration validator authenticates the directory by its
+The `contract.trace.register` properties exercise standalone voucher
+registration. The registration validator authenticates the directory by its
 identifier and address. It uses the first four bits of the voucher hash to
 select the bucket token. The continuing output must retain that token and
 at least the original ADA.
@@ -1327,7 +1310,7 @@ The independent reference calculation in
 `migration_budget_equivalence_registration` checks this across skip lengths.
 
 The denomination must hash to the voucher identifier. The transaction must
-mint both the matching user tokens and exactly one reference NFT. Only local
+mint exactly one matching reference NFT and no user tokens. Only local
 benchmark deployments enable the synthetic marker policy. The denomination
 limits are tested in `trace_registry_capacity.test.ak`.
 
@@ -1458,7 +1441,7 @@ the full production Cardano-to-Injective lifecycle.
   behavior. The scheduled campaign currently samples fresh random histories.
 - Extend randomized compiled funds histories to ordered and multiple channels
   and concurrent first registrations in one bucket. Existing
-  fixed packet-lane tests already exercise first-seen registration and returns.
+  fixed packet-lane tests already exercise registration followed by receives and returns.
 - Exercise client creation, updates and misbehaviour together with packet
   histories rather than supplying an authenticated counterparty reference state.
 - Extend the targeted guard mutants in `scripts/ci/check-aiken-mutations.mjs`.
@@ -1481,7 +1464,7 @@ Coverage must be read at the layer that actually executes the check:
   transaction scripts. The stateful funds campaign uses one unordered channel
   and registered voucher metadata with harness-supplied counterparty consensus
   references. It does not advance a real counterparty client for every step.
-- Fixed packet-lane transactions add first-seen voucher registration, native
+- Fixed packet-lane transactions add standalone voucher registration, native
   returns, batching, rollback reload and multi-asset accounting. They do not
   turn those cases into randomized multi-channel or ordered funds histories.
 - Compiled migration, shutdown and independent packet-model checks cover their

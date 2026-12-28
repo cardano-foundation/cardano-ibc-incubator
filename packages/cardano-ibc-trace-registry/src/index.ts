@@ -81,6 +81,7 @@ export type TraceRegistryClientConfig = {
 };
 
 export type TraceRegistryClient = {
+  isVoucherRegistered: (fullDenom: string) => Promise<boolean>;
   lookupCardanoAssetDenomTrace: (
     assetId: string,
   ) => Promise<CardanoAssetDenomTrace>;
@@ -513,6 +514,11 @@ export function createTraceRegistryClient(
   }
 
   return {
+    async isVoucherRegistered(fullDenom) {
+      const [entry] = await references(buildVoucherDenomHashFromFullDenom(fullDenom));
+      if (entry && entry.full_denom !== fullDenom) throw new Error('Conflicting voucher trace');
+      return Boolean(entry);
+    },
     lookupCardanoAssetDenomTrace,
     lookupIbcDenomTrace,
     listCardanoIbcAssets,

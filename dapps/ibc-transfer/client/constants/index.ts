@@ -34,6 +34,7 @@ export const routes: Array<{
     name: 'Transfer',
     path: '/transfer',
   },
+  { name: 'Register asset', path: '/register' },
   { name: 'Governance', path: '/admin' },
 ];
 

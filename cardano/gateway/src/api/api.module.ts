@@ -1,3 +1,4 @@
+import { VoucherRegistrationController } from './voucher-registration.controller';
 import { PacketHistoryController } from './packet-history.controller';
 import { PacketIntentController } from './packet-intent.controller';
 import { HistoricalReadOnlyGuard } from '../security/historical-read-only.guard';
@@ -13,7 +14,7 @@ import { PlannerClientService } from './planner-client.service';
 
 @Module({
   imports: [QueryModule, TxModule, LucidModule, HttpModule],
-  controllers: [ApiController, PacketIntentController, PacketHistoryController],
+  controllers: [ApiController, VoucherRegistrationController, PacketIntentController, PacketHistoryController],
   providers: [
     Logger,
     HistoricalReadOnlyGuard,
