@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useWallet } from '@meshsdk/react';
 import {
   Box,
   Button,
   FormLabel,
   Heading,
-  Input,
   Select,
   Stack,
   Text,
@@ -20,16 +19,28 @@ import {
 } from '@/apis/restapi/registration';
 import { useSafeCardanoAddress } from '@/hooks/useSafeCardanoAddress';
 import { signAndSubmitCardanoTxWithCip30 } from '@/utils/cardanoWalletTx';
-import { safeAssetText } from '@/utils/cardanoAssetPresentation';
-import { dappApiPath } from '@/configs/runtime';
+import { planTransferRoute } from '@/apis/restapi/cardano';
+import { CARDANO_IBC_CHAIN_ID } from '@/configs/runtime';
+import {
+  activeRuntimeConfig,
+  cosmosRuntimeChains,
+  isRuntimeRouteEnabled,
+} from '@/configs/runtimeConfig';
+import {
+  sourceAssets,
+  linkedAsset,
+  registrationRoute,
+} from '@/utils/voucherRegistration';
 import { COLOR } from '@/styles/color';
 
-type Channel = {
-  port_id: string;
-  channel_id: string;
-  state: string;
-  counterparty: { port_id: string; channel_id: string };
-};
+const sources = cosmosRuntimeChains.filter(
+  (chain) =>
+    activeRuntimeConfig.enabled &&
+    chain.visibleInSelector &&
+    !chain.disabledReason &&
+    chain.restEndpoint &&
+    isRuntimeRouteEnabled(chain.id, CARDANO_IBC_CHAIN_ID),
+);
 
 const ada = (amount: string) => new BigNumber(amount).shiftedBy(-6).toFixed();
 
@@ -37,8 +48,10 @@ export default function Register() {
   const { query } = useRouter();
   const { name, connected } = useWallet();
   const address = useSafeCardanoAddress();
-  const [selection, setSelection] = useState<string>();
-  const [input, setInput] = useState<string>();
+  const [selection, setSelection] = useState<{
+    source: string;
+    asset: string;
+  }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [quote, setQuote] = useState<{
@@ -47,38 +60,64 @@ export default function Register() {
     tx: RegistrationQuote;
   }>();
   const [submitted, setSubmitted] = useState<{ trace: string; hash: string }>();
-  const channel =
-    selection ?? (typeof query.channel === 'string' ? query.channel : '');
-  const denom = input ?? (typeof query.denom === 'string' ? query.denom : '');
-  const trace = `transfer/${channel}/${denom}`;
-  const channels = useQuery<Channel[]>(['registration-channels'], async () => {
-    const response = await fetch(dappApiPath('/api/cardano/channel-ends'));
-    if (!response.ok) throw new Error('Channel lookup failed');
-    const result = await response.json();
-    return result.channels.filter(
-      (c: Channel) => c.port_id === 'transfer' && c.state === 'Open',
-    );
-  });
-  const route = channels.data?.find((c) => c.channel_id === channel);
-  const returning =
-    route &&
-    denom.startsWith(
-      `${route.counterparty.port_id}/${route.counterparty.channel_id}/`,
-    );
-  const valid =
-    !!route &&
-    !!denom &&
-    safeAssetText(denom) === denom &&
-    !returning &&
-    !/^ibc\/[a-f0-9]{64}$/i.test(denom);
-  const [checkedTrace, setCheckedTrace] = useState('');
-  useEffect(() => {
-    const timer = setTimeout(() => setCheckedTrace(trace), 300);
-    return () => clearTimeout(timer);
-  }, [trace]);
+  const sourceId =
+    selection?.source ??
+    query.source ??
+    (sources.length === 1 ? sources[0].id : '');
+  const source = sources.find((chain) => chain.id === sourceId);
+  const endpoint = source?.restEndpoint || '';
+  const requested =
+    selection?.asset ?? (typeof query.asset === 'string' ? query.asset : '');
+  const expectedChannel =
+    !selection && typeof query.channel === 'string' ? query.channel : undefined;
+
+  const bank = useInfiniteQuery(
+    ['registration-assets', source?.id],
+    ({ pageParam, signal }) => sourceAssets(endpoint, pageParam, signal),
+    { enabled: !!source, retry: false, getNextPageParam: (page) => page.next },
+  );
+  const choices = new Map(
+    source?.assets?.map(({ base, symbol }) => [
+      base,
+      symbol === base ? base : `${symbol} (${base})`,
+    ]),
+  );
+  bank.data?.pages.forEach(({ denoms }) =>
+    denoms.forEach((denom) => {
+      if (!choices.has(denom)) choices.set(denom, denom);
+    }),
+  );
+  const linked = useQuery(
+    ['linked-asset', source?.id, requested],
+    ({ signal }) => linkedAsset(endpoint, requested, signal),
+    {
+      enabled: !!source && !selection && !!requested && !choices.has(requested),
+      retry: false,
+    },
+  );
+  if (linked.data && !choices.has(linked.data))
+    choices.set(linked.data, linked.data);
+  const asset = choices.has(requested) ? requested : '';
+
+  async function resolveRoute() {
+    if (!source || !asset) throw new Error('Select a source chain and asset.');
+    const plan = await planTransferRoute({
+      fromChainId: source.ibcChainId,
+      toChainId: CARDANO_IBC_CHAIN_ID,
+      tokenDenom: asset,
+      expectedChainPath: [source.ibcChainId, CARDANO_IBC_CHAIN_ID],
+    });
+    return registrationRoute(plan, asset, endpoint, expectedChannel);
+  }
+  const route = useQuery(
+    ['registration-route', source?.id, asset, expectedChannel],
+    resolveRoute,
+    { enabled: !!asset, retry: false },
+  );
+  const trace = route.isSuccess ? route.data.trace || '' : '';
   const pending = submitted?.trace === trace;
   const status = useQuery(['registration', trace], () => registration(trace), {
-    enabled: valid && trace === checkedTrace,
+    enabled: !!trace,
     retry: false,
     refetchInterval: (data) => (pending && !data?.registered ? 5000 : false),
   });
@@ -86,10 +125,16 @@ export default function Register() {
     quote?.trace === trace && quote.payer === address ? quote.tx : undefined;
 
   async function register() {
-    if (!address || !name || !valid || busy) return;
+    if (!address || !name || !trace || busy) return;
     setBusy(true);
     setError('');
     try {
+      const current = await resolveRoute();
+      if (current.trace !== trace || current.source !== route.data?.source) {
+        throw new Error(
+          'The route changed. Review the asset and channel again.',
+        );
+      }
       if (!tx) {
         const result = await registration(trace, address);
         if (result.registered) await status.refetch();
@@ -108,6 +153,7 @@ export default function Register() {
     } catch (e) {
       setQuote(undefined);
       setError(e instanceof Error ? e.message : 'Registration failed.');
+      await route.refetch();
       await status.refetch();
     } finally {
       setBusy(false);
@@ -129,74 +175,100 @@ export default function Register() {
           transfer tokens or verify the issuer.
         </Text>
         <Box>
-          <FormLabel htmlFor="channel">Cardano channel</FormLabel>
+          <FormLabel htmlFor="source">Source chain</FormLabel>
           <Select
-            id="channel"
-            placeholder="Select an open channel"
-            value={channel}
+            id="source"
+            placeholder="Select a chain"
+            value={source?.id || ''}
             isDisabled={busy}
             onChange={(e) => {
               reset();
-              setSelection(e.target.value);
+              setSelection({ source: e.target.value, asset: '' });
             }}
           >
-            {channels.data?.map((c) => (
-              <option key={c.channel_id} value={c.channel_id}>
-                {c.channel_id} (source {c.counterparty.channel_id})
+            {sources.map((chain) => (
+              <option key={chain.id} value={chain.id}>
+                {chain.prettyName} ({chain.ibcChainId})
               </option>
             ))}
           </Select>
-          {channels.isError && (
-            <Button onClick={() => channels.refetch()}>
-              Retry channel lookup
-            </Button>
-          )}
-          {channels.isSuccess && !channels.data.length && (
-            <Text>No open transfer channels.</Text>
-          )}
+          {!sources.length && <Text>No source chains are enabled.</Text>}
         </Box>
         <Box>
-          <FormLabel htmlFor="denom">Source denomination</FormLabel>
-          <Input
-            id="denom"
-            placeholder="uatom"
-            value={denom}
-            maxLength={256}
-            isDisabled={busy}
+          <FormLabel htmlFor="asset">Asset</FormLabel>
+          <Select
+            id="asset"
+            placeholder="Select an asset"
+            value={asset}
+            isDisabled={busy || !source}
             onChange={(e) => {
               reset();
-              setInput(e.target.value);
+              setSelection({ source: source!.id, asset: e.target.value });
             }}
-          />
-          <Text fontSize="sm" mt={2}>
-            Use the base denomination or the full source trace for an IBC token.
-          </Text>
+          >
+            {Array.from(choices, ([denom, label]) => (
+              <option key={denom} value={denom}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          {source && bank.isLoading && <Text>Loading assets…</Text>}
+          {bank.isError && (
+            <Button onClick={() => bank.refetch()}>Retry asset lookup</Button>
+          )}
+          {bank.hasNextPage && (
+            <Button
+              isLoading={bank.isFetchingNextPage}
+              onClick={() => bank.fetchNextPage()}
+            >
+              Load more assets
+            </Button>
+          )}
+          {source && requested && !asset && !linked.isFetching && (
+            <Text>The linked asset is unavailable. Select a listed asset.</Text>
+          )}
         </Box>
-        {route && denom && !valid && (
-          <Text>
-            {returning
-              ? 'This asset returns from escrow and needs no registration.'
-              : 'Enter the full denomination without an IBC hash or surrounding spaces.'}
-          </Text>
+        {asset && route.isLoading && <Text>Checking transfer channel…</Text>}
+        {asset && route.isError && (
+          <Box>
+            <Text>
+              {route.error instanceof Error
+                ? route.error.message
+                : 'Could not verify the route.'}
+            </Text>
+            <Button onClick={() => route.refetch()}>Retry route lookup</Button>
+          </Box>
         )}
-        {valid && (
-          <Text as="code" overflowWrap="anywhere">
-            {trace}
-          </Text>
+        {route.isSuccess && (
+          <Box>
+            <Text>
+              {source?.prettyName} {route.data.source} → Cardano{' '}
+              {route.data.destination}
+            </Text>
+            {trace ? (
+              <Text as="code" overflowWrap="anywhere">
+                {trace}
+              </Text>
+            ) : (
+              <Text>
+                This asset returns from escrow and needs no registration.
+              </Text>
+            )}
+          </Box>
         )}
         <Box aria-live="polite">
-          {valid && status.isError && (
+          {trace && status.isError && (
             <Button onClick={() => status.refetch()}>
               Registration unavailable. Retry
             </Button>
           )}
-          {valid && status.isLoading && <Text>Checking registration…</Text>}
+          {trace && status.isLoading && <Text>Checking registration…</Text>}
           {pending && (
             <Text overflowWrap="anywhere">
               Submitted transaction {submitted?.hash}
             </Text>
           )}
-          {valid && status.data?.registered && (
+          {trace && status.data?.registered && (
             <Text>Registered. This asset can now be transferred.</Text>
           )}
           {pending && !status.data?.registered && !status.isError && (
@@ -204,7 +276,7 @@ export default function Register() {
           )}
           {error && <Text color="orange.200">{error}</Text>}
         </Box>
-        {valid &&
+        {trace &&
           status.isSuccess &&
           !status.data.registered &&
           !pending &&
