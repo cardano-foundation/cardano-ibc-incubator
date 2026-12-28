@@ -150,6 +150,10 @@ fi
 check_string_empty "$INJECTIVE_RECEIVER" "Unable to resolve Injective receiver address."
 echo "Injective receiver address: $INJECTIVE_RECEIVER"
 
+if [ "$CARDANO_CHAIN_ID" = "cardano-devnet" ] && [ "$INJECTIVE_NETWORK" = "local" ]; then
+  bash "$repo_root/cardano/offchain/scripts/register-devnet-voucher.sh" "$CARDANO_INJECTIVE_CHANNEL_ID" inj
+fi
+
 BASELINE_CARDANO_INJECTIVE_SEQ="$(current_max_commitment_seq "$CARDANO_CHAIN_ID" "$CARDANO_INJECTIVE_CHANNEL_ID" || true)"
 BASELINE_INJECTIVE_CARDANO_SEQ="$(current_max_commitment_seq "$INJECTIVE_CHAIN_ID" "$INJECTIVE_CARDANO_CHANNEL_ID" || true)"
 [ -n "$BASELINE_CARDANO_INJECTIVE_SEQ" ] || BASELINE_CARDANO_INJECTIVE_SEQ=0

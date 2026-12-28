@@ -2,6 +2,7 @@ import { PacketLaneService } from '../tx/packet-lane.service';
 jest.mock('~@/tx/packet.service', () => ({ PacketService: class PacketService {} }));
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { VoucherRegistrationController } from './voucher-registration.controller';
 import { ApiController } from './api.controller';
 import { VesseloracleIcqController } from './vesseloracle-icq.controller';
 import { ChannelService } from '../query/services/channel.service';
@@ -16,6 +17,7 @@ import { HistoricalReadOnlyGuard } from '../security/historical-read-only.guard'
 
 const routes = [
   'transfer',
+  'cardano/vouchers/register',
   'packet-history/prune',
   ...[
     'did-doc',
@@ -41,7 +43,7 @@ describe('historical read-only HTTP boundary', () => {
     const build = jest.fn(async () => ({ unsigned_tx: { value: Uint8Array.from([1]) } }));
     const decode = jest.fn(() => ({ historical: true }));
     const module = await Test.createTestingModule({
-      controllers: [ApiController, VesseloracleIcqController],
+      controllers: [ApiController, VoucherRegistrationController, VesseloracleIcqController],
       providers: [
         HistoricalReadOnlyGuard,
         ...[
@@ -51,7 +53,7 @@ describe('historical read-only HTTP boundary', () => {
           BridgeManifestService,
           QueryService,
         ].map((provide) => ({ provide, useValue: {} })),
-        { provide: PacketLaneService, useValue: { admit: build } },
+        { provide: PacketLaneService, useValue: { admit: build, registerVoucher: build } },
         { provide: PacketService, useValue: { prunePacketHistory: build } },
         {
           provide: CheqdIcqService,
@@ -106,6 +108,18 @@ describe('historical read-only HTTP boundary', () => {
     try {
       await request(app.getHttpServer()).post('/api/transfer').send({}).expect(200);
       expect(build).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+  it('passes the full trace and sponsor address to the registration builder', async () => {
+    const { app, build } = await start(false);
+    try {
+      await request(app.getHttpServer())
+        .post('/api/cardano/vouchers/register')
+        .send({ full_denom: 'transfer/channel-0/uatom', signer: 'addr_test' })
+        .expect(200);
+      expect(build).toHaveBeenCalledWith('transfer/channel-0/uatom', 'addr_test');
     } finally {
       await app.close();
     }

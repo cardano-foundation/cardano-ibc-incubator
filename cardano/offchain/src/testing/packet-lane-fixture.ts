@@ -119,7 +119,7 @@ export async function packetLaneFixture(
       record("94".repeat(28), "02"),
       metadataHash,
       channelToken.fields[0],
-      "93".repeat(28),
+      context.hostPolicy,
       configToken,
     ],
   );
@@ -131,7 +131,7 @@ export async function packetLaneFixture(
       record("94".repeat(28), "02"),
       voucherPolicy,
       "",
-      "93".repeat(28),
+      context.hostPolicy,
     ],
   );
   const [membershipScript, membershipPolicy] = readValidator(

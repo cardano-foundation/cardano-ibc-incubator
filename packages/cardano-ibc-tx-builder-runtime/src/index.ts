@@ -1,6 +1,9 @@
 import { assertCurrentParameters, assertTransactionLimits, mapOgmiosProtocolParameters, requireBridgeParameters } from './protocolParameters';
 export { mapOgmiosProtocolParameters };
-import { createTraceRegistryClient } from "@cardano-ibc/trace-registry";
+import { registrationCost, VoucherRegistrations } from './voucherRegistration';
+import { prepareRegistration, registrationTransaction, validateRegistrationTrace } from './voucherBuilder';
+export { validateRegistrationTrace } from './voucherBuilder';
+import { buildVoucherDenomHashFromFullDenom, deriveVoucherReferenceAssetId, readVoucherReferences, createTraceRegistryClient } from "@cardano-ibc/trace-registry";
 import { operationalSlotConfig, validityWindow } from './slotTiming';
 import { type SendPacketOperator } from "@cardano-ibc/tx-builder";
 import type {
@@ -113,7 +116,7 @@ type DeploymentTraceRegistry = {
 };
 
 type DeploymentConfig = {
-  packetState?: { guardAddress: string };
+  packetState?: { guardAddress: string; configToken?: AuthToken };
   migration: MigrationRuntimeConfig;
   deployedAt: string;
   consensusHistoryFormat: 'proof-backed-v1';
@@ -133,6 +136,7 @@ type DeploymentConfig = {
     mintClientStt: DeploymentValidator;
     mintConnectionStt: DeploymentValidator;
     mintChannelStt: DeploymentValidator;
+    voucherMetadata?: {address: string};
     mintVoucher: DeploymentValidator;
     mintTransferEscrowShard: DeploymentValidator;
     mintPort: DeploymentValidator;
@@ -145,7 +149,7 @@ type DeploymentConfig = {
 };
 
 type BridgeManifest = {
-  packet_state?: { format: string; guard: { address: string } };
+  packet_state?: { format: string; guard: { address: string }; config_token?: {policy_id: string; token_name: string} };
   migration: MigrationRuntimeConfig;
   schema_version: number;
   consensus_history_format?: 'proof-backed-v1';
@@ -160,6 +164,7 @@ type BridgeManifest = {
     token_name: string;
   };
   validators: {
+    voucher_metadata?: {address: string};
     host_state_stt: {
       script_hash: string;
       address: string;
@@ -517,7 +522,12 @@ export function normalizeBridgeManifest(manifest: BridgeManifest): {
       ics20_packet_codec: ics20PacketCodec,
     },
     deployment: {
-      ...(manifest.packet_state?.format === 'packet-lanes-v1' ? { packetState: { guardAddress: manifest.packet_state.guard.address } } : {}),
+      ...(manifest.packet_state?.format === 'packet-lanes-v1' ? { packetState: {
+        guardAddress: manifest.packet_state.guard.address,
+        ...(manifest.packet_state.config_token ? {configToken: {
+          policyId: manifest.packet_state.config_token.policy_id, name: manifest.packet_state.config_token.token_name,
+        }} : {}),
+      }} : {}),
       deployedAt: manifest.deployed_at,
       migration: requireMigrationConfig(manifest.migration),
       consensusHistoryFormat: manifest.consensus_history_format,
@@ -596,6 +606,7 @@ export function normalizeBridgeManifest(manifest: BridgeManifest): {
         mintClientStt: mapValidator(manifest.validators.mint_client_stt),
         mintConnectionStt: mapValidator(manifest.validators.mint_connection_stt),
         mintChannelStt: mapValidator(manifest.validators.mint_channel_stt),
+        ...(manifest.validators.voucher_metadata ? { voucherMetadata: {address: manifest.validators.voucher_metadata.address} } : {}),
         mintVoucher: mapValidator(manifest.validators.mint_voucher),
         mintTransferEscrowShard: mapValidator(manifest.validators.mint_transfer_escrow_shard),
         mintPort: mapValidator(manifest.validators.mint_port),
@@ -1482,6 +1493,53 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     }
   }
 
+  const registrations = new VoucherRegistrations();
+
+  async function buildVoucherRegistration(fullDenom: string, signer: string) {
+    validateRegistrationTrace(fullDenom);
+    return transferBuildQueue.runExclusive(async () => {
+      const context = await getContext();
+      const { deployment, lucid, lucidService } = context;
+      const Lucid = lucidService.LucidImporter;
+      const address = deployment.validators.voucherMetadata?.address;
+      const policy = deployment.validators.mintVoucher.scriptHash;
+      if (!address || !deployment.traceRegistry) throw new Error('Missing voucher registry');
+      const wallet = Lucid.getAddressDetails(signer);
+      if (wallet.paymentCredential?.type !== 'Key' || wallet.networkId !== Lucid.getAddressDetails(address).networkId) {
+        throw new Error('Choose a payment address on the bridge network');
+      }
+      const hash = buildVoucherDenomHashFromFullDenom(fullDenom);
+      const unit = deriveVoucherReferenceAssetId(policy, hash);
+      const update = await prepareRegistration(fullDenom, hash, registrations, {
+        Lucid,
+        registry: () => deployment.traceRegistry!,
+        byUnit: (id) => lucid.utxoByUnit(id),
+        reference: async () => {
+          const outputs = await lucid.utxosAtWithUnit(address, unit);
+          const [match] = readVoucherReferences(outputs, policy, address, Lucid, hash);
+          if (match && match.full_denom !== fullDenom) throw new Error('Conflicting voucher trace');
+          return match?.output;
+        },
+        hashes: async (bucket) => (await transferState()).registrationHashes(bucket),
+      });
+      if (update.kind === 'existing') return { registered: true as const };
+      lucidService.selectWalletFromAddress(signer, await lucid.utxosAt(signer));
+      const tx = await registrationTransaction(lucid, Lucid, deployment, fullDenom, update);
+      const { validFromTime, validToTime } = await computeTxValidityWindow(context);
+      const completed = await tx.validFrom(validFromTime).validTo(validToTime).complete({
+        localUPLCEval: false, setCollateral: TRANSACTION_SET_COLLATERAL,
+      });
+      const cbor = completed.toCBOR();
+      assertTransactionLimits(Lucid.CML, cbor, await checkLedgerParameters(context));
+      return {
+        registered: false as const,
+        cbor,
+        unit,
+        ...registrationCost(completed.toTransaction().body(), address, update.traceRegistryShardUtxo),
+      };
+    });
+  }
+
   async function buildIntentCancellation(ref: IntentReference, signer: string) {
     return transferBuildQueue.runExclusive(async () => {
       const state = await transferState();
@@ -1604,6 +1662,11 @@ export function createTxBuilderRuntime(config: BuilderRuntimeConfig) {
     channelEnds: async () => (await transferState()).channelEnds(),
     orderedChannelCommitments: async (channel: string, port: string) => (await transferState()).orderedChannelCommitments(channel, port),
     isIntentFunded: async (ref: IntentReference) => Boolean(await (await transferState()).findIntent(ref)),
+    isVoucherRegistered: async (fullDenom: string) => {
+      validateRegistrationTrace(fullDenom);
+      return traceRegistryClient.isVoucherRegistered(fullDenom);
+    },
+    buildVoucherRegistration,
     buildIntentCancellation,
     getGovernance,
     buildGovernanceTransaction,

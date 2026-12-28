@@ -1306,6 +1306,15 @@ pub async fn run_integration_tests(
             )?;
 
             let denom = "stake";
+            if crate::local_network::is_local(project_root) {
+                let registered = Command::new("bash")
+                    .arg(project_root.join("cardano/offchain/scripts/register-devnet-voucher.sh"))
+                    .args([cardano_channel_id.as_str(), denom])
+                    .status()?;
+                if !registered.success() {
+                    return Err("Could not register the local stake voucher before Test 10".into());
+                }
+            }
             // Use a large enough amount that fee noise cannot mask the balance delta.
             let amount: u64 = 1_000_000;
 

@@ -73,8 +73,8 @@ branches.
 
 The transaction-budget job evaluates signed packet transactions against the
 pinned ledger limits. It also reports separate size and execution estimates
-for first issuance using a dense 64-level registration proof and both
-512-byte ICS-20 wire fixtures. The estimates combine isolated components.
+for standalone registration with a dense 64-level proof and for voucher
+receives using both 512-byte ICS-20 wire fixtures.
 Use the signed packet-lane tests to measure complete transactions.
 
 Sources:

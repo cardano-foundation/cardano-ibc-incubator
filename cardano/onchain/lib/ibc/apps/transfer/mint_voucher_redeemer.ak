@@ -22,4 +22,5 @@ pub type MintVoucherRedeemer {
   }
   ReclaimMetadata
   PacketBatch
+  RegisterMetadata
 }

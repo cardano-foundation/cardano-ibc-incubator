@@ -3,7 +3,6 @@ export {
   buildVoucherAssetId,
   buildVoucherDenomHashFromFullDenom,
   buildVoucherReferenceTokenNameFromDenomHash,
-  buildVoucherReferenceTokenNameFromFullDenom,
   buildVoucherUserTokenNameFromDenomHash,
   buildVoucherUserTokenNameFromFullDenom,
   CIP67_FT_LABEL_HEX,

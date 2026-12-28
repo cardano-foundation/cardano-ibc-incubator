@@ -12,6 +12,7 @@ jest.mock('@cardano-ibc/tx-builder-runtime/packetLaneTransactions', () => {
   const actual = jest.requireActual('@cardano-ibc/tx-builder-runtime/packetLaneTransactions');
   return {
     acknowledgementField: actual.acknowledgementField,
+    receiveAcknowledgement: actual.receiveAcknowledgement,
     buildPacketRejection: jest.fn(),
     buildPacketTimeout: jest.fn(),
     buildLiquidityRetirement: jest.fn(),

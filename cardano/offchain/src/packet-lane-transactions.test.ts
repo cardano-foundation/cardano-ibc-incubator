@@ -1,4 +1,9 @@
-import { VoucherRegistrations } from "../../../packages/cardano-ibc-tx-builder-runtime/src/voucherRegistration.ts";
+import * as Lucid from "@lucid-evolution/lucid";
+import {
+  buildReferenceMint,
+  registrationCost,
+  VoucherRegistrations,
+} from "../../../packages/cardano-ibc-tx-builder-runtime/src/voucherRegistration.ts";
 import { ICS23MerkleTree } from "../../../packages/cardano-ibc-tx-builder-runtime/src/ics23MerkleTree.ts";
 import pair from "../scripts/fixtures/acknowledgement-pair.json" with {
   type: "json",
@@ -2208,14 +2213,12 @@ for (const firstSeen of [false, true]) {
         [fromText("voucherTokenName"), fromText(token)],
       ]),
     );
-    let registration: {
-      directory: UTxO;
-      shard: UTxO;
-      reference: UTxO;
-      address: string;
-      updated: string;
-      redeemer: string;
-    } | undefined;
+    const referenceUnit = f.deployment.voucherPolicy! + "000643b0" +
+      token.slice(8);
+    const metadataAddress = credentialToAddress("Custom", {
+      type: "Script",
+      hash: f.metadataHash,
+    });
     if (!firstSeen) {
       f.deployment.scripts.push(
         f.seed(
@@ -2232,17 +2235,7 @@ for (const firstSeen of [false, true]) {
       );
     } else {
       const policy = "94".repeat(28);
-      const [script, , address] = readValidator(
-        "trace_registry.spend_trace_registry.spend",
-        wallet,
-        [
-          policy,
-          record(policy, "02"),
-          f.deployment.voucherPolicy!,
-          "",
-          "93".repeat(28),
-        ],
-      );
+      const { traceScript: script, traceAddress: address } = f;
       const bucket = parseInt(token.slice(8, 9), 16);
       const name = (index: number) => fromText(`shard-${index}`);
       const directory = f.seed(
@@ -2280,22 +2273,78 @@ for (const firstSeen of [false, true]) {
         Data.void(),
         { ...script, script: applyDoubleCborEncoding(script.script) },
       );
-      registration = {
-        directory,
-        shard,
-        reference,
-        address,
-        updated: encode(variant(0, proof.root)),
-        redeemer: encode(
-          variant(
+      const voucherScript = scriptPool.find((u) =>
+        validatorToScriptHash(u.scriptRef!) === f.deployment.voucherPolicy
+      )!;
+      const references = f.deployment.scripts.filter((u) =>
+        Object.keys(u.assets).some(
+          (asset) =>
+            asset.endsWith(fromText("ibc_host_state")) ||
+            asset.endsWith(fromText("ibc_packet_config")),
+        )
+      );
+      const sponsor = await f.wallet(true);
+      const balance = async () =>
+        (await sponsor.wallet().getUtxos()).reduce(
+          (sum, u) => sum + u.assets.lovelace,
+          0n,
+        );
+      const before = await balance();
+      const tx = buildReferenceMint(
+        sponsor,
+        Lucid,
+        {
+          kind: "register",
+          traceRegistryDirectoryUtxo: directory,
+          traceRegistryShardUtxo: shard,
+          encodedUpdatedTraceRegistryDatum: encode(variant(0, proof.root)),
+          encodedTraceRegistryRedeemer: encode(variant(
             0,
             token.slice(8),
             fromText(fullDenom),
             proof.emptyLevels,
             proof.siblings,
-          ),
-        ),
-      };
+          )),
+        },
+        [...references, voucherScript, reference],
+        metadataAddress,
+        referenceUnit,
+        encode(metadata),
+      );
+      const signed = await signMeasured(
+        sponsor,
+        tx,
+        "standalone voucher registration",
+      );
+      await signed.submit();
+      f.emulator.awaitBlock();
+      const witness = await wallet.utxoByUnit(referenceUnit);
+      const cost = registrationCost(
+        signed.toTransaction().body(),
+        metadataAddress,
+        shard,
+      );
+      assertEquals(BigInt(cost.lockedLovelace), witness.assets.lovelace);
+      assertEquals(
+        before - await balance(),
+        BigInt(cost.lockedLovelace) + BigInt(cost.feeLovelace),
+      );
+      assertEquals(witness.address, metadataAddress);
+      assertEquals(witness.assets[referenceUnit], 1n);
+      assertEquals(
+        (await wallet.wallet().getUtxos()).some((u) => u.assets[unit]),
+        false,
+      );
+      console.log(JSON.stringify({
+        profile: "standalone voucher registration",
+        feeLovelace: signed.toTransaction().body().fee().toString(),
+        lockedLovelace: witness.assets.lovelace.toString(),
+        memory: CML.compute_total_ex_units(
+          signed.toTransaction().witness_set().redeemers()!,
+        ).mem().toString(),
+        signedBytes: signed.toCBOR().length / 2,
+      }));
+      f.deployment.scripts.push(witness);
     }
     const timeout = BigInt(f.emulator.now() + 3_600_000) * 1_000_000n;
     const payload = fromText(
@@ -2338,25 +2387,6 @@ for (const firstSeen of [false, true]) {
         f.emulator.now(),
         f.emulator.now() + 60_000,
       );
-      if (registration) {
-        receive.tx.readFrom([registration.directory, registration.reference])
-          .collectFrom([registration.shard], registration.redeemer)
-          .pay.ToContract(registration.address, {
-            kind: "inline",
-            value: registration.updated,
-          }, registration.shard.assets)
-          .mintAssets({
-            [f.deployment.voucherPolicy! + "000643b0" + token.slice(8)]: 1n,
-          }, encode(variant(4)))
-          .pay.ToContract(
-            credentialToAddress("Custom", {
-              type: "Script",
-              hash: f.metadataHash,
-            }),
-            { kind: "inline", value: encode(metadata) },
-            { [f.deployment.voucherPolicy! + "000643b0" + token.slice(8)]: 1n },
-          );
-      }
       return receive;
     };
     if (!firstSeen && f.deployment.membershipVerifier) {
@@ -2405,7 +2435,9 @@ for (const firstSeen of [false, true]) {
       controlCosts.fee - reducedCosts.fee,
     );
     reportReferenceFees(
-      firstSeen ? "First-seen voucher receive" : "Existing voucher receive",
+      firstSeen
+        ? "Voucher receive after standalone registration"
+        : "Existing voucher receive",
       controlCosts.fee,
       reducedCosts.fee,
     );
@@ -2414,7 +2446,7 @@ for (const firstSeen of [false, true]) {
     );
     console.log(JSON.stringify({
       profile: firstSeen
-        ? "first-seen voucher receive"
+        ? "voucher receive after standalone registration"
         : "existing voucher receive",
       proofPayloadBytes: encode(proof.proof).length / 2,
       feePerByteLovelace: wallet.config().protocolParameters!.minFeeA,
@@ -2590,14 +2622,6 @@ for (const firstSeen of [false, true]) {
         f.emulator.now(),
         f.emulator.now() + 60_000,
       );
-    }
-    if (registration) {
-      // The Gateway adds the existing CIP-68 mapping when preparing a refund.
-      refund.tx.readFrom([
-        await wallet.utxoByUnit(
-          f.deployment.voucherPolicy! + "000643b0" + token.slice(8),
-        ),
-      ]);
     }
     await (await signMeasured(
       wallet,

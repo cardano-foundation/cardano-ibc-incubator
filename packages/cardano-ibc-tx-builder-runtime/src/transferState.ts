@@ -1,3 +1,5 @@
+import { voucherReferenceHash } from '@cardano-ibc/trace-registry';
+import { registrationBucket } from './voucherRegistration';
 import * as Lucid from '@lucid-evolution/lucid';
 import { packetLaneTokenName } from '@cardano-ibc/tx-builder/dist/packet-lanes';
 import { resolveChannelRoutes } from '@cardano-ibc/tx-builder/dist/transfer-route';
@@ -33,9 +35,9 @@ export function createTransferState(
   const prefix = policy + LucidIbcAdapter.channelTokenName(hostStateNFT, 0n).slice(0, 48);
 
   // A single policy-filtered read gives a consistent view of all the lanes.
-  async function matches(pattern: string, policyId?: string) {
+  async function matches(pattern: string, policyId?: string, resolve = true) {
     const filter = policyId ? '&policy_id=' + policyId : '';
-    const response = await fetchImpl(`${endpoint.replace(/\/$/, '')}/matches/${pattern}?unspent&resolve_hashes${filter}`, {
+    const response = await fetchImpl(`${endpoint.replace(/\/$/, '')}/matches/${pattern}?unspent${resolve ? '&resolve_hashes' : ''}${filter}`, {
       headers, cache: 'no-store', signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`Kupo lookup failed (${response.status})`);
@@ -43,7 +45,7 @@ export function createTransferState(
     if (!Array.isArray(rows)) throw new Error('Invalid Kupo matches');
     return rows.map((row) => {
       if (row.spent_at !== null || typeof row.transaction_id !== 'string' || !/^[0-9a-f]{64}$/.test(row.transaction_id) ||
-          typeof row.address !== 'string' || (row.datum_type === 'inline' && !row.datum) ||
+          typeof row.address !== 'string' || (resolve && row.datum_type === 'inline' && !row.datum) ||
           !Number.isSafeInteger(row.output_index) || row.output_index < 0) {
         throw new Error('Invalid unspent output from Kupo');
       }
@@ -140,6 +142,20 @@ export function createTransferState(
   }
 
   return {
+    // Reconstruct a cold bucket from token names in one Kupo read. The
+    // registration proof builder verifies the result against its spent root.
+    async registrationHashes(bucket: number) {
+      const address = validators.voucherMetadata?.address;
+      const voucherPolicy = validators.mintVoucher.scriptHash;
+      if (!address) throw new Error('Missing voucher metadata address');
+      const outputs = await matches(address, voucherPolicy, false);
+      return outputs.flatMap((row) => {
+        const hash = voucherReferenceHash({
+          address: row.address, assets: Object.fromEntries(row.assets),
+        }, voucherPolicy, address);
+        return hash && registrationBucket(hash) === bucket ? [hash] : [];
+      });
+    },
     guardAddress, guardRef: guard.refUtxo, findIntent, orderedChannelCommitments,
     channelEnds: async () => resolveChannelRoutes((await channels()).map(({ end }) => end), {
       deployment,

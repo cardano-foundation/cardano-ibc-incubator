@@ -5,12 +5,12 @@ use aiken/crypto
 use aiken/primitive/bytearray
 use aiken/primitive/int
 use cardano/address.{Script, from_script}
-use cardano/assets.{AssetName, PolicyId, quantity_of, tokens}
+use cardano/assets.{PolicyId, quantity_of, tokens}
 use cardano/transaction.{
-  InlineDatum, Input, Output, Redeemer, ScriptPurpose, Spend, Transaction,
+  InlineDatum, Input, Spend, Transaction,
 }
 use ibc/apps/transfer/mint_voucher_redeemer.{
-  MintVoucherRedeemer, PacketBatch, ReclaimMetadata,
+  MintVoucherRedeemer, PacketBatch, ReclaimMetadata, RegisterMetadata,
 }
 use ibc/apps/transfer/packet_batch
 use ibc/apps/transfer/trace_registry.{InsertTrace, TraceRegistryRedeemer}
@@ -114,42 +114,45 @@ validator mint_voucher(
             let hash = voucher_asset_name.voucher_denom_hash(full_denom)
             let user_name =
               voucher_asset_name.voucher_user_token_name_from_denom_hash(hash)
-            let reference_name =
-              voucher_asset_name.voucher_reference_token_name_from_denom_hash(
-                hash,
-              )
-            let completeness =
-              trace_registry_completeness_satisfied(
-                inputs,
-                reference_inputs,
-                redeemers,
-                config.trace_registry_hash,
-                voucher_minting_policy_id,
-                voucher_metadata_script_hash,
-                hash,
-                full_denom,
-              )
             expect Some(amount) = int.from_utf8(data.amount)
-            expect amount > 0
             and {
-              positive_voucher_mint_matches(
-                tokens(mint, voucher_minting_policy_id),
-                user_name,
-                reference_name,
-                amount,
-                completeness,
-              ),
-              metadata_output_valid(
-                outputs,
-                full_denom,
-                user_name,
+              amount > 0,
+              tokens(mint, voucher_minting_policy_id) == dict.insert(dict.empty, user_name, amount),
+              existing_metadata_mapping_present(
+                reference_inputs,
                 voucher_minting_policy_id,
-                reference_name,
                 voucher_metadata_script_hash,
-                completeness,
+                hash,
+                full_denom,
               ),
             }
           }
+        }
+      }
+      RegisterMetadata -> {
+        let config = packet_config.reference(transaction, config_token)
+        expect packet_config.issuance_open(transaction, host_state_nft_policy_id)
+        // Only a successful insertion at the pinned registry can authorize
+        // registration. The registry checks the hash and proof of absence.
+        expect [shard] = list.filter(inputs, fn(i) {
+          i.output.address.payment_credential == Script(config.trace_registry_hash)
+        })
+        expect Some(raw) = pairs.get_first(redeemers, Spend(shard.output_reference))
+        expect action: TraceRegistryRedeemer = raw
+        expect InsertTrace { voucher_hash, full_denom, .. } = action
+        let reference = voucher_asset_name.voucher_reference_token_name_from_denom_hash(voucher_hash)
+        let user = voucher_asset_name.voucher_user_token_name_from_denom_hash(voucher_hash)
+        let policy = voucher_minting_policy_id
+        let asset = assets.from_asset(policy, reference, 1)
+        and {
+          tokens(mint, policy) == dict.insert(dict.empty, reference, 1),
+          list.any(outputs, fn(output) {
+            and {
+              output.address == from_script(voucher_metadata_script_hash),
+              assets.without_lovelace(output.value) == asset,
+              output.datum == InlineDatum(voucher_metadata_datum.build_datum(full_denom, user, policy)),
+            }
+          }),
         }
       }
       ReclaimMetadata -> {
@@ -190,64 +193,6 @@ validator mint_voucher(
 
   else(_) {
     fail
-  }
-}
-
-type TraceRegistryCompleteness {
-  ExistingMapping
-  FirstSeenMapping
-}
-
-// Reuse the immutable reference NFT or atomically register its first mint.
-// The registry checks the bucket identifier and the proof of absence.
-fn trace_registry_completeness_satisfied(
-  inputs: List<Input>,
-  reference_inputs: List<Input>,
-  redeemers: Pairs<ScriptPurpose, Redeemer>,
-  trace_registry_hash: ByteArray,
-  voucher_minting_policy_id: PolicyId,
-  voucher_metadata_script_hash: crypto.ScriptHash,
-  voucher_hash: ByteArray,
-  full_denom: ByteArray,
-) -> Option<TraceRegistryCompleteness> {
-  if existing_metadata_mapping_present(
-    reference_inputs,
-    voucher_minting_policy_id,
-    voucher_metadata_script_hash,
-    voucher_hash,
-    full_denom,
-  ) {
-    Some(ExistingMapping)
-  } else {
-    if list.any(
-      inputs,
-      fn(input) {
-        if input.output.address.payment_credential != Script(
-          trace_registry_hash,
-        ) {
-          False
-        } else {
-          when pairs.get_first(redeemers, Spend(input.output_reference)) is {
-            None -> False
-            Some(raw) -> {
-              expect action: TraceRegistryRedeemer = raw
-              when action is {
-                InsertTrace {
-                  voucher_hash: actual_hash,
-                  full_denom: actual_denom,
-                  ..
-                } -> actual_hash == voucher_hash && actual_denom == full_denom
-                _ -> False
-              }
-            }
-          }
-        }
-      },
-    ) {
-      Some(FirstSeenMapping)
-    } else {
-      None
-    }
   }
 }
 
@@ -292,80 +237,4 @@ fn existing_metadata_mapping_present(
       },
     ),
   ) == 1
-}
-
-fn positive_voucher_mint_matches(
-  minted_tokens,
-  user_token_name: AssetName,
-  reference_token_name: AssetName,
-  transfer_amount: Int,
-  registry_completeness: Option<TraceRegistryCompleteness>,
-) -> Bool {
-  when registry_completeness is {
-    Some(ExistingMapping) ->
-      minted_tokens == (
-        dict.empty
-          |> dict.insert(user_token_name, transfer_amount)
-      )
-
-    Some(FirstSeenMapping) ->
-      minted_tokens == (
-        dict.empty
-          |> dict.insert(user_token_name, transfer_amount)
-          |> dict.insert(reference_token_name, 1)
-      )
-
-    None -> False
-  }
-}
-
-fn metadata_output_valid(
-  outputs: List<Output>,
-  full_denom: ByteArray,
-  user_token_name: AssetName,
-  voucher_policy_id: PolicyId,
-  reference_token_name: AssetName,
-  voucher_metadata_script_hash: crypto.ScriptHash,
-  registry_completeness: Option<TraceRegistryCompleteness>,
-) -> Bool {
-  let metadata_address = from_script(voucher_metadata_script_hash)
-  let metadata_outputs =
-    list.filter(
-      outputs,
-      fn(output) {
-        output.address == metadata_address && quantity_of(
-          output.value,
-          voucher_policy_id,
-          reference_token_name,
-        ) == 1
-      },
-    )
-
-  when registry_completeness is {
-    Some(ExistingMapping) -> list.length(metadata_outputs) == 0
-
-    Some(FirstSeenMapping) ->
-      when metadata_outputs is {
-        [metadata_output] -> {
-          expect [policy_id] =
-            metadata_output.value
-              |> assets.without_lovelace
-              |> assets.policies()
-          expect [token_name] =
-            assets.tokens(metadata_output.value, voucher_policy_id)
-              |> dict.keys()
-          expect InlineDatum(metadata_datum) = metadata_output.datum
-
-          policy_id == voucher_policy_id && token_name == reference_token_name && metadata_datum == voucher_metadata_datum.build_datum(
-            full_denom,
-            user_token_name,
-            voucher_policy_id,
-          )
-        }
-
-        _ -> False
-      }
-
-    None -> False
-  }
 }

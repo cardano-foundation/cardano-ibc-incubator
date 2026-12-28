@@ -42,6 +42,7 @@ aiken check \
   -m 'spending_transfer_module.{on_timeout_packet_mint_voucher_succeed}' \
   -m 'minting_voucher.{test_mint_voucher_maximum_ics20_packet}' \
   -m 'minting_voucher.{test_mint_voucher_maximum_v8_ics20_packet}' \
+  -m 'minting_voucher.{regression_registration_policy_accepts_valid_metadata}' \
   -m 'trace_registry.{trace_registry_dense_insertion}' \
   -m 'host_state_stt.{host_state_bind_tenth_port_succeeds_at_global_cap}' \
   -m 'host_state_stt.{host_update_client_capacity_minimum_history_succeeds}' \

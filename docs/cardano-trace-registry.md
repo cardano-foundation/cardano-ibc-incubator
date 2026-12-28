@@ -1,11 +1,34 @@
 # Cardano voucher registration
 
-The first transfer of ATOM on a channel creates a fungible voucher and one
-[CIP-68 reference NFT](https://cips.cardano.org/cip/CIP-0068). The NFT's inline
-datum holds the full denomination trace. Every later mint of that voucher
-uses the same NFT. The NFT survives a return of the entire circulating
-supply. Only authorized shutdown can reclaim it after voucher dependencies
-have drained.
+Before sending ATOM to Cardano over `channel-7`, someone must register
+`transfer/channel-7/uatom` once. Anyone with a funded Cardano wallet can
+do this. Everyone using that trace shares the same
+[CIP-68 reference NFT](https://cips.cardano.org/cip/CIP-0068).
+The NFT records the trace. It does not certify the issuer or create any
+spendable ATOM. Minting vouchers still requires a verified IBC packet.
+
+## Register an asset
+
+Open **Register asset** in the transfer dapp. Select the receiving Cardano
+channel and enter the source base denomination or its expanded IBC trace.
+Review the ADA that will stay locked and the network fee before signing.
+The sponsor cannot reclaim that ADA. Even a return of the entire circulating
+supply leaves the NFT in place. Only authorized shutdown can reclaim it
+after voucher dependencies have drained.
+
+Wait for confirmation before sending. The dapp checks the registration
+before a Cosmos send. A packet sent from another app can arrive first.
+Hermes defers that receive until registration or packet timeout and can
+continue relaying unrelated packets. Returning assets from escrow and
+acknowledging oversized mints require no registration.
+
+The dapp uses the SDK's `isVoucherRegistered(fullDenom)` and
+`buildVoucherRegistration(fullDenom, signer)`. The latter returns either
+`registered: true` or an unsigned transaction with the locked lovelace and
+fee. Gateway clients can request an unsigned transaction by posting
+`full_denom` and `signer` to `/api/cardano/vouchers/register`.
+If another registration spends the same bucket first, check the status
+again and review a fresh transaction before signing.
 
 ## Worked example
 
@@ -29,7 +52,7 @@ traces, so it requests the inline datums together using Kupo's
 verified metadata only for unchanged outputs and fetches missing datums in
 groups of up to 16. A failed refresh returns an error.
 
-## First issuance
+## Registration proof
 
 A transaction can omit an existing NFT from its reference inputs. A validator
 therefore needs a proof that this particular voucher has never been registered
@@ -43,8 +66,9 @@ and do not change the IBC state root or counterparty proofs.
 
 The tree key is the uppercase hexadecimal voucher hash encoded as UTF-8.
 The registered value is the single byte `01`. The transaction proves absence
-against the spent root and inserts that value. The same transaction must
-mint the matching vouchers and reference NFT with the correct datum.
+against the spent root and inserts that value. The transaction must
+mint exactly one matching reference NFT with the correct datum. It cannot
+mint spendable vouchers.
 The validator requires the exact next root and preserves the bucket token
 and ADA reserve. The proof can omit consecutive empty siblings starting at
 the leaf. The remaining path must still reach the root at depth 64.
@@ -53,7 +77,7 @@ The Gateway rebuilds a bucket from the names of unspent reference NFTs after
 a restart, rollback or competing update. It can do this without reading
 their metadata. It only uses a cached tree if the root equals
 the current bucket root. An incomplete reconstruction or provider failure
-stops preparation. Later receives and refunds reference the NFT directly
+stops preparation. All voucher receives and refunds reference the NFT directly
 and need no bucket update.
 
 ## Limits and deployment
