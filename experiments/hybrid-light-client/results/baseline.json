@@ -1,0 +1,184 @@
+{
+  "arch": "arm64",
+  "contract_sha256": "af34a1cfe4d103cf8f165227a9a8ac7b21e2193c4d582602e2cb36ca52bcd9f1",
+  "go": "go1.26.12",
+  "gomaxprocs": 1,
+  "os": "darwin",
+  "repetitions": 100,
+  "results": [
+    {
+      "Name": "mainnet-7981223",
+      "NativeBytes": 17943,
+      "HybridBytes": 17943,
+      "NativeVerify": {
+        "Queries": 0,
+        "QueryBytes": 0,
+        "QueryGas": 0,
+        "Gas": 497088,
+        "P50us": 430,
+        "P95us": 469
+      },
+      "HybridVerify": {
+        "Queries": 1,
+        "QueryBytes": 1887,
+        "QueryGas": 201887,
+        "Gas": 213292,
+        "P50us": 1299,
+        "P95us": 1854
+      },
+      "HybridUpdate": {
+        "Queries": 1,
+        "QueryBytes": 1887,
+        "QueryGas": 201887,
+        "Gas": 262523,
+        "P50us": 2757,
+        "P95us": 3720
+      }
+    },
+    {
+      "Name": "mainnet-7981223-opening",
+      "NativeBytes": 10430,
+      "HybridBytes": 10430,
+      "NativeVerify": {
+        "Queries": 0,
+        "QueryBytes": 0,
+        "QueryGas": 0,
+        "Gas": 1403160,
+        "P50us": 869,
+        "P95us": 1194
+      },
+      "HybridVerify": {
+        "Queries": 1,
+        "QueryBytes": 1887,
+        "QueryGas": 201887,
+        "Gas": 211628,
+        "P50us": 1019,
+        "P95us": 1569
+      },
+      "HybridUpdate": {
+        "Queries": 1,
+        "QueryBytes": 1887,
+        "QueryGas": 201887,
+        "Gas": 258171,
+        "P50us": 2029,
+        "P95us": 3407
+      }
+    },
+    {
+      "Name": "preprod-5183974",
+      "NativeBytes": 44430,
+      "HybridBytes": 44430,
+      "NativeVerify": {
+        "Queries": 0,
+        "QueryBytes": 0,
+        "QueryGas": 0,
+        "Gas": 920880,
+        "P50us": 992,
+        "P95us": 1465
+      },
+      "HybridVerify": {
+        "Queries": 1,
+        "QueryBytes": 1890,
+        "QueryGas": 201890,
+        "Gas": 224547,
+        "P50us": 3407,
+        "P95us": 3969
+      },
+      "HybridUpdate": {
+        "Queries": 1,
+        "QueryBytes": 1890,
+        "QueryGas": 201890,
+        "Gas": 288841,
+        "P50us": 7530,
+        "P95us": 8619
+      }
+    },
+    {
+      "Name": "preprod-5183974-opening",
+      "NativeBytes": 16416,
+      "HybridBytes": 16416,
+      "NativeVerify": {
+        "Queries": 0,
+        "QueryBytes": 0,
+        "QueryGas": 0,
+        "Gas": 2073592,
+        "P50us": 1308,
+        "P95us": 2329
+      },
+      "HybridVerify": {
+        "Queries": 1,
+        "QueryBytes": 1890,
+        "QueryGas": 201890,
+        "Gas": 212850,
+        "P50us": 1325,
+        "P95us": 2164
+      },
+      "HybridUpdate": {
+        "Queries": 1,
+        "QueryBytes": 1890,
+        "QueryGas": 201890,
+        "Gas": 261624,
+        "P50us": 2720,
+        "P95us": 3782
+      }
+    },
+    {
+      "Name": "stake-661",
+      "NativeBytes": 107528,
+      "HybridBytes": 41359,
+      "NativeVerify": {
+        "Queries": 0,
+        "QueryBytes": 0,
+        "QueryGas": 0,
+        "Gas": 11298192,
+        "P50us": 73040,
+        "P95us": 77373
+      },
+      "HybridVerify": {
+        "Queries": 1,
+        "QueryBytes": 41147,
+        "QueryGas": 11277951,
+        "Gas": 11305091,
+        "P50us": 78082,
+        "P95us": 82650
+      },
+      "HybridUpdate": {
+        "Queries": 1,
+        "QueryBytes": 41147,
+        "QueryGas": 11277951,
+        "Gas": 11370416,
+        "P50us": 80776,
+        "P95us": 84784
+      }
+    },
+    {
+      "Name": "stake-671",
+      "NativeBytes": 123467,
+      "HybridBytes": 46641,
+      "NativeVerify": {
+        "Queries": 0,
+        "QueryBytes": 0,
+        "QueryGas": 0,
+        "Gas": 11728403,
+        "P50us": 76838,
+        "P95us": 82566
+      },
+      "HybridVerify": {
+        "Queries": 1,
+        "QueryBytes": 46431,
+        "QueryGas": 11704117,
+        "Gas": 11733634,
+        "P50us": 82576,
+        "P95us": 88554
+      },
+      "HybridUpdate": {
+        "Queries": 1,
+        "QueryBytes": 46431,
+        "QueryGas": 11704117,
+        "Gas": 11800874,
+        "P50us": 85994,
+        "P95us": 93515
+      }
+    }
+  ]
+}

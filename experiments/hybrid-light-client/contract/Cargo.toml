@@ -1,0 +1,28 @@
+[package]
+name = "hybrid-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+v2 = []
+
+[dependencies]
+cosmwasm-std = { version = "2.2", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+minicbor = { version = "0.26", features = ["alloc"] }
+blake2 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+prost = { version = "0.13", default-features = false, features = ["derive"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+overflow-checks = true
+panic = "abort"
+strip = true

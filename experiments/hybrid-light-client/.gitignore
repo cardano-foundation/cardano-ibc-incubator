@@ -1,0 +1,3 @@
+/contract/target/
+/simapp/simapp
+!/contract/Cargo.lock
