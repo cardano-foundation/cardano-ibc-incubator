@@ -244,9 +244,7 @@ test prop_registration_rejects_missing_reference_nft(
   run(n, list.repeat(builtin.sha2_256("sibling"), 64 - n), "reference")
 }
 
-test prop_registration_rejects_fungible_mint(
-  n via fuzz.int_between(1, 63),
-) fail {
+test prop_registration_rejects_fungible_mint(n via fuzz.int_between(1, 63)) fail {
   fuzz.label(@"fuzz.contract.trace.register.invalid_fungible_mint")
   run(n, list.repeat(builtin.sha2_256("sibling"), 64 - n), "mint")
 }
