@@ -20,6 +20,7 @@ import {
   buildTransferIntentCancellation,
   buildPacketSendBatch,
   buildPacketBalanceCompaction,
+  makeRoomForPacket,
   buildPacketLaneInitialization,
   usableTransferIntent,
   selectPacketLiquidity,
@@ -426,10 +427,11 @@ export class PacketLaneService {
       return { stage: 'initialize', intent_tx_hashes: [pending[0].txHash], unsigned_tx: initialization };
     let intents: UTxO[] = [];
     let noWork = false;
+    let compacting = false;
     // Populated lanes or large payloads can make a two-intent transaction exceed
     // ledger limits. Evaluate it, then retry a single funded request if needed.
     const build = (limit: number) =>
-      this.complete(request.signer, 'packetBatch', async (from, to) => {
+      this.complete(request.signer, 'packetBatch', async (from, to, availableInputs) => {
         if (deployment.sendCutoff !== undefined && BigInt(to) >= deployment.sendCutoff) {
           if (request.intent_tx_hash) throw new ConflictException('Outbound transfers are draining. Wait for the upgrade or cancel the funded intent.');
           noWork = true;
@@ -449,13 +451,21 @@ export class PacketLaneService {
         ) {
           throw new Error('Requested intent has an invalid timeout or cannot fund its declared transfer');
         }
-        return await buildPacketSendBatch(this.lucid.lucid, deployment, intents, from, to);
+        try {
+          return await buildPacketSendBatch(this.lucid.lucid, deployment, intents, from, to);
+        } catch (error) {
+          if (!(error instanceof PacketLaneAccountingCapacityError) || intents.length !== 1) throw error;
+          const maintenance = await makeRoomForPacket(this.lucid.lucid, deployment, error, availableInputs, intents[0]);
+          compacting = true;
+          return maintenance;
+        }
       });
     // A well-shaped datum can still be unusable against current lane state.
     // Bound evaluation work, defer a failing single request, and try the next
     // candidate so an attacker cannot pin the head of a channel's queue.
     for (let attempt = 0; attempt < 8; attempt++) {
       try {
+        compacting = false;
         let unsigned_tx;
         try {
           unsigned_tx = await build(2);
@@ -463,6 +473,7 @@ export class PacketLaneService {
           if (error instanceof PacketInputsBusyError || intents.length < 2) throw error;
           unsigned_tx = await build(1);
         }
+        if (compacting) return { stage: 'compact', intent_tx_hashes: [intents[0].txHash], unsigned_tx };
         if (!request.intent_tx_hash) this.intentCursor.set(request.channel_id, intents[intents.length - 1]);
         return { stage: 'send', intent_tx_hashes: intents.map((u) => u.txHash), unsigned_tx };
       } catch (error) {
@@ -692,6 +703,7 @@ export class PacketLaneService {
           : (request as MsgAcknowledgement).proof_acked,
     );
     let consolidating = false;
+    let compacting = false;
     const unsigned_tx = await this.complete(request.signer, `packet${kind}`, async (from, to, availableInputs) => {
       let liquidity: UTxO[] = [];
       if (!voucherDenom && (kind !== 'acknowledge' || ack?.error)) {
@@ -708,7 +720,14 @@ export class PacketLaneService {
       }
       let built: Awaited<ReturnType<typeof buildPacketAcknowledgement>>;
       if (kind === 'receive') {
-        built = await buildPacketReceive(this.lucid.lucid, deployment, packet, height, proof, liquidity, from, to);
+        try {
+          built = await buildPacketReceive(this.lucid.lucid, deployment, packet, height, proof, liquidity, from, to);
+        } catch (error) {
+          if (!(error instanceof PacketLaneAccountingCapacityError)) throw error;
+          const maintenance = await makeRoomForPacket(this.lucid.lucid, deployment, error, availableInputs);
+          compacting = true;
+          return maintenance;
+        }
       } else if (kind === 'timeout' && 'proof_close' in request)
         built = await buildPacketTimeoutOnClose(
           this.lucid.lucid,
@@ -744,6 +763,9 @@ export class PacketLaneService {
       if (reference) tx.readFrom([reference]);
       return { tx, inputs: [built.input, ...liquidity] };
     });
+    if (compacting) {
+      return { result: 0, unsigned_tx: { ...unsigned_tx, type_url: '/ibc.cardano.v1.CompactPacketBalances' } };
+    }
     return {
       result: 0,
       unsigned_tx: consolidating

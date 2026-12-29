@@ -214,6 +214,15 @@ export async function buildPacketBalanceCompaction(
     datum.fields[11] = balances;
     datum.fields[4] = (datum.fields[4] as bigint) + 1n;
   }
+  return finishCompaction(lucid, deployment, inputs, datums);
+}
+
+async function finishCompaction(
+  lucid: LucidEvolution,
+  deployment: PacketLaneDeployment,
+  inputs: UTxO[],
+  datums: Constr<Data>[],
+) {
   let tx = lucid.newTx().readFrom(
     await packetReferences(
       deployment,
@@ -241,12 +250,142 @@ export class PacketAlreadyReceivedError extends Error {
 }
 
 export class PacketLaneAccountingCapacityError extends Error {
-  constructor() {
+  constructor(
+    readonly lane?: number,
+    readonly assetKey?: string,
+  ) {
     super(
       "Packet lane accounting is full. Settle outstanding sends, then compact or redistribute balances before retrying.",
     );
     this.name = "PacketLaneAccountingCapacityError";
   }
+}
+
+type Balances = Map<string, bigint>;
+
+// Prefer cancelling or combining entries that both lanes already hold. A
+// completely disjoint pair can still make room by moving a key or swapping
+// the requested asset onto its canonical lane. Never split an obligation.
+export function makeLaneSpace(left: Balances, right: Balances, key: string) {
+  if (left.size !== MAX_LANE_BALANCES || left.has(key)) return;
+  const target = new Map(left);
+  const peer = new Map(right);
+  for (const [asset, amount] of left) {
+    if (!peer.has(asset)) continue;
+    const total = peer.get(asset)! + amount;
+    if (total < -0xffffffffffffffffn || total > 0xffffffffffffffffn) continue;
+    target.delete(asset);
+    if (total === 0n) peer.delete(asset);
+    else peer.set(asset, total);
+  }
+  if (target.size === MAX_LANE_BALANCES) {
+    const [asset] = [...target.keys()].filter((asset) => !peer.has(asset));
+    if (!asset) return;
+    if (peer.size === MAX_LANE_BALANCES) {
+      if (!peer.has(key)) return;
+      target.set(key, peer.get(key)!);
+      peer.delete(key);
+    }
+    peer.set(asset, target.get(asset)!);
+    target.delete(asset);
+  }
+  const sorted = (m: Balances) =>
+    new Map([...m].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  return [sorted(target), sorted(peer)];
+}
+
+/** Only called after a singleton transfer fails on a new balance key. */
+export async function makeRoomForPacket(
+  lucid: LucidEvolution,
+  deployment: PacketLaneDeployment,
+  error: PacketLaneAccountingCapacityError,
+  available: (inputs: UTxO[]) => UTxO[],
+  intent?: UTxO,
+) {
+  const { lane, assetKey } = error;
+  if (lane === undefined || !assetKey) throw error;
+  const { port, channelId } = channelIdentity(deployment);
+  const count = deployment.laneCount;
+  const unit = (i: number) =>
+    deployment.statePolicy + packetLaneTokenName(port, channelId, i, count);
+  const input = await lucid.utxoByUnit(unit(lane));
+  const current = decode(input);
+  const pending = (datum: Constr<Data>) =>
+    (datum.fields[6] as Map<Data, Data>).size > 0;
+  if (pending(current) || !available([input]).length) throw error;
+  // Only look up peers once the target can actually be spent. Ignore intent
+  // outputs at the same address and any lanes reserved by another builder.
+  const byUnit = new Map<string, UTxO>();
+  for (
+    const candidate of available(await lucid.utxosAt(deployment.guardAddress))
+  ) {
+    for (const name of Object.keys(candidate.assets)) {
+      if (
+        name.startsWith(deployment.statePolicy) && candidate.assets[name] === 1n
+      ) byUnit.set(name, candidate);
+    }
+  }
+  let best:
+    | {
+      peer: UTxO;
+      datum: Constr<Data>;
+      maps: Balances[];
+      size: number;
+      freed: number;
+    }
+    | undefined;
+  for (let i = 0; i < count; i++) {
+    if (i === lane) continue;
+    const peer = byUnit.get(unit(i));
+    if (!peer) continue;
+    const datum = decode(peer);
+    if (pending(datum)) continue;
+    const maps = makeLaneSpace(
+      current.fields[11] as Balances,
+      datum.fields[11] as Balances,
+      assetKey,
+    );
+    if (!maps) continue;
+    const size = maps[0].size + maps[1].size;
+    // Consolidate shared keys first. Moving a single key into an empty
+    // lane helps this packet but can leave the next one blocked.
+    const freed = MAX_LANE_BALANCES + (datum.fields[11] as Balances).size -
+      size;
+    if (
+      !best || freed > best.freed || (freed === best.freed && size < best.size)
+    ) {
+      best = { peer, datum, maps, size, freed };
+    }
+  }
+  if (!best) throw error;
+  const datums = [current, best.datum];
+  for (const [i, datum] of datums.entries()) {
+    datum.fields[4] = (datum.fields[4] as bigint) + 1n;
+    datum.fields[11] = best.maps[i];
+  }
+  const compact = await finishCompaction(
+    lucid,
+    deployment,
+    [input, best.peer],
+    datums,
+  );
+  if (intent) {
+    // Let the signer independently bind this maintenance fee to the still
+    // funded request and the next send sequence. Neither input is spent.
+    const sequencer = await lucid.utxoByUnit(
+      deployment.statePolicy + sendSequencerTokenName(port, channelId),
+    );
+    if (
+      packetLane(
+        port,
+        channelId,
+        decode(sequencer).fields[3] as bigint,
+        count,
+      ) !== lane
+    ) throw error;
+    compact.tx = compact.tx.readFrom([intent, sequencer]);
+  }
+  return compact;
 }
 
 function addLaneBalance(datum: Constr<Data>, denom: string, delta: bigint) {
@@ -257,7 +396,7 @@ function addLaneBalance(datum: Constr<Data>, denom: string, delta: bigint) {
     balances.delete(key);
   } else balances.set(key, amount);
   if (balances.size > MAX_LANE_BALANCES) {
-    throw new PacketLaneAccountingCapacityError();
+    throw new PacketLaneAccountingCapacityError(Number(datum.fields[2]), key);
   }
   datum.fields[11] = new Map(
     [...balances].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
