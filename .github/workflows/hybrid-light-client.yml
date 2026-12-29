@@ -1,0 +1,35 @@
+name: Hybrid Cardano light client
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/hybrid-light-client.yml'
+      - 'experiments/hybrid-light-client/**'
+      - 'cosmos/cardano-probabilistic-light-client-core/**'
+      - 'tests/cardano-hard-fork/evidence/node-upgrade.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Wasm migration, block and certificate tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/hybrid-light-client/simapp/go.mod
+          cache-dependency-path: experiments/hybrid-light-client/simapp/go.sum
+      - name: Install Rust and the Wasm target
+        run: rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-unknown
+      - name: Build both contracts and run the 08-wasm tests
+        run: experiments/hybrid-light-client/run.sh

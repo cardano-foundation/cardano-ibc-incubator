@@ -14,7 +14,7 @@ rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-unknow
 ./run.sh --benchmark
 ```
 
-The second run also rewrites [the measurements](results/baseline.json). No node or network connection is needed after the dependencies are installed.
+[CI](../../.github/workflows/hybrid-light-client.yml) runs `./run.sh` to build both contracts and test migration, signed blocks and Mithril certificates. The optional `--benchmark` run also rewrites [the measurements](results/baseline.json). No node or network connection is needed after the dependencies are installed.
 
 ## Local results
 
@@ -41,8 +41,21 @@ The native opening path also decodes transactions. The prototype stops at the au
 
 The epoch 661 certificate initially required a 92,838-byte VM query. The limit is 65,536. The harness now sends the signed parts and a Snappy-compressed signature. The contract caps compressed signatures at 47,250 bytes. Go checks the expanded length against 96 KiB before allocating. A larger valid signature could still block progress. Measure more epochs before relying on one query.
 
-Blocks and certificates use independent checkpoints. Each block fixture pins its producer and nonce. Epoch 660 supplies the signing anchor for 661. Epoch 671 is a separate pinned vector. The two certificates produce the same stake roots and next anchors as Go. The probe omits epoch transitions, packet proofs, misbehaviour handling and the probabilistic state machine. Never deploy it as an IBC client.
+Blocks and certificates use independent checkpoints. Each block fixture pins its producer and nonce. Epoch 660 supplies the signing anchor for 661. Epoch 671 is a separate pinned vector. The two certificates produce the same stake roots and next anchors as Go. These independent checks cannot establish continuous settlement. Never deploy the probe as an IBC client.
 
 The [pinned Injective build](../../tests/injective-probabilistic-lifecycle/prepare.sh) uses an [IBC v8 fork](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/go.mod#L343). Its [app](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/injective-chain/app/app.go#L1402) wires ordinary CosmWasm. It would need a compatible `08-wasm` host and the crypto queries first. This is a source check. We have not run the probe on Injective.
 
 The migration test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
+
+## Before production
+
+- Implement the Cardano state machine across multiple producers and epochs. Track certified stake, nonce evolution, operational certificates, probabilistic settlement and challenges.
+- Implement `timestamp_at_height`, `verify_membership` and `verify_non_membership`. Enforce expiry, misbehaviour detection, freezing, recovery and pruning.
+- Package the Go host for the partner's application and IBC version. Version the query interface and specify encodings, parameters, limits, errors and gas charges. Test it against earlier contract versions.
+- Plan the move from native clients. Account for client IDs, connections, channels, pending packets and stored verification state.
+- Replay historical certificates and test the supported maximum sizes. Provide a bounded way to verify any required certificate that exceeds the single-query limit.
+- Calibrate gas on the target chain using complete transactions including admission, storage and all state transitions.
+- Follow continuous history across an epoch boundary. Exercise transfers, acknowledgements, timeouts and a contract migration with packets in flight.
+- Test `CheckTx` and `ReCheckTx` with competing updates and a migration between admission and execution. Verify recovery after restart and snapshot restoration.
+- Define who can change the rules, which clients they can migrate and how to correct a faulty release.
+- Pin a release build environment and normalize embedded paths. Verify that independent builds produce identical Wasm checksums.
