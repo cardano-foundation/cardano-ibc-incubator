@@ -168,7 +168,7 @@ caribic create-channel --a-chain cardano-devnet --b-chain v8-classic-1 --a-port 
 
 ### `caribic demo token-transfer`
 
-`caribic demo token-transfer` prepares direct Cardano-to-Cosmos or Cardano-to-Injective routes and runs token transfers against those channel ids. It defaults to Cosmos `v8-classic`. The Injective demo sends a Cardano mock token to Injective and uses the local devnet wallet to register the INJ voucher before sending INJ to Cardano.
+`caribic demo token-transfer` prepares direct Cardano-to-Cosmos or Cardano-to-Injective routes and runs token transfers against those channel ids. It defaults to Cosmos `v8-classic`. Both demos send a Cardano mock token first. Before the return transfer the local devnet wallet registers the voucher on the receiving Cardano channel if needed. The default return asset is `utest` for Cosmos and `inj` for Injective.
 
 The Cosmos selector supports the currently testable Classic profiles:
 

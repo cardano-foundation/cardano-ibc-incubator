@@ -151,35 +151,61 @@ fake_hermes() {
   esac
 }
 
-if [[ "$(basename "$0")" == "fake-hermes" ]]; then
-  fake_hermes "$@"
-  exit $?
-fi
+case "$(basename "$0")" in
+  fake-hermes)
+    fake_hermes "$@"
+    exit $?
+    ;;
+  curl)
+    # Pass the requested trace through to the fake signer as the transaction.
+    get_arg --data "$@" | jq -ec '{registered:false, unsigned_tx:{value:.full_denom}}'
+    exit $?
+    ;;
+  deno)
+    case "$*" in
+      *scripts/get-wallet-address.ts) echo '{"address":"fixture"}' ;;
+      *scripts/sign-submit-unsigned-tx.ts*)
+        echo "register $(cat "${!#}")" >>"$FAKE_HERMES_LOG"
+        [[ ! -f "$FAKE_STATE_DIR/fail-registration" ]] || exit 1
+        ;;
+      *) exit 1 ;;
+    esac
+    exit 0
+    ;;
+esac
 
 test_dir="$(mktemp -d "${TMPDIR:-/tmp}/caribic-cosmos-demo-test.XXXXXX")"
 trap 'rm -rf "$test_dir"' EXIT
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 demo_script="$script_dir/run_direct_token_transfer.sh"
-fake_binary="$test_dir/fake-hermes"
-ln -s "$script_dir/$(basename "$0")" "$fake_binary"
-
-mkdir -p "$test_dir/repo/cardano/offchain/deployments"
-printf '{"tokens":{"mock":"mock-token"}}\n' >"$test_dir/repo/cardano/offchain/deployments/bridge-manifest.json"
+offchain="$test_dir/repo/cardano/offchain"
+mkdir -p "$offchain/deployments" "$offchain/scripts" "$test_dir/repo/.caribic/devkit" "$test_dir/bin"
+for tool in fake-hermes curl deno; do
+  ln -s "$script_dir/$(basename "$0")" "$test_dir/bin/$tool"
+done
+printf '{"tokens":{"mock":"mock-token"}}\n' >"$offchain/deployments/bridge-manifest.json"
+ln -s "$script_dir/../../../cardano/offchain/scripts/register-devnet-voucher.sh" "$offchain/scripts/"
+cat >"$test_dir/repo/.caribic/devkit/endpoints.env" <<'EOF'
+KUPO_URL=http://127.0.0.1:1442
+OGMIOS_URL=http://127.0.0.1:1337
+EOF
 
 run_demo() {
   env \
+    PATH="$test_dir/bin:$PATH" \
     CARIBIC_PROJECT_ROOT="$test_dir/repo" \
-    HERMES_BIN="$fake_binary" \
-    BRIDGE_MANIFEST="$test_dir/repo/cardano/offchain/deployments/bridge-manifest.json" \
+    HERMES_BIN="$test_dir/bin/fake-hermes" \
+    BRIDGE_MANIFEST="$offchain/deployments/bridge-manifest.json" \
     COSMOS_PROFILE="v8-classic" \
     CARDANO_CHAIN_ID="cardano-devnet" \
     COSMOS_CHAIN_ID="v8-classic-1" \
-    CARDANO_COSMOS_CHANNEL_ID="channel-0" \
+    CARDANO_COSMOS_CHANNEL_ID="channel-7" \
     COSMOS_CARDANO_CHANNEL_ID="channel-0" \
     DEMO_POLL_INTERVAL_SECONDS="0" \
     DEMO_SETTLEMENT_TIMEOUT_SECONDS="5" \
     DEMO_COMMAND_TIMEOUT_SECONDS="5" \
     DEMO_QUERY_TIMEOUT_SECONDS="5" \
+    COSMOS_RETURN_DENOM="${1:-}" \
     COSMOS_DEMO_DIRECTION="${COSMOS_DEMO_DIRECTION:-round-trip}" \
     FAKE_STATE_DIR="$FAKE_STATE_DIR" \
     FAKE_HERMES_LOG="$FAKE_HERMES_LOG" \
@@ -192,8 +218,8 @@ assert_order() {
   local first="$1"
   local second="$2"
   local first_line second_line
-  first_line="$(grep -nF "$first" "$FAKE_HERMES_LOG" | head -n 1 | cut -d: -f1)"
-  second_line="$(grep -nF "$second" "$FAKE_HERMES_LOG" | head -n 1 | cut -d: -f1)"
+  first_line="$(grep -nF "$first" "$FAKE_HERMES_LOG" | head -n 1 | cut -d: -f1 || true)"
+  second_line="$(grep -nF "$second" "$FAKE_HERMES_LOG" | head -n 1 | cut -d: -f1 || true)"
   [[ -n "$first_line" && -n "$second_line" && "$first_line" -lt "$second_line" ]] || {
     echo "Expected '$first' before '$second'." >&2
     cat "$FAKE_HERMES_LOG" >&2
@@ -206,6 +232,7 @@ FAKE_HERMES_LOG="$test_dir/success.log"
 mkdir -p "$FAKE_STATE_DIR"
 success_output="$(run_demo 2>&1)"
 grep -qF "Direct Cardano-to-v8-classic Classic token transfer demo completed." <<<"$success_output"
+assert_order "register transfer/channel-7/utest" "tx ft-transfer --src-chain v8-classic-1"
 [[ -f "$FAKE_STATE_DIR/stability-retried" ]]
 [[ ! -f "$FAKE_STATE_DIR/cardano-commitment" ]]
 [[ ! -f "$FAKE_STATE_DIR/cosmos-commitment" ]]
@@ -224,6 +251,20 @@ if grep -qF -- "--packet-data-query-height" "$FAKE_HERMES_LOG"; then
   exit 1
 fi
 
+FAKE_STATE_DIR="$test_dir/registration-failure-state"
+FAKE_HERMES_LOG="$test_dir/registration-failure.log"
+mkdir -p "$FAKE_STATE_DIR"
+touch "$FAKE_STATE_DIR/fail-registration"
+if run_demo stake >"$test_dir/registration-failure.out" 2>&1; then
+  echo "The demo unexpectedly accepted a failed voucher registration." >&2
+  exit 1
+fi
+grep -qxF "register transfer/channel-7/stake" "$FAKE_HERMES_LOG"
+if grep -qF "tx ft-transfer --src-chain v8-classic-1" "$FAKE_HERMES_LOG"; then
+  echo "The demo sent a Cosmos packet after registration failed." >&2
+  exit 1
+fi
+
 FAKE_STATE_DIR="$test_dir/forward-only-state"
 FAKE_HERMES_LOG="$test_dir/forward-only.log"
 COSMOS_DEMO_DIRECTION=cardano-to-cosmos
@@ -234,6 +275,10 @@ grep -qF "Direct Cardano-to-v8-classic Classic transfer completed." <<<"$forward
 [[ ! -f "$FAKE_STATE_DIR/cosmos-commitment" ]]
 if grep -qF "tx ft-transfer --src-chain v8-classic-1" "$FAKE_HERMES_LOG"; then
   echo "The Cardano-only demo unexpectedly submitted a return transfer." >&2
+  exit 1
+fi
+if grep -q '^register ' "$FAKE_HERMES_LOG"; then
+  echo "The Cardano-only demo unexpectedly registered a return asset." >&2
   exit 1
 fi
 unset COSMOS_DEMO_DIRECTION
