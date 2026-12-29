@@ -225,10 +225,14 @@ caribic demo token-transfer --chain cosmos --network v8-classic
 
 This project stands on the shoulders of some incredible frameworks and tools developed by the Cardano community. Huge thanks to the developers behind these services—projects like this wouldn’t be possible without their hard work and innovation:
 
+- [Aiken](https://github.com/aiken-lang/aiken)
 - [Lucid Evolution](https://github.com/Anastasia-Labs/lucid-evolution)
+- [Pallas](https://github.com/txpipe/pallas)
 - [Ogmios](https://github.com/cardanosolutions/ogmios)
 - [Kupo](https://github.com/cardanosolutions/kupo)
 - [Yaci Store](https://github.com/bloxbean/yaci-store)
+- [Yaci DevKit](https://github.com/bloxbean/yaci-devkit)
+- [Blockfrost](https://github.com/blockfrost)
 - [Apollo](https://github.com/Salvionied/apollo)
 - [gOuroboros](https://github.com/blinklabs-io/gouroboros)
 - [Mithril](https://github.com/input-output-hk/mithril)
