@@ -228,6 +228,7 @@ This project stands on the shoulders of some incredible frameworks and tools dev
 - [Lucid Evolution](https://github.com/Anastasia-Labs/lucid-evolution)
 - [Ogmios](https://github.com/cardanosolutions/ogmios)
 - [Kupo](https://github.com/cardanosolutions/kupo)
+- [Yaci Store](https://github.com/bloxbean/yaci-store)
 - [Apollo](https://github.com/Salvionied/apollo)
 - [gOuroboros](https://github.com/blinklabs-io/gouroboros)
 - [Mithril](https://github.com/input-output-hk/mithril)
