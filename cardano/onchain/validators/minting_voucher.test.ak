@@ -13,7 +13,8 @@ use cardano/transaction.{
   ScriptPurpose, Spend, Transaction,
 }
 use ibc/apps/transfer/mint_voucher_redeemer.{
-  BurnVoucher, MintVoucher, MintVoucherRedeemer, PacketBatch, RefundVoucher, RegisterMetadata,
+  BurnVoucher, MintVoucher, MintVoucherRedeemer, PacketBatch, RefundVoucher,
+  RegisterMetadata,
 }
 use ibc/apps/transfer/packet_batch
 use ibc/apps/transfer/trace_registry.{
@@ -41,7 +42,9 @@ use ibc/core/ics_005/types/ibc_module_redeemer.{
   OnRecvPacket, OnTimeoutPacket, Operator,
 }
 use ibc/core/ics_023_vector_commitments/merkle.{MerkleProof}
-use ibc/core/ics_025_handler_interface/host_state.{Active, MintLocked, host_state_token_name}
+use ibc/core/ics_025_handler_interface/host_state.{
+  Active, MintLocked, host_state_token_name,
+}
 use ibc/core/ics_025_handler_interface/ibc_state_commitment as tree
 use ibc/encoding/hex
 use ibc/testing/fuzz_dsl
@@ -351,7 +354,12 @@ fn custom_metadata_datum(
 }
 
 fn registration_host(mock: MockData, active: Bool) -> Input {
-  let shutdown: Data = if active { Active } else { MintLocked }
+  let shutdown: Data =
+    if active {
+      Active
+    } else {
+      MintLocked
+    }
   let blank = builtin.i_data(0)
   let control = builtin.constr_data(0, [blank, shutdown])
   let datum = builtin.constr_data(0, [blank, blank, blank, control])
@@ -390,18 +398,23 @@ fn registration_fixture(
       active_shard_name,
       bucket_index,
     )
-  let config = PacketConfig {
-    host_policy: mock_data.host_state_nft_policy_id,
-    state_policy: #"00",
-    batch_policy: #"01",
-    guard_hash: #"00",
-    lane_count: 16,
-    trace_registry_hash: "trace registry script hash",
-  }
-  let configuration = Input {
-    ..mock_data.module_input,
-    output: Output { ..mock_data.module_input.output, datum: InlineDatum(config) },
-  }
+  let config =
+    PacketConfig {
+      host_policy: mock_data.host_state_nft_policy_id,
+      state_policy: #"00",
+      batch_policy: #"01",
+      guard_hash: #"00",
+      lane_count: 16,
+      trace_registry_hash: "trace registry script hash",
+    }
+  let configuration =
+    Input {
+      ..mock_data.module_input,
+      output: Output {
+        ..mock_data.module_input.output,
+        datum: InlineDatum(config),
+      },
+    }
   let host = registration_host(mock_data, True)
   let trace_registry_redeemer =
     InsertTrace {
@@ -412,7 +425,8 @@ fn registration_fixture(
     }
   let raw: Redeemer = trace_registry_redeemer
   let redeemers = [Pair(Spend(active_shard_input.output_reference), raw)]
-  let mint = from_asset(mock_data.voucher_minting_policy_id, reference_token_name, 1)
+  let mint =
+    from_asset(mock_data.voucher_minting_policy_id, reference_token_name, 1)
   let updated_shard_output =
     make_shard_output(
       mock_data.directory_auth_token.policy_id,
@@ -557,7 +571,6 @@ test regression_registration_policy_accepts_valid_metadata() {
 }
 
 test regression_tx_registration_couples_registry_append() {
-
   // tx.* depth: registration and trace-registry append are checked together so
   // metadata cannot be minted without the matching denom trace entry.
   registration_fixture(
@@ -778,19 +791,41 @@ test regression_registration_policy_rejects_wrong_reference_asset() {
 }
 
 test registration_cannot_mint_spendable_vouchers() {
-  let f = registration_fixture(canonical_registration_metadata_output(), fuzz_dsl.no_mutation())
-  let user = voucher_asset_name.voucher_user_token_name("transfer/channel-99/ibc/usdt")
-  let mint = assets.add(f.transaction.mint, f.mock_data.voucher_minting_policy_id, user, 1)
-  RegistrationFixture { ..f, transaction: Transaction { ..f.transaction, mint } }
+  let f =
+    registration_fixture(
+      canonical_registration_metadata_output(),
+      fuzz_dsl.no_mutation(),
+    )
+  let user =
+    voucher_asset_name.voucher_user_token_name("transfer/channel-99/ibc/usdt")
+  let mint =
+    assets.add(
+      f.transaction.mint,
+      f.mock_data.voucher_minting_policy_id,
+      user,
+      1,
+    )
+  RegistrationFixture {
+    ..f,
+    transaction: Transaction { ..f.transaction, mint },
+  }
     |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_reject
 }
 
 test registration_obeys_mint_lock() fail {
-  let f = registration_fixture(canonical_registration_metadata_output(), fuzz_dsl.no_mutation())
+  let f =
+    registration_fixture(
+      canonical_registration_metadata_output(),
+      fuzz_dsl.no_mutation(),
+    )
   expect [directory, config, _] = f.transaction.reference_inputs
-  let reference_inputs = [directory, config, registration_host(f.mock_data, False)]
-  RegistrationFixture { ..f, transaction: Transaction { ..f.transaction, reference_inputs } }
+  let reference_inputs =
+    [directory, config, registration_host(f.mock_data, False)]
+  RegistrationFixture {
+    ..f,
+    transaction: Transaction { ..f.transaction, reference_inputs },
+  }
     |> run_registration_transition
     |> fuzz_dsl.assert_protocol_checks_accept
 }
@@ -900,7 +935,8 @@ fn check_receive(
       ),
     ]
 
-  let mint = from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
+  let mint =
+    from_asset(mock_data.voucher_minting_policy_id, token_name, transfer_amount)
 
   expect Some(receiver_public_key_hash) = hex.decode(receiver)
 
@@ -1018,7 +1054,12 @@ fn maximum_v8_ics20_packet() -> (ByteArray, ByteArray) {
 
 fn rejected_receive(scenario: ReceiveCase) -> Bool {
   let (memo, packet) = maximum_v10_ics20_packet()
-  !check_receive(scenario, memo, packet, fungible_token_packet_data.max_packet_bytes)
+  !check_receive(
+    scenario,
+    memo,
+    packet,
+    fungible_token_packet_data.max_packet_bytes,
+  )
 }
 
 test test_mint_voucher_fails_with_wrong_mint_quantity() {

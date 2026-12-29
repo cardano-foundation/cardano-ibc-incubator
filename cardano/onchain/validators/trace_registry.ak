@@ -10,10 +10,10 @@ use ibc/apps/transfer/trace_registry.{
 }
 use ibc/apps/transfer/voucher_asset_name
 use ibc/apps/transfer/voucher_metadata
-use ibc/utils/text_bytes
 use ibc/auth.{AuthToken}
 use ibc/core/ics_025_handler_interface/ibc_state_commitment as tree
 use ibc/utils/shutdown
+use ibc/utils/text_bytes
 use ibc/utils/validator_utils
 
 validator spend_trace_registry(

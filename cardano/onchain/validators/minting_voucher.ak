@@ -6,9 +6,7 @@ use aiken/primitive/bytearray
 use aiken/primitive/int
 use cardano/address.{Script, from_script}
 use cardano/assets.{PolicyId, quantity_of, tokens}
-use cardano/transaction.{
-  InlineDatum, Input, Spend, Transaction,
-}
+use cardano/transaction.{InlineDatum, Input, Spend, Transaction}
 use ibc/apps/transfer/mint_voucher_redeemer.{
   MintVoucherRedeemer, PacketBatch, ReclaimMetadata, RegisterMetadata,
 }
@@ -117,7 +115,11 @@ validator mint_voucher(
             expect Some(amount) = int.from_utf8(data.amount)
             and {
               amount > 0,
-              tokens(mint, voucher_minting_policy_id) == dict.insert(dict.empty, user_name, amount),
+              tokens(mint, voucher_minting_policy_id) == dict.insert(
+                dict.empty,
+                user_name,
+                amount,
+              ),
               existing_metadata_mapping_present(
                 reference_inputs,
                 voucher_minting_policy_id,
@@ -131,28 +133,47 @@ validator mint_voucher(
       }
       RegisterMetadata -> {
         let config = packet_config.reference(transaction, config_token)
-        expect packet_config.issuance_open(transaction, host_state_nft_policy_id)
+        expect
+          packet_config.issuance_open(transaction, host_state_nft_policy_id)
         // Only a successful insertion at the pinned registry can authorize
         // registration. The registry checks the hash and proof of absence.
-        expect [shard] = list.filter(inputs, fn(i) {
-          i.output.address.payment_credential == Script(config.trace_registry_hash)
-        })
-        expect Some(raw) = pairs.get_first(redeemers, Spend(shard.output_reference))
+        expect [shard] =
+          list.filter(
+            inputs,
+            fn(i) {
+              i.output.address.payment_credential == Script(
+                config.trace_registry_hash,
+              )
+            },
+          )
+        expect Some(raw) =
+          pairs.get_first(redeemers, Spend(shard.output_reference))
         expect action: TraceRegistryRedeemer = raw
         expect InsertTrace { voucher_hash, full_denom, .. } = action
-        let reference = voucher_asset_name.voucher_reference_token_name_from_denom_hash(voucher_hash)
-        let user = voucher_asset_name.voucher_user_token_name_from_denom_hash(voucher_hash)
+        let reference =
+          voucher_asset_name.voucher_reference_token_name_from_denom_hash(
+            voucher_hash,
+          )
+        let user =
+          voucher_asset_name.voucher_user_token_name_from_denom_hash(
+            voucher_hash,
+          )
         let policy = voucher_minting_policy_id
         let asset = assets.from_asset(policy, reference, 1)
         and {
           tokens(mint, policy) == dict.insert(dict.empty, reference, 1),
-          list.any(outputs, fn(output) {
-            and {
-              output.address == from_script(voucher_metadata_script_hash),
-              assets.without_lovelace(output.value) == asset,
-              output.datum == InlineDatum(voucher_metadata_datum.build_datum(full_denom, user, policy)),
-            }
-          }),
+          list.any(
+            outputs,
+            fn(output) {
+              and {
+                output.address == from_script(voucher_metadata_script_hash),
+                assets.without_lovelace(output.value) == asset,
+                output.datum == InlineDatum(
+                  voucher_metadata_datum.build_datum(full_denom, user, policy),
+                ),
+              }
+            },
+          ),
         }
       }
       ReclaimMetadata -> {
