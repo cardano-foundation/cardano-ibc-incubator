@@ -5,7 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 channel="${1:?expected Cardano channel}"
 denom="${2:?expected denomination}"
-[[ "$channel" =~ ^channel-(0|[1-9][0-9]*)$ && ( "$denom" == stake || "$denom" == inj ) ]] || exit 1
+[[ "$channel" =~ ^channel-(0|[1-9][0-9]*)$ ]] || exit 1
+case "$denom" in
+  stake|utest|inj) ;;
+  *) echo "Unsupported devnet voucher denomination: $denom" >&2; exit 1 ;;
+esac
 endpoints=../../.caribic/devkit/endpoints.env
 unset DEPLOYER_SK OGMIOS_HTTP_URL OGMIOS_WS_URL OGMIOS_API_KEY KUPO_API_KEY
 export CARDANO_NETWORK_MAGIC=42

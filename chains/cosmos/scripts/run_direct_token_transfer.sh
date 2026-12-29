@@ -477,6 +477,9 @@ wait_for_commitment_absent \
   "$forward_sequence"
 
 if [[ "$DEMO_DIRECTION" == "round-trip" ]]; then
+  if [[ "$CARDANO_CHAIN_ID" == "cardano-devnet" ]]; then
+    bash "$repo_root/cardano/offchain/scripts/register-devnet-voucher.sh" "$CARDANO_COSMOS_CHANNEL_ID" "$COSMOS_RETURN_DENOM"
+  fi
   echo "Submitting ${COSMOS_PROFILE} -> Cardano Classic return transfer..."
   return_transfer="$(submit_transfer \
     "$COSMOS_CHAIN_ID" \
