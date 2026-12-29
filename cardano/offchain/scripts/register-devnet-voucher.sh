@@ -19,11 +19,7 @@ for key in KUPO_URL OGMIOS_URL; do
   export "$key=$url"
 done
 
-run_fixture() {
-  deno run --env-file=.env.default --allow-net --allow-env --allow-read "$@"
-}
-
-payer=$(run_fixture scripts/get-wallet-address.ts | jq -er '.address')
+payer=$(deno run --no-prompt --env-file=.env.default --allow-net --allow-env --allow-read scripts/get-wallet-address.ts | jq -er '.address')
 trace="transfer/$channel/$denom"
 response=$(curl --fail-with-body -sS -H 'Content-Type: application/json' \
   --data "$(jq -nc --arg trace "$trace" --arg signer "$payer" '{full_denom:$trace,signer:$signer}')" \
@@ -35,4 +31,5 @@ unsigned=$(mktemp)
 trap 'rm -f "$unsigned"' EXIT
 jq -er '.unsigned_tx.value' <<<"$response" >"$unsigned"
 echo "Registering $trace with the local deployment fixture"
-run_fixture scripts/sign-submit-unsigned-tx.ts "$unsigned"
+# The signer confirms the submitted transaction through Kupo using /usr/bin/curl.
+deno task devnet:fixture scripts/sign-submit-unsigned-tx.ts "$unsigned"
