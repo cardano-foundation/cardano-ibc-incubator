@@ -12,7 +12,6 @@ import {
   ConsensusHistoryCommitment,
   recordFromConstr,
 } from "./consensus_history_commitment.ts";
-import { readValidator } from "./utils.ts";
 import { membershipProof } from "./testing/channel-fixture.ts";
 import { absenceProof } from "./testing/packet-budget-fixture.ts";
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
