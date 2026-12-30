@@ -52,11 +52,11 @@ type host struct {
 	route   exported.LightClientModule
 }
 
-func newHost(t *testing.T, f *comparison, key *secp256k1.PrivKey, hybrid bool) *host {
+func startHost(t *testing.T, now time.Time, key *secp256k1.PrivKey, hybrid bool) (*host, *app, sdk.Context) {
 	chain := ibcsim.NewSimApp(log.NewNopLogger(), db.NewMemDB(), nil, false,
 		sims.AppOptionsMap{flags.FlagHome: t.TempDir()}, baseapp.SetChainID(hostID), baseapp.SetMinGasPrices(gasPrice))
 	t.Cleanup(func() { require.NoError(t, chain.Close()) })
-	h := &host{SimApp: chain, key: key, address: sdk.AccAddress(key.PubKey().Address()), now: f.hostTime}
+	h := &host{SimApp: chain, key: key, address: sdk.AccAddress(key.PubKey().Address()), now: now}
 	// The ibc-go test app skips fee deduction. Use SDK authentication and
 	// bank fees, retaining IBC's redundant relay checks during admission.
 	handler, err := ante.NewAnteHandler(ante.HandlerOptions{
@@ -87,6 +87,7 @@ func newHost(t *testing.T, f *comparison, key *secp256k1.PrivKey, hybrid bool) *
 		w = &app{clients: clients, authority: h.address.String()}
 		w.keeper = wk.NewKeeperWithVM(chain.AppCodec(), runtime.NewKVStoreService(k), clients, w.authority, vm,
 			chain.GRPCQueryRouter(), wk.WithQueryPlugins(&wk.QueryPlugins{Custom: w.query}))
+		wt.RegisterMsgServer(chain.MsgServiceRouter(), w.keeper)
 		w.module = wasm.NewLightClientModule(w.keeper, clients.GetStoreProvider())
 		h.route = &w.module
 	} else {
@@ -109,13 +110,20 @@ func newHost(t *testing.T, f *comparison, key *secp256k1.PrivKey, hybrid bool) *
 	require.NoError(t, err)
 	ctx := chain.NewContextLegacy(false, cmt.Header{ChainID: hostID, Height: 1, Time: h.now})
 	clients.SetParams(ctx, ct.Params{AllowedClients: []string{kind}})
+	return h, w, ctx
+}
+
+func newHost(t *testing.T, f *comparison, key *secp256k1.PrivKey, hybrid bool) *host {
+	h, w, ctx := startHost(t, f.hostTime, key, hybrid)
+	chain := h.SimApp
+	clients := chain.IBCKeeper.ClientKeeper
 	if hybrid {
 		w.ctx = ctx
 		h.id = w.create(t, w.store(t, "v2"), 100, f.initial, f.consensus.IbcStateRoot)
 	} else {
-		h.id = clients.GenerateClientIdentifier(ctx, kind)
+		h.id = clients.GenerateClientIdentifier(ctx, lc.ModuleName)
 		private := clients.GetStoreProvider().ClientStore(ctx, h.id)
-		_, _, err = lc.InitializeFromTrustedCheckpoint(ctx, chain.AppCodec(), private, f.client, f.consensus, []byte(f.bootstrapCert))
+		_, _, err := lc.InitializeFromTrustedCheckpoint(ctx, chain.AppCodec(), private, f.client, f.consensus, []byte(f.bootstrapCert))
 		require.NoError(t, err)
 	}
 	require.Equal(t, exported.Active, h.route.Status(ctx, h.id))
@@ -125,20 +133,25 @@ func newHost(t *testing.T, f *comparison, key *secp256k1.PrivKey, hybrid bool) *
 	}
 	// Start with a working unordered transfer channel. Send one funded packet
 	// that will time out before the first new Cardano checkpoint.
-	counterparty := conn.NewCounterparty("07-tendermint-0", "connection-0", commitment.NewMerklePrefix([]byte("ibc")))
-	connection := conn.NewConnectionEnd(conn.OPEN, h.id, counterparty, conn.GetCompatibleVersions(), 0)
-	chain.IBCKeeper.ConnectionKeeper.SetConnection(ctx, "connection-0", connection)
+	h.openTransfer(ctx, "connection-0", "channel-0")
 	channels := chain.IBCKeeper.ChannelKeeper
-	channel := ch.NewChannel(ch.OPEN, ch.UNORDERED, ch.NewCounterparty("transfer", "channel-0"), []string{"connection-0"}, transfer.V1)
-	channels.SetChannel(ctx, "transfer", "channel-0", channel)
-	channels.SetNextSequenceSend(ctx, "transfer", "channel-0", 1)
 	outgoing := transfer.NewMsgTransfer("transfer", "channel-0", sdk.NewInt64Coin(sdk.DefaultBondDenom, 100),
 		h.address.String(), "cardano-recipient", ct.ZeroHeight(), f.timeout.TimeoutTimestamp, "")
-	_, err = chain.TransferKeeper.Transfer(ctx, outgoing)
+	_, err := chain.TransferKeeper.Transfer(ctx, outgoing)
 	require.NoError(t, err)
 	require.Equal(t, ch.CommitPacket(f.timeout), channels.GetPacketCommitment(ctx, "transfer", "channel-0", 1))
 	h.finalize(t)
 	return h
+}
+
+func (h *host) openTransfer(ctx sdk.Context, connectionID, channelID string) {
+	counterparty := conn.NewCounterparty("07-tendermint-0", "connection-0", commitment.NewMerklePrefix([]byte("ibc")))
+	connection := conn.NewConnectionEnd(conn.OPEN, h.id, counterparty, conn.GetCompatibleVersions(), 0)
+	h.IBCKeeper.ConnectionKeeper.SetConnection(ctx, connectionID, connection)
+	channels := h.IBCKeeper.ChannelKeeper
+	channel := ch.NewChannel(ch.OPEN, ch.UNORDERED, ch.NewCounterparty("transfer", "channel-0"), []string{connectionID}, transfer.V1)
+	channels.SetChannel(ctx, "transfer", channelID, channel)
+	channels.SetNextSequenceSend(ctx, "transfer", channelID, 1)
 }
 
 func (h *host) context() sdk.Context {
@@ -176,6 +189,11 @@ func (h *host) balance() int64 {
 
 func (h *host) send(t *testing.T, total *cost, msgs ...sdk.Msg) {
 	t.Helper()
+	h.sendWithDelta(t, total, 0, msgs...)
+}
+
+func (h *host) sendWithDelta(t *testing.T, total *cost, delta int64, msgs ...sdk.Msg) {
+	t.Helper()
 	acc := h.AccountKeeper.GetAccount(h.context(), h.address)
 	sign := func(limit uint64) ([]byte, int64) {
 		// Round the fee up to the nearest whole unit at 0.025 stake/gas.
@@ -210,11 +228,7 @@ func (h *host) send(t *testing.T, total *cost, msgs ...sdk.Msg) {
 	require.Equal(t, int64(limit), r.GasWanted)
 	total.MaxGasWanted = max(total.MaxGasWanted, limit)
 	total.MaxTxGas = max(total.MaxTxGas, uint64(r.GasUsed))
-	refund := int64(0)
-	if _, ok := msgs[0].(*ch.MsgTimeout); ok {
-		refund = 100
-	}
-	require.Equal(t, before-fee+refund, h.balance())
+	require.Equal(t, before-fee+delta, h.balance())
 	total.Transactions++
 	total.Bytes += len(raw)
 	total.Gas += uint64(r.GasUsed)

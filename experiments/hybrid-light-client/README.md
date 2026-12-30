@@ -30,6 +30,8 @@ The [mainnet bootstrap test](simapp/bootstrap_test.go) pins the epoch 660 certif
 
 The [five-pool replay](simapp/caribic_test.go) follows one [Caribic capture](simapp/testdata/README.md) from epoch 46 through 49. In each format one client processes 306 consecutive blocks and settles 78 checkpoints without resetting. The test compares the nonces, pool identities, production history, stake and certificate counters with `cardano-node` through a redelegation and two key rotations. At each rollover it also checks that a missing certificate or stale stake table cannot advance the client.
 
+The [ICS-20 migration test](simapp/inflight_test.go) sends 1,000 `stake` and 100 `stake` on the same channel. The first contract verifies the next Mithril certificate. A signed `MsgMigrateContract` upgrades the client while both packets are pending. The second contract installs the stake table and verifies the Cardano receive across the epoch boundary. The first transfer succeeds and the second times out. The test checks both balances and retries both completions.
+
 The [single-producer replay](simapp/reference_node_test.go) checks 90 successive devnet blocks in both raw and compact form against a [`cardano-node` 9.1.0 capture](../../cosmos/cardano-probabilistic-light-client-core/testdata/praos_nonce_node.json.gz). It checks every height, slot and hash plus all five nonce fields and the operational certificate counter at the 81 sampled updates. The capture spans three epoch boundaries but has only one producer. The test uses locally signed stake tables and starts a new window from a recorded checkpoint in each epoch. It checks that the single producer cannot settle the chain.
 
 The [settlement tests](simapp/settlement_test.go) use 10,000 units of stake so each unit is one basis point. They vary depth, producer count, stake, the 50 basis point growth allowance, registration age and production history around the cutoffs. The [rejection tests](simapp/rejection_test.go) compare the stored client data before and after invalid updates. A valid retry must still extend and settle the original candidate.
@@ -103,7 +105,7 @@ The keeper calls `VerifyClientMessage` before classification and state applicati
 
 ## Limits
 
-The five-pool replay uses accelerated devnet clocks and a local Mithril network. Pool registrations and retirements still use synthetic tests. The captured mainnet blocks and mainnet certificates are separate fixtures. Live transfers, acknowledgements and timeouts with a migration in flight remain untested.
+The five-pool replay uses accelerated devnet clocks and a local Mithril network. Pool registrations and retirements still use synthetic tests. The captured mainnet blocks and mainnet certificates are separate fixtures. The [transfer capture](simapp/testdata/README.md#transfer-across-a-contract-migration) starts with an open test channel and a trusted Cosmos checkpoint on Cardano. It uses a local authority and manual relaying. Partner governance, the Tendermint update path and Hermes still need testing together.
 
 The client uses a fixed epoch schedule. It limits each operation to 900,000 message bytes and each observation to 97 bodies and 128 headers including the bodies. All settlement headers must fit in one call. The single candidate can be displaced by competing updates. Test worst-case body sizes, changes to many pool registrations, contention and storage growth before deployment.
 

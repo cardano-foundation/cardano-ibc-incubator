@@ -195,7 +195,7 @@ func runComparison(t *testing.T, f *comparison, key *secp256k1.PrivKey, hybrid b
 	h.send(t, &recv, ch.NewMsgRecvPacket(f.recv, f.proof, height, h.address.String()))
 	voucher := transfer.NewDenom("lovelace", transfer.NewHop("transfer", "channel-0")).IBCDenom()
 	require.Equal(t, int64(100), h.BankKeeper.GetBalance(h.context(), h.address, voucher).Amount.Int64())
-	h.send(t, &timeout, ch.NewMsgTimeout(f.timeout, 1, f.absent, height, h.address.String()))
+	h.sendWithDelta(t, &timeout, 100, ch.NewMsgTimeout(f.timeout, 1, f.absent, height, h.address.String()))
 	require.False(t, h.IBCKeeper.ChannelKeeper.HasPacketCommitment(h.context(), "transfer", "channel-0", 1))
 	return map[string]cost{
 		"epoch_including_certificate": first,

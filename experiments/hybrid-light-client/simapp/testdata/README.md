@@ -13,3 +13,11 @@ At each sample we read the tip before and after `query protocol-state`, `query p
 The replay uses a 172,800-slot window for the candidate nonce in Conway. With a 129,600-slot window the first mismatch with the node appears at block 6,616. The client still updates the candidate there after the node has stopped.
 
 The test pins the epoch 44 certificate to obtain the trusted key for 45. The contract verifies certificates 45 through 48 against the node's active stake for epochs 46 through 49. The initial bridge outputs and policy IDs are test values. The Cosmos keeper replays the capture offline with the host clock following the required descendant headers.
+
+## Transfer across a contract migration
+
+`inflight.json.gz` comes from a separate run on a copy of the five-pool network. The test seeded the open channel and its supporting references with local test policies. The compiled Cardano validators issued 16 lanes and registered `transfer/channel-0/stake`. The Wasm client started at block 6,538 in epoch 46 with those output references and a Mithril certificate.
+
+The ibc-go app sent two packets on `transfer/channel-7` and migrated `08-wasm-0` at Cosmos height 5. We queried the first commitment at that height and supplied the app hash as a trusted Cosmos checkpoint at proof height `1-6`. Cardano recorded it at block 6,545. The receive in block 6,548 used that reference and the IAVL and multistore proofs to mint 1,000 vouchers on `transfer/channel-0` in epoch 47. We checked the recipient balance against the node. The second packet was deliberately withheld.
+
+The same Cosmos app settled block 6,549 with 24 descendants from five pools. It accepted the first acknowledgement and refunded the second packet against an empty receipt lane. CI repeats the signed Cosmos transactions and replays the recorded Cardano blocks. A fresh app can have a different validator and app hash. The test matches the exact packet commitment against the original proof and checks that the receive referenced the corresponding on-chain checkpoint.
