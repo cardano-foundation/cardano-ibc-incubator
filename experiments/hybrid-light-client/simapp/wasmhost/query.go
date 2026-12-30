@@ -3,10 +3,12 @@ package wasmhost
 
 import (
 	"bytes"
+	"compress/flate"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 
 	"github.com/blinklabs-io/gouroboros/kes"
@@ -30,6 +32,7 @@ type request struct {
 	Stm *struct {
 		Avk, Message string
 		Signature    []byte
+		Compression  string
 		K, M         uint64
 		Phi          uint32
 	}
@@ -89,18 +92,45 @@ func verifySTM(req request, meter *crypto.Meter) (valid bool) {
 		return false
 	}
 	key.MTCommitment.Hasher, _ = blake2b.New256(nil)
-	// The VM bounds the encoded query. Independently bound and charge the
-	// expanded signature before allocating space for it.
-	size, err := snappy.DecodedLen(s.Signature)
-	if err != nil || size > 96*1024 {
+	raw, err = signatureBytes(s.Signature, s.Compression, meter)
+	if err != nil {
 		return false
 	}
-	meter.Charge(uint64(size) * crypto.CertificateByteGas)
-	raw, err = snappy.Decode(nil, s.Signature)
 	var sig crypto.StmAggrSig
 	if err != nil || sig.UnmarshalJSONWithMeter(raw, meter) != nil || sig.BatchProof == nil || len(sig.Signatures) == 0 {
 		return false
 	}
 	sig.BatchProof.Hasher, _ = blake2b.New256(nil)
 	return sig.VerifyWithMeter([]byte(s.Message), &key, &crypto.StmParameters{K: s.K, M: s.M, PhiF: phi}, meter) == nil
+}
+
+const maxSignatureBytes = 96 * 1024
+
+// Snappy carries its decoded length. For raw DEFLATE pay for the entire
+// expansion limit before decoding. Accept exactly one complete stream.
+func signatureBytes(data []byte, compression string, meter *crypto.Meter) ([]byte, error) {
+	if len(data) > 47_250 {
+		return nil, errors.New("oversize compressed signature")
+	}
+	switch compression {
+	case "":
+		size, err := snappy.DecodedLen(data)
+		if err != nil || size > maxSignatureBytes {
+			return nil, errors.New("invalid Snappy length")
+		}
+		meter.Charge(uint64(size) * crypto.CertificateByteGas)
+		return snappy.Decode(nil, data)
+	case "deflate":
+		meter.Charge(maxSignatureBytes * crypto.CertificateByteGas)
+		src := bytes.NewReader(data)
+		stream := flate.NewReader(src)
+		defer stream.Close()
+		raw, err := io.ReadAll(io.LimitReader(stream, maxSignatureBytes+1))
+		if err != nil || len(raw) > maxSignatureBytes || src.Len() != 0 {
+			return nil, errors.New("invalid DEFLATE signature")
+		}
+		return raw, nil
+	default:
+		return nil, errors.New("unsupported signature compression")
+	}
 }

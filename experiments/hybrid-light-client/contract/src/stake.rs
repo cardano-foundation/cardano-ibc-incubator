@@ -22,6 +22,13 @@ struct Certificate {
     m: u64,
     phi: u32,
     multi_signature: Binary,
+    compression: Option<Compression>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Compression {
+    Deflate,
 }
 
 #[derive(Serialize, Clone)]
@@ -29,6 +36,8 @@ pub struct Stm {
     avk: String,
     message: String,
     signature: Binary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compression: Option<Compression>,
     k: u64,
     m: u64,
     phi: u32,
@@ -116,6 +125,7 @@ pub fn advance(anchor: &Anchor, raw: &[u8]) -> StdResult<(Crypto, Certified)> {
             avk: anchor.avk.clone(),
             message: hex::encode(hash.finalize()),
             signature: c.multi_signature,
+            compression: c.compression,
             k: c.k,
             m: c.m,
             phi: c.phi,

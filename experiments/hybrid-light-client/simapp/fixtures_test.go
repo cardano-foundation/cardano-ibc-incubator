@@ -2,6 +2,7 @@ package simapp
 
 import (
 	"bytes"
+	"compress/flate"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -229,7 +230,7 @@ func project(t *testing.T, raw []byte) ([]byte, string, string) {
 	require.NoError(t, err)
 	require.Equal(t, p.Phi, canonical)
 	parts["k"], parts["m"], parts["phi"] = p.K, p.M, phi
-	parts["multi_signature"] = snappy.Encode(nil, unhex(t, cert.Signature))
+	projectSignature(t, parts, unhex(t, cert.Signature))
 
 	params, err := mithril.ProtocolParametersHash(p.K, p.M, p.Phi)
 	require.NoError(t, err)
@@ -239,4 +240,27 @@ func project(t *testing.T, raw []byte) ([]byte, string, string) {
 func (s stake) native(ctx sdk.Context) error {
 	_, _, err := mithril.VerifyCertificateWithMeter(s.anchor, s.raw, crypto.NewMeter(ctx.GasMeter().ConsumeGas))
 	return err
+}
+
+func deflate(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w, err := flate.NewWriter(&b, flate.BestCompression)
+	require.NoError(t, err)
+	_, err = w.Write(raw)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return b.Bytes()
+}
+
+func projectSignature(t *testing.T, parts obj, raw []byte) {
+	t.Helper()
+	require.LessOrEqual(t, len(raw), 96*1024)
+	compressed := snappy.Encode(nil, raw)
+	if len(compressed) > 47_250 {
+		compressed = deflate(t, raw)
+		require.LessOrEqual(t, len(compressed), 47_250)
+		parts["compression"] = "deflate"
+	}
+	parts["multi_signature"] = compressed
 }

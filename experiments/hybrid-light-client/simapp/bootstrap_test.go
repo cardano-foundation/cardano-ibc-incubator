@@ -30,18 +30,7 @@ func mainnetBootstrap(t *testing.T) (checkpoint, obj, [][]any, []byte) {
 	readGzip(t, dataDir+"mithril/mainnet-stake-distribution-659.json.gz", &dist)
 	require.Equal(t, uint64(659), dist.Epoch)
 	require.Len(t, dist.Stakes, 2671)
-	names := make([]string, 0, len(dist.Stakes))
-	for name := range dist.Stakes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var pools [][]any
-	for _, name := range names {
-		hrp, raw, err := bech32.DecodeAndConvert(name)
-		require.NoError(t, err)
-		require.Equal(t, "pool", hrp)
-		pools = append(pools, []any{raw, dist.Stakes[name], obj{"transition": obj{}}})
-	}
+	pools := distributionPools(t, dist.Stakes)
 	c := loadBlocks(t).start
 	init := checkpointState(c, 661, pools)
 	init["anchor"] = obj{"epoch": 660, "avk": key, "parameters": params}
@@ -182,4 +171,21 @@ func TestPruneCertificateWithLastEpochCheckpoint(t *testing.T) {
 	}
 	rejectUpdate(t, a, id, challenge(6, initialState(t, f.initial)["certificate"]), "missing snapshot")
 	rejectUpdate(t, a, id, challenge(7, f.cert), "identical certified message")
+}
+
+func distributionPools(t *testing.T, stakes map[string]uint64) [][]any {
+	t.Helper()
+	names := make([]string, 0, len(stakes))
+	for name := range stakes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var pools [][]any
+	for _, name := range names {
+		hrp, raw, err := bech32.DecodeAndConvert(name)
+		require.NoError(t, err)
+		require.Equal(t, "pool", hrp)
+		pools = append(pools, []any{raw, stakes[name], obj{"transition": obj{}}})
+	}
+	return pools
 }

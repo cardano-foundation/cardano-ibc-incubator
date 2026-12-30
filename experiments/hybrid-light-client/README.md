@@ -36,6 +36,16 @@ The [single-producer replay](simapp/reference_node_test.go) checks 90 successive
 
 The [settlement tests](simapp/settlement_test.go) use 10,000 units of stake so each unit is one basis point. They vary depth, producer count, stake, the 50 basis point growth allowance, registration age and production history around the cutoffs. The [rejection tests](simapp/rejection_test.go) compare the stored client data before and after invalid updates. A valid retry must still extend and settle the original candidate.
 
+## Historical certificate replay
+
+The [mainnet aggregator](https://aggregator.release-mainnet.api.mithril.network/aggregator/artifact/cardano-stake-distributions) served distributions 533 through 676 on 30 December 2026. Direct requests for 0 through 532 returned HTTP 404. This describes the available archive. It cannot establish whether an unavailable certificate was ever produced.
+
+The [replay](simapp/history_test.go) submitted all [144 certificates](results/certificates.csv) to native Go and the contract. Both rejected certificates 534 through 538 because the older format lacks the signed current epoch and next protocol parameters. The test pins certificate 539 as its initial signing context. From 539 through 677 both clients verified all 139 certificates and their complete stake tables. Each Wasm bootstrap uses a fresh client with the preceding verified signing anchor. The other checkpoint fields are synthetic.
+
+Certificate 582 had the largest signature at 62,110 bytes. Snappy reduced it to 40,436 bytes and the host received a 54,465 byte query. None needed the fallback. Above 47,250 compressed bytes the test encoder tries raw DEFLATE. Go charges for the full 96 KiB expansion bound before decoding it. A valid signature padded with JSON whitespace to that bound verified with DEFLATE. The same data exceeded the Snappy limit. The host must support both encodings. A future signature exceeding both compressed limits or the expansion bound could still halt verification.
+
+Run `python3 replay-history.py "$(mktemp -d)"` with curl and the build tools below. CI runs the offline fallback and malformed input tests. The historical replay downloads the pinned corpus separately.
+
 ## Reproduce
 
 Use Go 1.26.11 or later with CGO, a C compiler and rustup. Run from this directory.
@@ -138,8 +148,6 @@ The keeper calls `VerifyClientMessage` before classification and state applicati
 The five-pool replay uses accelerated devnet clocks and a local Mithril network. Pool registrations and retirements still use synthetic tests. The captured mainnet blocks and mainnet certificates are separate fixtures. The [transfer capture](simapp/testdata/README.md#transfer-across-a-contract-migration) starts with an open test channel and a trusted Cosmos checkpoint on Cardano. It uses a local authority and manual relaying. Partner governance, the Tendermint update path and Hermes still need testing together.
 
 The client uses a fixed epoch schedule. It limits each operation to 900,000 message bytes and each observation to 97 bodies and 128 headers including the bodies. All settlement headers must fit in one call. The single candidate can be displaced by competing updates. Test worst-case body sizes, changes to many pool registrations, contention and storage growth before deployment.
-
-The original epoch 661 query needed 92,838 bytes. The VM accepts 65,536. The contract caps Snappy-compressed signatures at 47,250 bytes. Go checks the expanded length against 96 KiB before allocating. A larger valid certificate could still block progress. Replay a broad corpus and provide a bounded alternative before relying on this interface.
 
 The migration test uses the same indexed storage format in both contracts. Recreate test clients from builds that predate certified bootstrap. Certificate records are now indexed by the epoch that uses the stake. The test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
 
