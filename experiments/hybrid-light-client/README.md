@@ -1,6 +1,6 @@
 # Hybrid Cardano client for `08-wasm`
 
-Changing how the native client reads a block requires a partner binary upgrade. In this experiment [the contract](contract/src) owns the Cardano state machine and IBC decisions. The [Go host](simapp/host_test.go) checks Ed25519, KES, VRF and Mithril STM cryptography. It has no pool registry, stake table or settlement policy. Rust derives the leader threshold from the authenticated stake and checks the verified VRF output against it.
+Changing how the native client reads a block requires a partner binary upgrade. In this experiment [the contract](contract/src) owns the Cardano state machine and IBC decisions. The [Go host](simapp/wasmhost/query.go) checks Ed25519, KES, VRF and Mithril STM cryptography. It has no pool registry, stake table or settlement policy. Rust derives the leader threshold from the authenticated stake and checks the verified VRF output against it.
 
 The [migration test](simapp/client_test.go) stages block 4 from the [devnet capture](../../tests/cardano-hard-fork/evidence/node-upgrade.json). The first contract rejects a compact opening for block 5. After an authorized `MsgMigrateContract` the same client can extend that candidate using the opening. A [second test](simapp/chain_test.go) migrates a client with a settled packet commitment and verifies the proof again. The Go binary stays running. This exercises a change to the block witness within Conway. A new cryptographic primitive would still need host support.
 
@@ -50,6 +50,8 @@ rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-unknow
 
 ## Signed transactions against native Go
 
+These v10 measurements [predate the IBC v8 metadata export](https://github.com/cardano-foundation/cardano-ibc-incubator/tree/8713ec2f84126ac46b41cea6ff47a4180ab47594/experiments/hybrid-light-client). The [Injective rehearsal](#injective-rehearsal) uses the updated contract.
+
 The [comparison](simapp/comparison_test.go) runs the repository's [native v10 adapter](../../cosmos/cardano-probabilistic-light-client-v10) and the hybrid client on separate copies of ibc-go's local app. Both start from the same checkpoint and verify the same bootstrap certificate. Both must publish the expected height, hash, timestamp, epoch and host root. They must accept the same packet proofs and reject a wrong value and a wrong path. An ICS-20 receive must credit the recipient and a timeout must refund an escrowed transfer.
 
 Each pair lists **native Go / hybrid**. Block updates include every transaction through publication of a usable proof height. The block and packet rows use 5,376 pools. The mainnet certificates are independent updates. Go receives the original certificate JSON. The hybrid client receives the signed fields and a compressed signature.
@@ -77,6 +79,34 @@ The epoch row includes a small test Mithril certificate, the new stake table and
 The [app](simapp/comparison_app_test.go) requests 120% of simulated gas. At `0.025stake` per unit of requested gas it rounds each fee up to a whole coin. It checks the signer's balance after each commit. These are local test coins. Partner fees depend on the chain's gas schedule, host query charges and relayer settings.
 
 [All results](results/transactions.json) include the 12 and 2,500 pool cases, signed bytes, peak gas used and requested per transaction, `CheckTx` time and isolated proof costs. Times are medians of 11 trials after one warmup on an Apple M5 with `GOMAXPROCS=1`. Each trial starts fresh apps. The harness alternates which client runs first. Execution sums `FinalizeBlock` time for one transaction per local block. It excludes simulation, admission, commit and network waits. The test requires identical gas, fees and transaction sizes across trials. The synthetic signing keys are generated anew on each benchmark run.
+
+## Injective rehearsal
+
+The [runner](injective/run.sh) builds a disposable copy of [Injective](https://github.com/InjectiveFoundation/injective-core/tree/6632cef271f7482f39f9c5d4b085adc1370e8b7e) with the native v8 adapter, an adapted `08-wasm` keeper and the same metered Go queries as the v10 test. Installing that host would require a partner binary upgrade. The test uses local chain `injective-777` and [selected testnet parameters](../../tests/injective-probabilistic-lifecycle/evidence/network-snapshot/capture.json) from `injective-888` at height 143,753,794. The pinned binary differs from the node that reported those parameters. Its genesis validation requires the expedited deposit to exceed the regular one so we add one atomic unit to the expedited deposit.
+
+Run from this directory with the tools above plus Git, jq and Python 3. The runner writes both CSV files to the new directory. CI omits `--benchmark` to run the block tests once.
+
+```sh
+./injective/run.sh "$(mktemp -d)/injective" --benchmark
+```
+
+The [signed transactions](results/injective-transactions.csv) use the same histories as the v10 comparison. The table uses 5,376 pools. It excludes bootstrap and channel setup. The test generates fresh signing keys so gas can vary slightly between runs. Simulation, `CheckTx`, `ReCheckTx`, proposal handling and execution must succeed. The test checks the fee debited at 0.0000000005 INJ per gas requested with a 1.8× simulation multiplier.
+
+| Workload | Native gas | Hybrid gas | Native txs | Hybrid txs |
+|---|---:|---:|---:|---:|
+| One mainnet body | 12.48M | 7.74M | 5 | 1 |
+| Four bodies | 15.62M | 8.47M | 5 | 1 |
+| Epoch transition including certificate and stake | 195.78M | 21.89M | 91 | 3 |
+| ICS-20 receive | 249,684 | 268,087 | 1 | 1 |
+| ICS-20 timeout | 182,390 | 205,567 | 1 | 1 |
+
+The [block test](results/injective-blocks.csv) packs independent copies of the client into one block until another request would exceed 150 million gas. Ten ordinary updates took 309 ms to finalize and commit. Seven epoch crossings took 1.33 s with the certificate and stake already installed. These are medians of five trials after warmup on an Apple M5 with `GOMAXPROCS=1`. Admission is measured separately. Network and consensus delays are excluded. Epoch crossings need particular attention when calibrating gas.
+
+The [migration test](injective/probe/migration_test.go) starts with v1 and an open channel. A local validator votes to store v2 and migrate the existing client with two transfers pending. The test advances block time past the vote. Injective rejected the proposal transaction at 1.8× because it requested 93.43 million gas against a 75 million limit. At 1.3× it requested 67.47 million and passed.
+
+On restart the SDK has an empty header until the next commit. The [application patch](injective/admission.go) restores the last committed height and time for simulation and admission. If the timestamp is unavailable the application rejects these calls until a block supplies a header. A second process reopens the database and submits the stake update in its first block. One packet is acknowledged and the other times out and refunds the sender. Both commitments clear.
+
+The [IBC v8 genesis test](injective/probe/export_test.go) exports the client to JSON, clears its store and imports it again. The contract returns its private records through `export_metadata`. IBC exports client and consensus states separately. Every key and value matched after import at 12 and 5,376 pools. Full node state sync and export with a long checkpoint history remain untested.
 
 ## Individual keeper calls
 
@@ -111,14 +141,10 @@ The client uses a fixed epoch schedule. It limits each operation to 900,000 mess
 
 The original epoch 661 query needed 92,838 bytes. The VM accepts 65,536. The contract caps Snappy-compressed signatures at 47,250 bytes. Go checks the expanded length against 96 KiB before allocating. A larger valid certificate could still block progress. Replay a broad corpus and provide a bounded alternative before relying on this interface.
 
-The [pinned Injective build](../../tests/injective-probabilistic-lifecycle/prepare.sh) uses an [IBC v8 fork](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/go.mod#L343). Its [app](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/injective-chain/app/app.go#L1402) wires ordinary CosmWasm. It would need a compatible `08-wasm` host and the crypto queries first.
-
-The largest hybrid gas request was 15,099,423 for the epoch 671 certificate in the local app. The [recorded Injective testnet limit](../../tests/injective-probabilistic-lifecycle/evidence/network-snapshot/capture.json) was 75 million gas per transaction at height 143,753,794. This comparison only checks the size of the request. We have not run or calibrated the client on Injective.
-
 The migration test uses the same indexed storage format in both contracts. Recreate test clients from builds that predate certified bootstrap. Certificate records are now indexed by the epoch that uses the stake. The test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
 
 ## Before production
 
-Package and version the native query interface for the partner application. Specify encodings, limits, errors and charges. Calibrate gas on complete transactions. Test competing updates, `CheckTx`, `ReCheckTx`, restart and snapshot restoration.
+Package and version the native query interface for the partner application. Specify encodings, limits, errors and charges. Calibrate gas against validator hardware and the partner’s block time budget. Test competing updates, migration between admission and execution and full node snapshot restoration.
 
 A native client needs a migration plan covering IDs, connections, channels, pending packets and stored verification state. Define upgrade authority and corrective migrations. Pin the build environment and normalize paths so independent builds produce identical checksums.
