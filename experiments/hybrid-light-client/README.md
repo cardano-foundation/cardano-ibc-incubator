@@ -6,7 +6,7 @@ The [migration test](simapp/client_test.go) stages block 4 from the [devnet capt
 
 ## What the client verifies
 
-Both versions require a Mithril certificate at creation. For a checkpoint in epoch `C` the operator supplies a trusted signing key and parameter hash for `C-1`. The contract verifies the certificate from `C-1` and matches the entire pool stake table against the signed root for distribution `C-2`. Only then does it publish the checkpoint and accept the signing key for `C`. A caller-supplied root alone cannot initialize a client.
+All versions require a Mithril certificate at creation. For a checkpoint in epoch `C` the operator supplies a trusted signing key and parameter hash for `C-1`. The contract verifies the certificate from `C-1` and matches the entire pool stake table against the signed root for distribution `C-2`. Only then does it publish the checkpoint and accept the signing key for `C`. A caller-supplied root alone cannot initialize a client.
 
 The operator must independently authenticate the initial signing key and parameters, network schedule, chain point, nonces, pool registrations and VRF keys, production history, operational certificate counters and live bridge outputs. The stake certificate does not authenticate those fields.
 
@@ -56,7 +56,7 @@ rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-unknow
 ./run.sh --benchmark
 ```
 
-[CI](../../.github/workflows/hybrid-light-client.yml) runs the Rust threshold tests and both contracts through Cosmos SDK 0.53.3, ibc-go and `08-wasm` v10.2.0 and wasmvm v2.2.3. The optional benchmark rewrites the [signed transaction results](results/transactions.json) and [individual verification measurements](results/baseline.json). No node is needed.
+[CI](../../.github/workflows/hybrid-light-client.yml) runs the Rust threshold tests and all three contracts through Cosmos SDK 0.53.3, ibc-go and `08-wasm` v10.2.0 and wasmvm v2.2.3. The optional benchmark rewrites the [signed transaction results](results/transactions.json) and [individual verification measurements](results/baseline.json). No node is needed.
 
 ## Signed transactions against native Go
 
@@ -94,29 +94,53 @@ The [app](simapp/comparison_app_test.go) requests 120% of simulated gas. At `0.0
 
 The [runner](injective/run.sh) builds a disposable copy of [Injective](https://github.com/InjectiveFoundation/injective-core/tree/6632cef271f7482f39f9c5d4b085adc1370e8b7e) with the native v8 adapter, an adapted `08-wasm` keeper and the same metered Go queries as the v10 test. Installing that host would require a partner binary upgrade. The test uses local chain `injective-777` and [selected testnet parameters](../../tests/injective-probabilistic-lifecycle/evidence/network-snapshot/capture.json) from `injective-888` at height 143,753,794. The pinned binary differs from the node that reported those parameters. Its genesis validation requires the expedited deposit to exceed the regular one so we add one atomic unit to the expedited deposit.
 
-Run from this directory with the tools above plus Git, jq and Python 3. The runner writes both CSV files to the new directory. CI omits `--benchmark` to run the block tests once.
+Run from this directory with the tools above plus Git, jq and Python 3. The runner writes the benchmark CSV files to the new directory. CI omits `--benchmark` to run the block tests once.
 
 ```sh
-./injective/run.sh "$(mktemp -d)/injective" --benchmark
+out="$(mktemp -d)/injective"
+./injective/run.sh "$out" --benchmark
 ```
 
 The [signed transactions](results/injective-transactions.csv) use the same histories as the v10 comparison. The table uses 5,376 pools. It excludes bootstrap and channel setup. The test generates fresh signing keys so gas can vary slightly between runs. Simulation, `CheckTx`, `ReCheckTx`, proposal handling and execution must succeed. The test checks the fee debited at 0.0000000005 INJ per gas requested with a 1.8× simulation multiplier.
 
 | Workload | Native gas | Hybrid gas | Native txs | Hybrid txs |
 |---|---:|---:|---:|---:|
-| One mainnet body | 12.48M | 7.74M | 5 | 1 |
+| One mainnet body | 12.47M | 7.74M | 5 | 1 |
 | Four bodies | 15.62M | 8.47M | 5 | 1 |
-| Epoch transition including certificate and stake | 195.78M | 21.89M | 91 | 3 |
-| ICS-20 receive | 249,684 | 268,087 | 1 | 1 |
-| ICS-20 timeout | 182,390 | 205,567 | 1 | 1 |
+| Epoch transition including certificate and stake | 195.92M | 22.03M | 91 | 3 |
+| ICS-20 receive | 249,660 | 267,997 | 1 | 1 |
+| ICS-20 timeout | 182,342 | 205,419 | 1 | 1 |
 
-The [block test](results/injective-blocks.csv) packs independent copies of the client into one block until another request would exceed 150 million gas. Ten ordinary updates took 309 ms to finalize and commit. Seven epoch crossings took 1.33 s with the certificate and stake already installed. These are medians of five trials after warmup on an Apple M5 with `GOMAXPROCS=1`. Admission is measured separately. Network and consensus delays are excluded. Epoch crossings need particular attention when calibrating gas.
+### Block capacity
 
-The [migration test](injective/probe/migration_test.go) starts with v1 and an open channel. A local validator votes to store v2 and migrate the existing client with two transfers pending. The test advances block time past the vote. Injective rejected the proposal transaction at 1.8× because it requested 93.43 million gas against a 75 million limit. At 1.3× it requested 67.47 million and passed.
+The [packed blocks](results/injective-blocks.csv) use copies of one client so each update can change its own state. With the usual 1.8× gas margin the 150 million gas budget admitted ten ordinary updates or seven epoch transitions. With a 1.05× margin it admitted twelve transitions. Each transition starts with the certificate and stake already installed.
 
-On restart the SDK has an empty header until the next commit. The [application patch](injective/admission.go) restores the last committed height and time for simulation and admission. If the timestamp is unavailable the application rejects these calls until a block supplies a header. A second process reopens the database and submits the stake update in its first block. One packet is acknowledged and the other times out and refunds the sender. Both commitments clear.
+| Updates per block | Admission | Finalize and commit |
+|---|---:|---:|
+| 10 ordinary | 392 ms | 308 ms |
+| 7 transitions | 1,313 ms | 1,324 ms |
+| 12 transitions | 2,384 ms | 2,267 ms |
+| 7 transitions and 7 ordinary | 1,536 ms | 1,562 ms |
 
-The [IBC v8 genesis test](injective/probe/export_test.go) exports the client to JSON, clears its store and imports it again. The contract returns its private records through `export_metadata`. IBC exports client and consensus states separately. Every key and value matched after import at 12 and 5,376 pools. Full node state sync and export with a long checkpoint history remain untested.
+These are medians of five trials after warmup on an Apple M5 with `GOMAXPROCS=1`. They exclude networking and consensus. Even at similar requested gas, epoch transitions took much longer. Measure them on validator hardware before setting charges. Filling a block this way requires independent clients.
+
+The [limit tests](results/injective-limits.csv) use signed synthetic blocks. Seven 90,112-byte bodies fit in a single 843,209-byte transaction and used 21.87 million gas. Eight exceeded the contract's message limit. Corrupting only the last descendant signature in the seven-body case cost 17.45 million gas in forced execution. The median admission check for that invalid transaction took 168 ms. Admission rejected both invalid cases and neither changed the client. Separate tests with twelve pools reached 128 headers or 97 bodies. The fixtures exercise verification work without replaying ledger validity.
+
+### Governance and state sync
+
+The [governance test](injective/probe/migration_test.go) sends two transfers on an open channel. A local validator votes to store v2 and migrate the existing v1 client. The test advances block time past the vote. The proposal exceeded the 75 million gas cap at 1.8× and passed at 1.3× with 67.58 million requested.
+
+In a separate run governance upgrades v2 to [ArbitraryEra](contract/src/arbitrary_era.rs) without changing the binary. The fictional fork adds the parent height to the signed header and changes the protocol major to 99. The v2 decoder rejects it. Migration replaces the version record with an activation schedule and discards unsettled verification work. An old-format update passed admission during the voting period and failed recheck after migration. The original client and channel stayed in use with two transfers pending. One was acknowledged and the other timed out and refunded the sender. A [second test](simapp/client_test.go) activates the fork partway through a proof and checks rollback of an invalid migration.
+
+On restart the SDK has an empty header until the next commit. The [host patch](injective/admission.go) recovers the committed height and time for admission. A fresh process completes both transfers after reopening the database. The [snapshot test](injective/probe/snapshot_test.go) restores the ABCI chunks into an empty database in another process. It checks the app hash, advances one block and completes both transfers. Restoring contract code requires the `08-wasm` snapshot extension. This tests application state sync locally without peer discovery or chunk transport.
+
+### Packet traffic and storage
+
+The [packet test](injective/probe/traffic_test.go) queues ten signed sends from one account. A synthetic Cardano block authenticates ten acknowledgements and ten incoming packet commitments across two lanes. Both clients process all twenty claims in one Injective block. The test checks balances, receipts, acknowledgements and cleared commitments. With twelve pools the claims cost 4.10 million gas in Wasm and 3.73 million in Go. Including the epoch update, the relayer paid 0.00969 INJ and 0.01459 INJ respectively. This excludes the ten user sends and Cardano fees. A separate test confirms that once Injective admits an update it rejects a conflicting update to the same height both before and after commit.
+
+The [five-pool replay](injective/probe/replay_test.go) checks all 78 checkpoints across three epoch transitions against the captured devnet hashes and timestamps. The [client keys and values](results/injective-storage.csv) grew from 4,084 to 117,610 bytes. Pruning 66 expired checkpoints reduced this to 22,613 bytes. Live proofs could not be pruned. The [IBC v8 genesis test](injective/probe/export_test.go) compares every key and value after export and import before and after pruning. It also covers 12 and 5,376 pools. Logical bytes exclude database history and indexes.
+
+The pinned [Hermes decoder](https://github.com/cardano-foundation/hermes-relayer/blob/1bc28bd58228db771f0c507570bc8694d642288d/crates/relayer/src/client_state.rs#L99-L118) accepts the native client and rejects `/ibc.lightclients.wasm.v1.ClientState`. Giving its generic update encoder a known client ID and prepared data works. The [optional test](injective/check-hermes.sh) passes updates and packet messages through the Hermes library before Injective signs and executes them. With the `relayer` submodule initialized and Rust 1.98.1 installed, run `./injective/check-hermes.sh "$out"` after the benchmark. A live latency comparison needs an adapter for client and consensus state discovery, proof preparation and [native client queries](https://github.com/cardano-foundation/hermes-relayer/blob/1bc28bd58228db771f0c507570bc8694d642288d/crates/relayer/src/chain/cosmos.rs#L1350-L1365).
 
 ## Individual keeper calls
 
@@ -147,12 +171,12 @@ The keeper calls `VerifyClientMessage` before classification and state applicati
 
 The five-pool replay uses accelerated devnet clocks and a local Mithril network. Pool registrations and retirements still use synthetic tests. The captured mainnet blocks and mainnet certificates are separate fixtures. The [transfer capture](simapp/testdata/README.md#transfer-across-a-contract-migration) starts with an open test channel and a trusted Cosmos checkpoint on Cardano. It uses a local authority and manual relaying. Partner governance, the Tendermint update path and Hermes still need testing together.
 
-The client uses a fixed epoch schedule. It limits each operation to 900,000 message bytes and each observation to 97 bodies and 128 headers including the bodies. All settlement headers must fit in one call. The single candidate can be displaced by competing updates. Test worst-case body sizes, changes to many pool registrations, contention and storage growth before deployment.
+The client uses a fixed epoch schedule. It limits each operation to 900,000 message bytes and each observation to 97 bodies and 128 headers including the bodies. All settlement headers must fit in one call. The single candidate can be displaced by competing updates. Stress large changes to pool registrations and measure sustained contention and physical storage growth before deployment.
 
-The migration test uses the same indexed storage format in both contracts. Recreate test clients from builds that predate certified bootstrap. Certificate records are now indexed by the epoch that uses the stake. The test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
+Recreate test clients from builds that predate certified bootstrap. Certificate records are now indexed by the epoch that uses the stake. The test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
 
 ## Before production
 
-Package and version the native query interface for the partner application. Specify encodings, limits, errors and charges. Calibrate gas against validator hardware and the partner’s block time budget. Test competing updates, migration between admission and execution and full node snapshot restoration.
+Package and version the native query interface for the partner application. Specify encodings, limits, errors and charges. Calibrate gas against validator hardware and the partner’s block time budget. Run a live relay with Cardano, Injective and Hermes. Verify state sync over the network and measure transfer latency and fees on both chains.
 
 A native client needs a migration plan covering IDs, connections, channels, pending packets and stored verification state. Define upgrade authority and corrective migrations. Pin the build environment and normalize paths so independent builds produce identical checksums.
