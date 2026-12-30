@@ -12,6 +12,8 @@ import (
 
 	"cosmossdk.io/log"
 	sdkmath "cosmossdk.io/math"
+	"cosmossdk.io/store/snapshots"
+	snapshottypes "cosmossdk.io/store/snapshots/types"
 	"github.com/InjectiveLabs/injective-core/injective-chain/app"
 	lc "github.com/InjectiveLabs/injective-core/injective-chain/modules/cardano-probabilistic-light-client"
 	abci "github.com/cometbft/cometbft/abci/types"
@@ -45,6 +47,8 @@ const chain = "injective-777"
 // Protobuf values are marshalled by the v10 fixture builder and decoded
 // here by the partner's v8 application.
 type fixture struct {
+	Steps                        []step
+	Traffic                      map[string][]byte
 	Size                         int
 	Address                      string
 	Time                         time.Time
@@ -53,6 +57,8 @@ type fixture struct {
 	Next, Stake, Cert, Root      []byte
 	Proof, Absent, Recv, Timeout []byte
 	Ack, AckProof, AckUpdate     []byte
+	Fork, Invalid, Depth, Wide   []byte
+	Full                         [][]byte
 	Bootstrap, Raw               string
 	Avk, Params                  string
 	Expected                     []byte
@@ -205,7 +211,13 @@ func (h *host) open() {
 	d, e := db.NewDB("application", db.GoLevelDBBackend, h.home+"/data")
 	require.NoError(h.t, e)
 	opts := sims.AppOptionsMap{"home": h.home, "chain-id": chain, "minimum-gas-prices": fmt.Sprintf("%dinj", price), "pruning": "nothing"}
-	h.InjectiveApp = app.NewInjectiveApp(log.NewNopLogger(), d, nil, true, opts, baseapp.SetChainID(chain))
+	options := []func(*baseapp.BaseApp){baseapp.SetChainID(chain)}
+	if h.home == "restart" || h.home == "restored" {
+		store, err := snapshots.NewStore(db.NewMemDB(), h.home+"/snapshots")
+		require.NoError(h.t, err)
+		options = append(options, baseapp.SetSnapshot(store, snapshottypes.NewSnapshotOptions(1000, 1)))
+	}
+	h.InjectiveApp = app.NewInjectiveApp(log.NewNopLogger(), d, nil, true, opts, options...)
 }
 
 func setup(t *testing.T, n int, hybrid, migration bool) *host {

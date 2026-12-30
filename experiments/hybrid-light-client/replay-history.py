@@ -1,6 +1,7 @@
 """Fetch the pinned mainnet distributions and replay both verification paths."""
 import csv
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -24,8 +25,6 @@ def fetch(dest, endpoint):
 
 
 def main(folder):
-    import os
-
     folder.mkdir(parents=True, exist_ok=True)
     with (ROOT / "results/certificates.csv").open() as f:
         for row in csv.DictReader(f):

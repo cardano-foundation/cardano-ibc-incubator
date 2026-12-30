@@ -36,11 +36,11 @@ jobs:
           cache-dependency-path: experiments/hybrid-light-client/simapp/go.sum
       - name: Install Rust and the Wasm target
         run: rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-unknown
-      - name: Build both contracts and run the 08-wasm tests
+      - name: Build all three contracts and run the 08-wasm tests
         run: experiments/hybrid-light-client/run.sh
 
   injective:
-    name: Injective admission, governance migration and restart
+    name: Injective admission, fork migration and state sync
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

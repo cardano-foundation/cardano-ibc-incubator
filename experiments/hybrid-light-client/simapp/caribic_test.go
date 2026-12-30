@@ -188,11 +188,18 @@ func (c caribicHistory) installNext(t *testing.T, a *app, id string, epoch uint6
 	require.NoError(t, a.update(id, next))
 }
 
-// The same client must publish every sampled anchor. The host clock follows
-// the last descendant needed for settlement, including at epoch boundaries.
-func TestCaribicEpochs(t *testing.T) {
-	var c caribicHistory
-	readGzip(t, "testdata/caribic.json.gz", &c)
+type replayStep struct {
+	point       observedPoint
+	Time        time.Time
+	Observation []byte
+	headers     int
+	certify     uint64
+}
+
+// Use identical settlement windows in the v10 and Injective hosts. The
+// host clock follows the latest descendant needed across all windows.
+func (c caribicHistory) steps(t *testing.T, mode string) []replayStep {
+	var steps []replayStep
 	require.Len(t, c.Points, 79) // bootstrap and 78 independently observed checkpoints
 	require.Len(t, c.Blocks, 306)
 	require.Equal(t, uint64(6526), c.Points[0].Height)
@@ -254,6 +261,50 @@ func TestCaribicEpochs(t *testing.T) {
 	require.Equal(t, uint64(6808), last.Height)
 	require.Equal(t, uint64(1), last.State.OCertCounters[poolFive])
 	require.Equal(t, uint64(1), last.State.OCertCounters[poolFour])
+	base := c.Points[0]
+	ready := uint64(bootstrapEpoch)
+	cursor, tail := 0, 0
+	for _, p := range c.Points[1:] {
+		end := int(p.Height - base.Height)
+		require.Greater(t, end, cursor)
+		require.LessOrEqual(t, end+24, len(headers))
+		seen := map[string]bool{}
+		need := end
+		for need < len(headers) && (need-end < 24 || len(seen) < 5) {
+			seen[issuers[need]] = true
+			need++
+		}
+		require.Len(t, seen, 5)
+		tail = max(tail, need)
+		now := c.Genesis.SystemStart.Add(time.Duration(slots[tail-1]+1) * time.Second)
+		blocks := c.Blocks[cursor:end]
+		if mode == "opening" {
+			var compact [][]byte
+			for _, raw := range blocks {
+				opening, err := core.EncodeBlockOpening(raw)
+				require.NoError(t, err)
+				compact = append(compact, opening)
+			}
+			blocks = compact
+		}
+		msg := encode(t, obj{"observe": obj{"blocks": blocks, "headers": headers[end:need]}})
+		step := replayStep{point: p, Time: now, Observation: msg, headers: need - cursor}
+		if slots[need-1]/c.Genesis.EpochLength > ready {
+			step.certify = ready
+			ready++
+		}
+		steps = append(steps, step)
+		cursor = end
+	}
+	require.Equal(t, len(c.Blocks), tail)
+	require.Equal(t, uint64(finalEpoch), ready)
+	require.Equal(t, ready, slots[cursor-1]/c.Genesis.EpochLength)
+	return steps
+}
+
+func TestCaribicEpochs(t *testing.T) {
+	var c caribicHistory
+	readGzip(t, "testdata/caribic.json.gz", &c)
 	for _, mode := range []string{"raw", "opening"} {
 		t.Run(mode, func(t *testing.T) {
 			a := newApp(t)
@@ -264,48 +315,18 @@ func TestCaribicEpochs(t *testing.T) {
 			id := a.create(t, code, base.Height, c.bootstrap(t), make([]byte, 32))
 			require.Equal(t, 1, a.stats.Queries)
 			c.check(t, a, id, base)
-			ready := uint64(bootstrapEpoch)
-			cursor, tail := 0, 0
-			for _, p := range c.Points[1:] {
-				end := int(p.Height - base.Height)
-				require.Greater(t, end, cursor)
-				require.LessOrEqual(t, end+24, len(headers))
-				seen := map[string]bool{}
-				need := end
-				for need < len(headers) && (need-end < 24 || len(seen) < 5) {
-					seen[issuers[need]] = true
-					need++
+			for _, step := range c.steps(t, mode) {
+				a.ctx = a.ctx.WithBlockHeight(a.ctx.BlockHeight() + 1).WithBlockTime(step.Time)
+				require.Equal(t, exported.Active, a.module.Status(a.ctx, id), "before %d", step.point.Height)
+				if step.certify != 0 {
+					c.installNext(t, a, id, step.certify, step.Observation)
 				}
-				require.Len(t, seen, 5)
-				tail = max(tail, need)
-				now := c.Genesis.SystemStart.Add(time.Duration(slots[tail-1]+1) * time.Second)
-				a.ctx = a.ctx.WithBlockHeight(a.ctx.BlockHeight() + 1).WithBlockTime(now)
-				require.Equal(t, exported.Active, a.module.Status(a.ctx, id), "before %d", p.Height)
-				blocks := c.Blocks[cursor:end]
-				if mode == "opening" {
-					var compact [][]byte
-					for _, raw := range blocks {
-						opening, err := core.EncodeBlockOpening(raw)
-						require.NoError(t, err)
-						compact = append(compact, opening)
-					}
-					blocks = compact
-				}
-				msg := encode(t, obj{"observe": obj{"blocks": blocks, "headers": headers[end:need]}})
-				if slots[need-1]/c.Genesis.EpochLength > ready {
-					c.installNext(t, a, id, ready, msg)
-					ready++
-				}
-				require.NoError(t, a.update(id, msg), "height %d", p.Height)
-				require.Equal(t, need-cursor, a.stats.Queries)
-				c.check(t, a, id, p)
-				cursor = end
+				require.NoError(t, a.update(id, step.Observation), "height %d", step.point.Height)
+				require.Equal(t, step.headers, a.stats.Queries)
+				c.check(t, a, id, step.point)
 			}
-			require.Equal(t, len(c.Blocks), tail)
-			require.Equal(t, uint64(finalEpoch), ready)
-			require.Equal(t, ready, slots[cursor-1]/c.Genesis.EpochLength)
 			require.Equal(t, exported.Active, a.module.Status(a.ctx, id))
-			t.Logf("height %d, %d checkpoints, %d headers", base.Height+uint64(cursor), len(c.Points)-1, tail)
+			t.Logf("height %d, %d checkpoints, %d headers", c.Points[len(c.Points)-1].Height, len(c.Points)-1, len(c.Blocks))
 		})
 	}
 }

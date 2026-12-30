@@ -219,7 +219,12 @@ func (f *comparison) packetHistory(t *testing.T, address string) {
 		}
 	}
 	require.Len(t, f.bodies, 6)
-	f.history = f.chain.history(t, bridgeTx(t, f.root, lane), 12, 0)
+	f.setHistory(t, bridgeTx(t, f.root, lane))
+}
+
+func (f *comparison) setHistory(t *testing.T, tx map[uint64]any) {
+	f.history = f.chain.history(t, tx, 12, 0)
+	f.blocks = nil
 	for i, raw := range f.headers {
 		h, err := core.DecodeLedgerHeader(raw)
 		require.NoError(t, err)

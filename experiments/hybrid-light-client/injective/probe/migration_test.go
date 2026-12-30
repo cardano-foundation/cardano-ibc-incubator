@@ -42,19 +42,23 @@ func (h *host) pending(s saved) {
 	require.Equal(t, "9999999800", h.balance("stake").String())
 }
 
-func TestMigration(t *testing.T) {
-	h := setup(t, 12, true, true)
+func (h *host) transfers() saved {
+	t := h.t
 	var timeout ch.Packet
 	require.NoError(t, timeout.Unmarshal(h.f.Timeout))
 	s := saved{Val: h.val, Packets: []ch.Packet{
 		h.fund(1, timeout.TimeoutTimestamp),
 		h.fund(2, uint64(h.now.Add(24*time.Hour).UnixNano())),
 	}}
-	h.certificate()
+	return s
+}
+
+func (h *host) govern(s saved, version string, payload []byte, before func()) saved {
+	t := h.t
 	s.Client = h.client().(*wt.ClientState).Data
-	s.Sum = h.v1
+	s.Sum = h.client().(*wt.ClientState).Checksum
 	h.pending(s)
-	code := read(t, os.Getenv("HYBRID_WASM")+"/v2.wasm")
+	code := read(t, os.Getenv("HYBRID_WASM")+"/"+version+".wasm")
 	var compressed bytes.Buffer
 	w := gzip.NewWriter(&compressed)
 	_, e := w.Write(code)
@@ -62,16 +66,16 @@ func TestMigration(t *testing.T) {
 	require.NoError(t, w.Close())
 	sum := sha256.Sum256(code)
 	require.False(t, wt.HasChecksum(h.context(), sum[:]))
-	_, e = h.IBCWasmKeeper.MigrateContract(h.context(), wt.NewMsgMigrateContract(h.f.Address, h.id, sum[:], []byte("{}")))
+	_, e = h.IBCWasmKeeper.MigrateContract(h.context(), wt.NewMsgMigrateContract(h.f.Address, h.id, sum[:], payload))
 	require.ErrorContains(t, e, "expected")
 	params, e := h.GovKeeper.Params.Get(h.context())
 	require.NoError(t, e)
 	actions := []sdk.Msg{
 		wt.NewMsgStoreCode(h.authority, compressed.Bytes()),
-		wt.NewMsgMigrateContract(h.authority, h.id, sum[:], []byte("{}")),
+		wt.NewMsgMigrateContract(h.authority, h.id, sum[:], payload),
 	}
 	proposal, e := gov.NewMsgSubmitProposal(actions, params.MinDeposit, h.f.Address, "",
-		"Upgrade Cardano client", "Store v2 and migrate the existing client.", false)
+		"Upgrade Cardano client", "Store the new code and migrate the existing client.", false)
 	require.NoError(t, e)
 	h.send("proposal", proposal)
 	h.send("vote", gov.NewMsgVote(signer(), 1, gov.OptionYes, ""))
@@ -79,6 +83,9 @@ func TestMigration(t *testing.T) {
 	require.NoError(t, e)
 	require.Equal(t, gov.StatusVotingPeriod, p.Status)
 	h.pending(s)
+	if before != nil {
+		before()
+	}
 	h.now = p.VotingEndTime.Add(time.Second)
 	h.block()
 	p, e = h.GovKeeper.Proposals.Get(h.context(), 1)
@@ -87,9 +94,18 @@ func TestMigration(t *testing.T) {
 	s.Now = h.now
 	s.Sum = sum[:]
 	h.pending(s)
+	return s
+}
+
+func TestMigration(t *testing.T) {
+	h := setup(t, 12, true, true)
+	s := h.transfers()
+	h.certificate()
+	s = h.govern(s, "v2", []byte("{}"), nil)
 	require.Equal(t, "2", string(h.IBCKeeper.ClientKeeper.ClientStore(h.context(), h.id).Get([]byte("version"))))
-	fmt.Printf("MIGRATED %s %x -> %x, two pending transfers, block %d\n", h.id, h.v1, sum, h.LastBlockHeight())
+	fmt.Printf("MIGRATED %s %x -> %x, two pending transfers, block %d\n", h.id, h.v1, s.Sum, h.LastBlockHeight())
 	s.Height = h.LastBlockHeight()
+	h.saveSnapshot()
 	require.NoError(t, os.WriteFile(h.home+"/pending.json", enc(t, s), 0600))
 }
 
@@ -127,6 +143,11 @@ func TestResume(t *testing.T) {
 	h.submit("stake", false, msg)
 	require.Equal(t, s.Height+1, h.LastBlockHeight())
 	h.update(t, "postMigration", &wt.ClientMessage{Data: h.f.AckUpdate})
+	h.finish(s)
+}
+
+func (h *host) finish(s saved) {
+	t := h.t
 	height := ct.NewHeight(0, 101)
 	require.Equal(t, height, h.client().GetLatestHeight())
 	h.send("ack", ch.NewMsgAcknowledgement(s.Packets[1], h.f.Ack, h.f.AckProof, height, h.f.Address))
@@ -135,4 +156,35 @@ func TestResume(t *testing.T) {
 	h.refund(s.Packets[0], height)
 	require.Equal(t, "9999999900", h.balance("stake").String())
 	fmt.Println("acknowledged 2, refunded 1, both commitments cleared")
+}
+
+// The new signed body is incompatible with v2 even in a complete raw
+// block. Only governance changes the decoder and the activation epoch.
+func TestArbitraryEra(t *testing.T) {
+	h := setup(t, 12, true, false)
+	s := h.transfers()
+	h.prepared()
+	before := h.client()
+	msg := h.message(h.f.Fork)
+	_, _, err := h.Simulate(h.sign(maxGas, msg))
+	require.ErrorContains(t, err, "unexpected header body")
+	require.Equal(t, before, h.client())
+	var old []byte
+	payload := []byte(`{"activation_epoch":8}`)
+	s = h.govern(s, "arbitrary-era", payload, func() {
+		old = h.sign(maxGas, h.message(h.f.AckUpdate))
+		check, e := h.CheckTx(&abci.CheckTxRequest{Tx: old, Type: abci.CHECK_TX_TYPE_CHECK})
+		require.NoError(t, e)
+		require.Zero(t, check.Code, check.Log)
+	})
+	store := h.IBCKeeper.ClientKeeper.ClientStore(h.context(), h.id)
+	require.Nil(t, store.Get([]byte("version")))
+	require.JSONEq(t, `{"schema":3,"activation_epoch":8}`, string(store.Get([]byte("eraSchedule"))))
+	recheck, e := h.CheckTx(&abci.CheckTxRequest{Tx: old, Type: abci.CHECK_TX_TYPE_RECHECK})
+	require.NoError(t, e)
+	require.NotZero(t, recheck.Code)
+	require.Contains(t, recheck.Log, "expected ArbitraryEra header")
+	h.pending(s)
+	h.send("fork", msg)
+	h.finish(s)
 }

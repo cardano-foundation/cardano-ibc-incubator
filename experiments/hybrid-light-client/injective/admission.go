@@ -17,6 +17,13 @@ type admissionHeader struct {
 }
 
 func (h *admissionHeader) load(app *InjectiveApp) error {
+	// Code is outside the SDK's KV stores. Without this extension a new
+	// node restores the client records but cannot run their contract.
+	if manager := app.SnapshotManager(); manager != nil {
+		if err := manager.RegisterExtensions(wasmkeeper.NewWasmSnapshotter(app.CommitMultiStore(), &app.IBCWasmKeeper)); err != nil {
+			return err
+		}
+	}
 	h.height = app.LastBlockHeight()
 	if h.height == 0 {
 		return nil
