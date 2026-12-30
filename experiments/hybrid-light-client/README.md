@@ -6,7 +6,9 @@ The [migration test](simapp/client_test.go) stages block 4 from the [devnet capt
 
 ## What the client verifies
 
-The creator trusts one consistent starting checkpoint. It includes the network schedule, chain point, running nonces, pool registrations, production history, operational certificate counters, stake distribution, Mithril signing anchor and live bridge outputs. The initial stake root checks consistency with the supplied table. The operator must authenticate this starting data independently.
+Both versions require a Mithril certificate at creation. For a checkpoint in epoch `C` the operator supplies a trusted signing key and parameter hash for `C-1`. The contract verifies the certificate from `C-1` and matches the entire pool stake table against the signed root for distribution `C-2`. Only then does it publish the checkpoint and accept the signing key for `C`. A caller-supplied root alone cannot initialize a client.
+
+The operator must independently authenticate the initial signing key and parameters, network schedule, chain point, nonces, pool registrations and VRF keys, production history, operational certificate counters and live bridge outputs. The stake certificate does not authenticate those fields.
 
 A `certificate` authenticates the next signing anchor and stake root. A `stake` message supplies the complete table in pool ID order. The contract reconstructs the Mithril root before using any of those weights. A block that crosses an epoch needs the new table even when the block is only a settlement descendant. Neither message advances the IBC height.
 
@@ -20,7 +22,15 @@ When an `observe` stays in one epoch and every block uses a compact opening with
 
 Raw blocks, disclosed witnesses and epoch crossings use the complete registry. At rollover a pool with at most 0.5% of stake always receives its full share because the credit cap increases by 0.5 percentage points. The contract skips the cap calculation for those pools and reduces stake fractions before doing arbitrary-precision arithmetic.
 
-A `challenge` or `challenge_staged` must establish a conflicting settled history from a retained checkpoint. A `challenge_certificate` must show conflicting signed messages under the same Mithril anchor. Either freezes the client. Recovery through `MigrateClientStore` requires a frozen or expired subject and a newer active substitute with compatible rules, checksum and counters. It invalidates old proofs and restarts proof delays. A `prune` message releases an expired or discarded checkpoint and any registry or epoch data it was the last to reference.
+A `challenge` or `challenge_staged` must establish a conflicting settled history from a retained checkpoint. A `challenge_certificate` must show conflicting signed messages under the same Mithril anchor. Either freezes the client. The signing context for each table stays available for challenges until its last checkpoint is pruned. This includes the bootstrap table. Recovery through `MigrateClientStore` requires a frozen or expired subject and a newer active substitute with compatible rules, checksum and counters. It invalidates old proofs and restarts proof delays. A `prune` message releases an expired or discarded checkpoint and any registry or epoch data it was the last to reference.
+
+## Correctness checks
+
+The [mainnet bootstrap test](simapp/bootstrap_test.go) pins the epoch 660 certificate as the source of its trusted test key. It checks all 2,671 entries of distribution 659, rejects a change of one lovelace and uses the authenticated successor to verify certificate 661. The remaining checkpoint fields are local fixtures.
+
+The [node replay](simapp/reference_node_test.go) checks 90 successive devnet blocks in both raw and compact form against a [`cardano-node` 9.1.0 capture](../../cosmos/cardano-probabilistic-light-client-core/testdata/praos_nonce_node.json.gz). It checks every height, slot and hash plus all five nonce fields and the operational certificate counter at the 81 sampled updates. The capture spans three epoch boundaries but has only one producer. The test uses locally signed stake tables and starts a new window from a recorded checkpoint in each epoch. It checks that the single producer cannot settle the chain.
+
+The [settlement tests](simapp/settlement_test.go) use 10,000 units of stake so each unit is one basis point. They vary depth, producer count, stake, the 50 basis point growth allowance, registration age and production history around the cutoffs. The [rejection tests](simapp/rejection_test.go) compare the stored client data before and after invalid updates. A valid retry must still extend and settle the original candidate.
 
 ## Reproduce
 
@@ -36,25 +46,25 @@ rustup toolchain install 1.85.0 --profile minimal --target wasm32-unknown-unknow
 
 ## Signed transactions against native Go
 
-The [comparison](simapp/comparison_test.go) runs the repository's [native v10 adapter](../../cosmos/cardano-probabilistic-light-client-v10) and the hybrid client on separate copies of ibc-go's local app. Each starts from the same trusted checkpoint. Both must publish the expected height, hash, timestamp, epoch and host root. They must accept the same packet proofs and reject a wrong value and a wrong path. An ICS-20 receive must credit the recipient and a timeout must refund an escrowed transfer.
+The [comparison](simapp/comparison_test.go) runs the repository's [native v10 adapter](../../cosmos/cardano-probabilistic-light-client-v10) and the hybrid client on separate copies of ibc-go's local app. Both start from the same checkpoint and verify the same bootstrap certificate. Both must publish the expected height, hash, timestamp, epoch and host root. They must accept the same packet proofs and reject a wrong value and a wrong path. An ICS-20 receive must credit the recipient and a timeout must refund an escrowed transfer.
 
 Each pair lists **native Go / hybrid**. Block updates include every transaction through publication of a usable proof height. The block and packet rows use 5,376 pools. The mainnet certificates are independent updates. Go receives the original certificate JSON. The hybrid client receives the signed fields and a compressed signature.
 
 | Workload | Txs | Gas (millions) | Fee (`stake`) | Fee change | Execution (ms) |
 |---|---:|---:|---:|---:|---:|
-| One empty block | 5 / 1 | 11.259 / 7.575 | 337,789 / 227,241 | -32.7% | 21.4 / 26.7 |
-| One mainnet body | 5 / 1 | 12.433 / 7.722 | 372,989 / 231,672 | -37.9% | 22.0 / 30.7 |
-| Four bodies | 5 / 1 | 15.576 / 8.453 | 467,287 / 253,594 | -45.7% | 25.2 / 33.8 |
-| One large body | 5 / 1 | 15.004 / 8.053 | 450,144 / 241,588 | -46.3% | 23.2 / 39.4 |
-| Epoch transition | 91 / 3 | 193.811 / 21.868 | 5,814,536 / 656,040 | -88.7% | 400.6 / 421.8 |
-| ICS-20 receive | 1 / 1 | 0.186 / 0.205 | 5,584 / 6,148 | +10.1% | 1.2 / 1.9 |
-| ICS-20 timeout | 1 / 1 | 0.132 / 0.156 | 3,970 / 4,674 | +17.7% | 0.9 / 1.6 |
-| Mithril 661 | 1 / 1 | 12.870 / 12.079 | 386,107 / 362,383 | -6.1% | 78.3 / 91.9 |
-| Mithril 671 | 1 / 1 | 13.507 / 12.583 | 405,226 / 377,491 | -6.8% | 85.7 / 99.9 |
+| One empty block | 5 / 1 | 11.257 / 7.574 | 337,713 / 227,221 | -32.7% | 23.2 / 27.2 |
+| One mainnet body | 5 / 1 | 12.430 / 7.722 | 372,913 / 231,653 | -37.9% | 22.2 / 31.3 |
+| Four bodies | 5 / 1 | 15.573 / 8.452 | 467,211 / 253,574 | -45.7% | 27.2 / 34.3 |
+| One large body | 5 / 1 | 15.002 / 8.052 | 450,069 / 241,567 | -46.3% | 33.3 / 40.1 |
+| Epoch transition | 91 / 3 | 193.690 / 21.762 | 5,810,896 / 652,854 | -88.8% | 541.7 / 422.0 |
+| ICS-20 receive | 1 / 1 | 0.186 / 0.205 | 5,582 / 6,142 | +10.0% | 1.2 / 1.9 |
+| ICS-20 timeout | 1 / 1 | 0.132 / 0.155 | 3,967 / 4,667 | +17.6% | 1.1 / 1.7 |
+| Mithril 661 | 1 / 1 | 12.870 / 12.079 | 386,107 / 362,384 | -6.1% | 75.2 / 88.1 |
+| Mithril 671 | 1 / 1 | 13.507 / 12.583 | 405,226 / 377,486 | -6.8% | 86.0 / 94.5 |
 
-The receive includes a membership proof that cost 15,683 / 27,990 gas on its own. The timeout includes a non-membership proof that cost 15,683 / 26,261 gas on its own.
+The receive includes a membership proof that cost 15,647 / 27,879 gas on its own. The timeout includes a non-membership proof that cost 15,647 / 26,151 gas on its own.
 
-The hybrid one-block median was 23.2 ms at 12 pools, 28.2 ms at 2,500 and 30.7 ms at 5,376. [Before indexing](https://github.com/cardano-foundation/cardano-ibc-incubator/blob/e05f501c54a3920ff21e0bfafe4456aba056df8c/experiments/hybrid-light-client/results/transactions.json) the 5,376-pool case took 157.4 ms and used 10.214 million gas. The new run spent 3.98 ms per million gas for that update against 1.77 ms in Go. For an epoch transition the figures were 19.29 and 2.07 ms. Lower fees alone do not establish that validators can process a full block within the partner chain's time budget.
+The hybrid one-block median was 23.9 ms at 12 pools, 28.2 ms at 2,500 and 31.3 ms at 5,376. [Before indexing](https://github.com/cardano-foundation/cardano-ibc-incubator/blob/e05f501c54a3920ff21e0bfafe4456aba056df8c/experiments/hybrid-light-client/results/transactions.json) the 5,376-pool case took 157.4 ms and used 10.214 million gas. The new run spent 4.05 ms per million gas for that update against 1.78 ms in Go. For an epoch transition the figures were 19.39 and 2.80 ms. Lower fees alone do not establish that validators can process a full block within the partner chain's time budget.
 
 Both clients check the same compact bodies and 24 signed descendants per update. The [fixture](simapp/comparison_fixture_test.go) uses 12 signing pools, a `1/20` active slot coefficient and synthetic headers. The one-block case reuses the body of mainnet block 7,981,223. The four-block case uses [Pallas](../../scripts/benchmarks/cardano-block-openings/README.md) bodies `babbage4` through `babbage7`. The large case uses `babbage9`. These bodies exercise decoding and state tracking on the synthetic chain. They do not form a continuous mainnet history.
 
@@ -70,28 +80,28 @@ The [app](simapp/comparison_app_test.go) requests 120% of simulated gas. At `0.0
 
 | Registered pools | Create | Install certified table | Cross epoch | Next update |
 |---:|---:|---:|---:|---:|
-| 12 | 0.19 | 0.12 | 6.35 | 5.31 |
-| 2,500 | 6.58 | 2.97 | 9.02 | 7.39 |
-| 5,376 | 13.96 | 6.26 | 12.12 | 9.82 |
+| 12 | 0.67 | 0.12 | 6.36 | 5.31 |
+| 2,500 | 7.03 | 2.96 | 9.02 | 7.39 |
+| 5,376 | 14.35 | 6.25 | 12.12 | 9.81 |
 
-Each call runs under the core's 26 million gas work budget. The capacity fixture uses synthetic stake, stable VRF bindings and an active slot coefficient of one. A separate signed chain uses `1/20` with slots independently selected by Go. The 5,376-pool bootstrap was about 641 KB before transaction framing. These measurements exclude admission, relaying and block inclusion. They do not establish mainnet feasibility or Injective fees.
+Each call runs under the core's 26 million gas work budget. The capacity fixture uses synthetic stake, stable VRF bindings and an active slot coefficient of one. A separate signed chain uses `1/20` with slots independently selected by Go. The 5,376-pool bootstrap was 643,447 bytes before transaction framing. It used a small synthetic certificate. The separate 2,671-pool bootstrap with the mainnet certificate used 16.81 million gas and sent 40,511 bytes to the host. These measurements exclude admission, relaying and block inclusion. They do not establish mainnet feasibility or Injective fees.
 
 The following medians are milliseconds over 100 trials after warmup on an Apple M5 with `GOMAXPROCS=1`. The harness rotates the order and discards each trial's writes. The block rows measure staging one captured block. The certificate rows measure a signing-anchor transition. The native control checks the individual input directly. Wasm also loads client state and follows authenticated transactions. The workloads differ, so the timing ratio cannot isolate VM overhead.
 
 | Workload | Native verify | Wasm verify | Keeper update | Update gas | Go query bytes |
 |---|---:|---:|---:|---:|---:|
-| Mainnet 7,981,223 | 0.469 | 3.396 | 7.873 | 413,832 | 1,824 |
-| Same block, opening | 0.965 | 2.851 | 6.450 | 404,663 | 1,824 |
-| Preprod 5,183,974 | 1.028 | 7.981 | 18.369 | 472,147 | 1,825 |
-| Same block, opening | 1.502 | 3.797 | 9.062 | 415,702 | 1,825 |
-| Mithril 661 | 103.202 | 109.676 | 114.976 | 11,476,351 | 41,147 |
-| Mithril 671 | 112.236 | 117.029 | 126.103 | 11,909,535 | 46,431 |
+| Mainnet 7,981,223 | 0.455 | 3.339 | 7.678 | 413,832 | 1,824 |
+| Same block, opening | 0.880 | 2.747 | 6.127 | 404,663 | 1,824 |
+| Preprod 5,183,974 | 1.008 | 7.887 | 18.141 | 472,147 | 1,825 |
+| Same block, opening | 1.286 | 3.636 | 8.210 | 415,702 | 1,825 |
+| Mithril 661 | 105.061 | 110.378 | 115.917 | 11,476,365 | 41,147 |
+| Mithril 671 | 119.854 | 125.695 | 140.107 | 11,909,382 | 46,431 |
 
 The keeper calls `VerifyClientMessage` before classification and state application. The read-only verification query cannot persist its result. The contract replays the transition during application without repeating the native signature queries. Epoch 660 supplies the signing anchor for 661. Epoch 671 is an independent pinned vector.
 
 ## Limits
 
-This is an experiment. The continuous history test uses synthetic headers and certificates. The captured mainnet blocks and certificates are separate fixtures. Production needs differential replay against the native client across real epoch boundaries and transfers, acknowledgements and timeouts with a migration in flight.
+The multi-producer settlement tests use synthetic headers and certificates. The captured mainnet blocks and certificates are separate fixtures. We still need a continuous multi-producer history with independently recorded stake, registrations, retirements and key rotations across an epoch boundary. Live transfers, acknowledgements and timeouts with a migration in flight also remain untested.
 
 The client uses a fixed epoch schedule. It limits each operation to 900,000 message bytes and each observation to 97 bodies and 128 headers including the bodies. All settlement headers must fit in one call. The single candidate can be displaced by competing updates. Test worst-case body sizes, changes to many pool registrations, contention and storage growth before deployment.
 
@@ -99,9 +109,9 @@ The original epoch 661 query needed 92,838 bytes. The VM accepts 65,536. The con
 
 The [pinned Injective build](../../tests/injective-probabilistic-lifecycle/prepare.sh) uses an [IBC v8 fork](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/go.mod#L343). Its [app](https://github.com/InjectiveFoundation/injective-core/blob/6632cef271f7482f39f9c5d4b085adc1370e8b7e/injective-chain/app/app.go#L1402) wires ordinary CosmWasm. It would need a compatible `08-wasm` host and the crypto queries first.
 
-The largest hybrid gas request was 15,099,606 for the epoch 671 certificate in the local app. The [recorded Injective testnet limit](../../tests/injective-probabilistic-lifecycle/evidence/network-snapshot/capture.json) was 75 million gas per transaction at height 143,753,794. This comparison only checks the size of the request. We have not run or calibrated the client on Injective.
+The largest hybrid gas request was 15,099,423 for the epoch 671 certificate in the local app. The [recorded Injective testnet limit](../../tests/injective-probabilistic-lifecycle/evidence/network-snapshot/capture.json) was 75 million gas per transaction at height 143,753,794. This comparison only checks the size of the request. We have not run or calibrated the client on Injective.
 
-The migration test uses the same indexed storage format in both contracts. Test clients from before the index was added need to be recreated. The test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
+The migration test uses the same indexed storage format in both contracts. Recreate test clients from builds that predate certified bootstrap. Certificate records are now indexed by the epoch that uses the stake. The test checks the configured authority and rejects unauthorized calls. Whoever controls that authority can replace the verification rules. Delegating it would put the delegate in the bridge's trust model. This experiment grants no permissions on any chain.
 
 ## Before production
 
