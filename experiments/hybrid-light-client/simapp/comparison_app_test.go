@@ -165,6 +165,7 @@ type cost struct {
 	Fee          int64
 	FinalizeUS   int64
 	MaxTxGas     uint64
+	MaxGasWanted uint64
 	ProofUS      int64
 	CheckUS      int64
 }
@@ -205,6 +206,9 @@ func (h *host) send(t *testing.T, total *cost, msgs ...sdk.Msg) {
 	require.Len(t, result.TxResults, 1)
 	r := result.TxResults[0]
 	require.Zero(t, r.Code, "%s", r.Log)
+	require.Equal(t, int64(limit), admission.GasWanted)
+	require.Equal(t, int64(limit), r.GasWanted)
+	total.MaxGasWanted = max(total.MaxGasWanted, limit)
 	total.MaxTxGas = max(total.MaxTxGas, uint64(r.GasUsed))
 	refund := int64(0)
 	if _, ok := msgs[0].(*ch.MsgTimeout); ok {

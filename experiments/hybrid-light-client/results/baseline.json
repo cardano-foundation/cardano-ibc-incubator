@@ -1,6 +1,6 @@
 {
   "arch": "arm64",
-  "contract_sha256": "5e1a0720f5e11d5183ea41a7fd6ce1a34ebc04ac1cf9e27d012ffcf36796725f",
+  "contract_sha256": "2261264e0ca4ace388bbdc9fa502c223667e749cd03d8935b9b28865b99413f5",
   "go": "go1.26.11",
   "gomaxprocs": 1,
   "os": "darwin",
@@ -15,24 +15,24 @@
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 497088,
-        "P50us": 426,
-        "P95us": 469
+        "P50us": 469,
+        "P95us": 503
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 1824,
         "QueryGas": 201824,
-        "Gas": 243434,
-        "P50us": 3336,
-        "P95us": 3437
+        "Gas": 243575,
+        "P50us": 3396,
+        "P95us": 3587
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 1824,
         "QueryGas": 201824,
-        "Gas": 413549,
-        "P50us": 7644,
-        "P95us": 7992
+        "Gas": 413832,
+        "P50us": 7873,
+        "P95us": 8183
       }
     },
     {
@@ -44,24 +44,24 @@
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 1403160,
-        "P50us": 801,
-        "P95us": 942
+        "P50us": 965,
+        "P95us": 1705
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 1824,
         "QueryGas": 201824,
-        "Gas": 240041,
-        "P50us": 2737,
-        "P95us": 2783
+        "Gas": 240183,
+        "P50us": 2851,
+        "P95us": 3587
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 1824,
         "QueryGas": 201824,
-        "Gas": 404379,
-        "P50us": 6084,
-        "P95us": 6662
+        "Gas": 404663,
+        "P50us": 6450,
+        "P95us": 8460
       }
     },
     {
@@ -73,24 +73,24 @@
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 920880,
-        "P50us": 966,
-        "P95us": 1291
+        "P50us": 1028,
+        "P95us": 1101
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 1825,
         "QueryGas": 201825,
-        "Gas": 268303,
-        "P50us": 7852,
-        "P95us": 8016
+        "Gas": 268450,
+        "P50us": 7981,
+        "P95us": 22355
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 1825,
         "QueryGas": 201825,
-        "Gas": 471847,
-        "P50us": 17960,
-        "P95us": 18141
+        "Gas": 472147,
+        "P50us": 18369,
+        "P95us": 34370
       }
     },
     {
@@ -102,24 +102,24 @@
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 2073592,
-        "P50us": 1135,
-        "P95us": 1299
+        "P50us": 1502,
+        "P95us": 2316
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 1825,
         "QueryGas": 201825,
-        "Gas": 244529,
-        "P50us": 3628,
-        "P95us": 4008
+        "Gas": 244686,
+        "P50us": 3797,
+        "P95us": 6485
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 1825,
         "QueryGas": 201825,
-        "Gas": 415409,
-        "P50us": 8182,
-        "P95us": 8549
+        "Gas": 415702,
+        "P50us": 9062,
+        "P95us": 23909
       }
     },
     {
@@ -131,24 +131,24 @@
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 11298192,
-        "P50us": 70413,
-        "P95us": 78089
+        "P50us": 103202,
+        "P95us": 203850
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 41147,
         "QueryGas": 11277951,
         "Gas": 11319565,
-        "P50us": 76234,
-        "P95us": 82420
+        "P50us": 109676,
+        "P95us": 193004
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 41147,
         "QueryGas": 11277951,
         "Gas": 11476351,
-        "P50us": 82387,
-        "P95us": 87073
+        "P50us": 114976,
+        "P95us": 209041
       }
     },
     {
@@ -160,24 +160,24 @@
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 11728403,
-        "P50us": 74427,
-        "P95us": 82914
+        "P50us": 112236,
+        "P95us": 219993
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 46431,
         "QueryGas": 11704117,
         "Gas": 11748974,
-        "P50us": 80465,
-        "P95us": 91104
+        "P50us": 117029,
+        "P95us": 207888
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 46431,
         "QueryGas": 11704117,
         "Gas": 11909535,
-        "P50us": 87064,
-        "P95us": 100596
+        "P50us": 126103,
+        "P95us": 241196
       }
     }
   ]

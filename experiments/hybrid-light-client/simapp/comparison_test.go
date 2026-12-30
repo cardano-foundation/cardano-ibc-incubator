@@ -213,6 +213,7 @@ func (c *cost) add(d cost) {
 	c.FinalizeUS += d.FinalizeUS
 	c.CheckUS += d.CheckUS
 	c.MaxTxGas = max(c.MaxTxGas, d.MaxTxGas)
+	c.MaxGasWanted = max(c.MaxGasWanted, d.MaxGasWanted)
 }
 
 // A trial replays a complete history on a fresh app. Gas, fees and signed
