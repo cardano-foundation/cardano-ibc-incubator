@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 v2 = []
 
 [dependencies]
-cosmwasm-std = { version = "2.2", default-features = false, features = ["std"] }
+cosmwasm-std = { version = "2.2", default-features = false, features = ["std", "iterator"] }
 serde = { version = "1", features = ["derive"] }
 minicbor = { version = "0.26", features = ["alloc"] }
 blake2 = "0.10"

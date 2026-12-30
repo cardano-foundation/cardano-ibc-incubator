@@ -53,6 +53,7 @@ pub struct Instantiate {
 #[serde(rename_all = "snake_case")]
 pub enum Query {
     Status {},
+    ExportMetadata {},
     TimestampAtHeight { height: store::Height },
     VerifyClientMessage { client_message: Binary },
     CheckForMisbehaviour { client_message: Binary },
@@ -104,10 +105,34 @@ pub fn instantiate(
     Ok(Response::new())
 }
 
+#[derive(Serialize)]
+struct Metadata {
+    key: Binary,
+    value: Binary,
+}
+
+#[derive(Serialize)]
+struct Export {
+    genesis_metadata: Vec<Metadata>,
+}
+
 #[entry_point]
 pub fn query(deps: Deps<Crypto>, env: Env, msg: Query) -> StdResult<Binary> {
     let (mut c, _) = store::load(deps.storage, "")?;
     match msg {
+        Query::ExportMetadata {} => {
+            // IBC v8 exports the client and consensus records separately.
+            let genesis_metadata = deps
+                .storage
+                .range(None, None, cosmwasm_std::Order::Ascending)
+                .filter(|(key, _)| key != b"clientState" && !key.starts_with(b"consensusStates/"))
+                .map(|(key, value)| Metadata {
+                    key: Binary::from(key),
+                    value: Binary::from(value),
+                })
+                .collect();
+            to_json_binary(&Export { genesis_metadata })
+        }
         Query::Status {} => {
             let status = if c.frozen {
                 "Frozen"
