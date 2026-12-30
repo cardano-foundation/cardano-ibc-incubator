@@ -157,10 +157,12 @@ impl Table {
         Ok(Self { amounts, total })
     }
     fn share(&self, id: &Binary) -> BigRational {
-        BigRational::new(
-            self.amounts.get(id).copied().unwrap_or(0).into(),
-            self.total.into(),
-        )
+        self.fraction(self.amounts.get(id).copied().unwrap_or(0))
+    }
+    fn fraction(&self, amount: u64) -> BigRational {
+        // Both operands fit in u64. Reduce before widening for settlement math.
+        let divisor = num_integer::Integer::gcd(&amount, &self.total);
+        BigRational::new_raw((amount / divisor).into(), (self.total / divisor).into())
     }
 }
 fn merge(left: &[u8], right: &[u8]) -> Vec<u8> {
@@ -190,6 +192,9 @@ pub struct Nonce {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Snapshot {
+    // Present only during a direct update which cannot change pool bindings.
+    #[serde(skip)]
+    pub source: Option<std::rc::Rc<crate::registry::Source>>,
     // Only the authenticated prefix through this anchor can prove a fork.
     pub path: Vec<Binary>,
     pub point: Point,
@@ -301,9 +306,9 @@ impl Bootstrap {
             check(pools.insert(id, pool).is_none(), "duplicate pool")?;
         }
         let table = Table::build(stake, &self.stake_root)?;
-        for id in table.amounts.keys() {
+        for (id, amount) in &table.amounts {
             let p = pools.entry(id.clone()).or_default();
-            p.credit = Some(table.share(id));
+            p.credit = Some(table.fraction(*amount));
         }
         check(pools.len() <= 65536, "pool registry capacity")?;
         let client = Client {
@@ -318,6 +323,7 @@ impl Bootstrap {
         Ok((
             client,
             Snapshot {
+                source: None,
                 path: Vec::new(),
                 point: self.point,
                 nonce: self.nonce,
@@ -345,14 +351,23 @@ impl Snapshot {
             self.point.epoch.checked_add(1) == Some(epoch),
             "non-adjacent epoch",
         )?;
+        check(
+            self.source.is_none(),
+            "epoch transition requires full registry",
+        )?;
         for (id, p) in &mut self.pools {
-            let cap = p
-                .credit
-                .take()
-                .unwrap_or_else(|| BigRational::from_integer(0.into()))
-                + BigRational::new(1.into(), 200.into());
-            if self.table.amounts.contains_key(id) {
-                p.credit = Some(cap.min(self.table.share(id)))
+            let old = p.credit.take();
+            if let Some(amount) = self.table.amounts.get(id) {
+                let share = self.table.fraction(*amount);
+                // With nonnegative prior credit, a share at or below the
+                // 1/200 increment always qualifies for the entire share.
+                p.credit = Some(if *amount <= self.table.total / 200 {
+                    share
+                } else {
+                    let cap = old.unwrap_or_else(|| BigRational::from_integer(0.into()))
+                        + BigRational::new(1.into(), 200.into());
+                    share.min(cap)
+                });
             }
             p.history = ((p.history << 1) | u8::from(p.produced)) & 31;
             p.produced = false;

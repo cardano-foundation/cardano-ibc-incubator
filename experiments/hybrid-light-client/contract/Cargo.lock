@@ -604,6 +604,7 @@ dependencies = [
  "hex",
  "minicbor",
  "num-bigint",
+ "num-integer",
  "num-rational",
  "prost",
  "serde",

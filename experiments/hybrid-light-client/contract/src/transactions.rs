@@ -100,7 +100,7 @@ fn inputs(raw: Raw) -> StdResult<BTreeSet<Out>> {
     Ok(result)
 }
 
-fn policy<'a>(raw: Raw<'a>, id: &Binary) -> StdResult<BTreeMap<Binary, i64>> {
+fn policy(raw: Raw<'_>, id: &Binary) -> StdResult<BTreeMap<Binary, i64>> {
     let mut items = BTreeMap::new();
     for (p, v) in map(raw)? {
         if bytes(p)? != id.as_slice() {
@@ -254,6 +254,10 @@ fn certificates(
         let id = Binary::from(bytes(f[1])?);
         check(id.len() == 28, "invalid pool key")?;
         required.insert(id.clone());
+        check(
+            s.source.is_none(),
+            "pool certificate requires full registry",
+        )?;
         let p = s.pools.entry(id).or_default();
         if kind == 4 {
             let epoch = uint(f[2])?;

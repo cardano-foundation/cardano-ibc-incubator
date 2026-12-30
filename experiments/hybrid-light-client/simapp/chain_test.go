@@ -429,7 +429,8 @@ func TestMainnetLeaderCoefficient(t *testing.T) {
 func TestPoolCertificates(t *testing.T) {
 	f := signedChain(t)
 	a := newApp(t)
-	id := a.create(t, a.store(t, "v2"), 100, f.initial, make([]byte, 32))
+	code := a.store(t, "v2")
+	id := a.create(t, code, 100, f.initial, make([]byte, 32))
 	f.install(t, a, id)
 	operator, owner := f.pools[0].cold, f.pools[1].cold
 	poolID := func(key ed25519.PrivateKey) []byte {
@@ -448,11 +449,27 @@ func TestPoolCertificates(t *testing.T) {
 	compact := []any{1, fields[0], fields[1], hash(fields[2]), hash(fields[3]), fields[4]}
 	require.ErrorContains(t, a.update(id, stage(t, marshal(t, compact))), "missing pool witnesses")
 	compact[3] = fields[2]
+	registrationBlock := h.blocks[0]
 	h.blocks[0] = marshal(t, compact)
 	require.NoError(t, a.update(id, h.observe(t, 0, 1)))
 	// New VRF bindings take effect through register, mark and effective
 	// views. The old key still has to verify immediately after rollover.
 	require.NoError(t, a.update(id, h.observe(t, 1, 6)))
+
+	// A certificate in a later same-epoch block also needs a full
+	// registry. A digest with the correct commitment cannot authorize it.
+	f.bodies = map[int][]byte{6: registrationBlock}
+	h = f.history(t, nil, 12, 1)
+	id = a.create(t, code, 100, f.initial, make([]byte, 32))
+	f.install(t, a, id)
+	require.NoError(t, a.update(id, h.observe(t, 0, 6)))
+	require.NoError(t, cbor.Unmarshal(h.blocks[6], &fields))
+	compact = []any{1, fields[0], fields[1], hash(fields[2]), hash(fields[3]), fields[4]}
+	h.blocks[6] = marshal(t, compact)
+	require.ErrorContains(t, a.update(id, h.observe(t, 6, 7)), "pool certificate requires full registry")
+	compact[3] = fields[2]
+	h.blocks[6] = marshal(t, compact)
+	require.NoError(t, a.update(id, h.observe(t, 6, 7)))
 }
 
 func TestSettlementNeedsEstablishedProducers(t *testing.T) {

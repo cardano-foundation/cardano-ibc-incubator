@@ -96,7 +96,11 @@ pub struct Replay<'a> {
     pub verify: bool,
 }
 impl Replay<'_> {
-    fn next(&self, epoch: u64) -> StdResult<Option<Table>> {
+    fn next(&self, state: &Snapshot) -> StdResult<Option<Table>> {
+        if state.source.is_some() {
+            return Ok(None);
+        }
+        let epoch = state.point.epoch;
         let c = self.client;
         if epoch < c.head.epoch || (epoch == c.head.epoch && c.next_ready) {
             return Ok(Some(store::read(self.deps.storage, &table_key(c, epoch))?));
@@ -114,7 +118,7 @@ impl Replay<'_> {
             !blocks.is_empty() && state.path.len() + blocks.len() <= 97,
             "invalid anchor batch",
         )?;
-        let mut next = self.next(state.point.epoch)?;
+        let mut next = self.next(state)?;
         for raw in blocks {
             blocks::advance(self, state, &raw, false, &mut next)?;
             state.path.push(state.point.hash.clone());
@@ -133,7 +137,7 @@ impl Replay<'_> {
             "wrong staged anchor",
         )?;
         store::record(self.deps.storage, "", self.client, p.base)?;
-        store::load_registry(self.deps.storage, "", "pending", &mut p.snapshot)?;
+        store::load_registry(self.deps.storage, "", "pending", &mut p.snapshot, None)?;
         Ok(p)
     }
     fn conflict(&self, base: u64, snap: &Snapshot, headers: Vec<Binary>) -> StdResult<Change> {
@@ -154,19 +158,67 @@ impl Replay<'_> {
         self.settle(snap, headers)?;
         Ok(Change::Freeze)
     }
+    fn observe(&self, blocks: Vec<Binary>, headers: Vec<Binary>) -> StdResult<Snapshot> {
+        check((1..=97).contains(&blocks.len()), "invalid anchor batch")?;
+        check_depth(blocks.len(), headers.len())?;
+        let c = self.client;
+        let selected = blocks::selected(c, &blocks, &headers)?;
+        let mut snap =
+            store::snapshot_for(self.deps.storage, "", c, c.head.height, selected.as_ref())?;
+        snap.path.clear();
+        self.extend(&mut snap, blocks)?;
+        self.settle(&snap, headers)?;
+        Ok(snap)
+    }
     fn settle(&self, anchor: &Snapshot, headers: Vec<Binary>) -> StdResult<()> {
-        check(
-            headers.len() >= 24 && headers.len() + anchor.path.len() <= 128,
-            "insufficient or excessive settlement depth",
-        )?;
-        let mut tail = anchor.clone();
-        let mut next = self.next(anchor.point.epoch)?;
+        check_depth(anchor.path.len(), headers.len())?;
+        let mut next = self.next(anchor)?;
+        // A partial snapshot already contains only required producers.
+        // Across an epoch boundary every pool must be rolled forward.
+        let mut tail = if next.is_some() || anchor.source.is_some() {
+            anchor.clone()
+        } else {
+            let mut state = Snapshot {
+                source: None,
+                path: vec![],
+                point: anchor.point.clone(),
+                nonce: anchor.nonce.clone(),
+                pools: Default::default(),
+                table: Table {
+                    amounts: Default::default(),
+                    total: anchor.table.total,
+                },
+                bridge: anchor.bridge.clone(),
+            };
+            for raw in &headers {
+                let (id, _) = blocks::producer(raw)?;
+                if state.pools.contains_key(&id) {
+                    continue;
+                }
+                let pool = anchor
+                    .pools
+                    .get(&id)
+                    .ok_or_else(|| invalid("unknown producer"))?;
+                state.pools.insert(id.clone(), pool.clone());
+                if let Some(amount) = anchor.table.amounts.get(&id) {
+                    state.table.amounts.insert(id, *amount);
+                }
+            }
+            state
+        };
         let mut producers = BTreeSet::new();
         for raw in headers {
             producers.insert(blocks::advance(self, &mut tail, &raw, true, &mut next)?);
         }
         anchor.settled(&self.client.rules, producers, &tail)
     }
+}
+
+fn check_depth(blocks: usize, headers: usize) -> StdResult<()> {
+    check(
+        headers >= 24 && headers + blocks <= 128,
+        "insufficient or excessive settlement depth",
+    )
 }
 
 // VerifyClientMessage and sudo execute the same deterministic transition. The
@@ -251,11 +303,7 @@ pub fn prepare(
             replay.settle(&pending.snapshot, headers)?;
             Change::Commit(pending.snapshot)
         }
-        Update::Observe { blocks, headers } => {
-            let snap = replay.anchor(c.head.height, blocks)?;
-            replay.settle(&snap, headers)?;
-            Change::Commit(snap)
-        }
+        Update::Observe { blocks, headers } => Change::Commit(replay.observe(blocks, headers)?),
         Update::Challenge {
             base,
             blocks,

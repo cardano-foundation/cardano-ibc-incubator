@@ -19,6 +19,7 @@ blake2 = "0.10"
 sha2 = "0.10"
 bech32 = "0.11"
 num-bigint = "0.4"
+num-integer = "0.1"
 num-rational = "0.4"
 time = { version = "=0.3.41", default-features = false }
 hex = "0.4"

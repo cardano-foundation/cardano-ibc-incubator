@@ -1,11 +1,14 @@
 // The host reads protobuf Any values at the standard ICS-02 client store keys.
 use super::{
-    check, invalid,
+    check, invalid, registry,
     state::{Client as State, Point, Snapshot},
 };
-use cosmwasm_std::{from_json, from_msgpack, to_json_vec, to_msgpack_vec, Env, StdResult, Storage};
+use cosmwasm_std::{
+    from_json, from_msgpack, to_json_vec, to_msgpack_vec, Binary, Env, StdResult, Storage,
+};
 use prost::Message;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Message)]
 struct Any {
@@ -173,9 +176,19 @@ pub fn clear(s: &mut dyn Storage, k: &str) -> StdResult<()> {
     replace(s, k, &[])
 }
 pub fn snapshot(s: &dyn Storage, prefix: &str, c: &State, h: u64) -> StdResult<Snapshot> {
+    snapshot_for(s, prefix, c, h, None)
+}
+
+pub fn snapshot_for(
+    s: &dyn Storage,
+    prefix: &str,
+    c: &State,
+    h: u64,
+    selected: Option<&BTreeSet<Binary>>,
+) -> StdResult<Snapshot> {
     let rec = record(s, prefix, c, h)?;
     let mut snap: Snapshot = read(s, &format!("{prefix}snapshot/{h}"))?;
-    load_registry(s, prefix, &format!("snapshot/{h}"), &mut snap)?;
+    load_registry(s, prefix, &format!("snapshot/{h}"), &mut snap, selected)?;
     check(
         snap.point == rec.point && snap.bridge.root == rec.root,
         "checkpoint mismatch",
@@ -238,11 +251,20 @@ pub fn load_registry(
     prefix: &str,
     key: &str,
     snap: &mut Snapshot,
+    selected: Option<&BTreeSet<Binary>>,
 ) -> StdResult<()> {
     let id = get(s, &format!("{prefix}{key}/bindings"))?;
-    let keys = read_bytes(s, &registry_name(prefix, &id))?;
+    let name = registry_name(prefix, &id);
+    let index = from_msgpack(get(s, &name)?)?;
     let data = read_bytes(s, &format!("{prefix}{key}/rows"))?;
-    crate::registry::unpack(&keys, &data, snap)
+    registry::unpack(
+        &index,
+        |i| get(s, &format!("{name}/{i}")),
+        id,
+        data,
+        snap,
+        selected,
+    )
 }
 
 pub fn save_registry(
@@ -251,12 +273,25 @@ pub fn save_registry(
     key: &str,
     snap: &Snapshot,
 ) -> StdResult<()> {
-    let (keys, data) = crate::registry::pack(snap)?;
-    let id = crate::blocks::hash(&keys);
-    let name = registry_name(prefix, &id);
-    if retain(s, &format!("{name}/refs"))? {
-        replace(s, &name, &keys)?;
-    }
+    let (id, data) = if let Some(source) = &snap.source {
+        let name = registry_name(prefix, &source.binding);
+        check(
+            !retain(s, &format!("{name}/refs"))?,
+            "missing source registry",
+        )?;
+        (source.binding.clone(), source.updated(snap)?)
+    } else {
+        let packed = registry::pack(snap)?;
+        let id = packed.id().to_vec();
+        let name = registry_name(prefix, &id);
+        if retain(s, &format!("{name}/refs"))? {
+            s.set(name.as_bytes(), &to_msgpack_vec(&packed.index)?);
+            for (i, page) in packed.bindings.iter().enumerate() {
+                s.set(format!("{name}/{i}").as_bytes(), page);
+            }
+        }
+        (id, packed.rows)
+    };
     s.set(format!("{prefix}{key}/bindings").as_bytes(), &id);
     replace(s, &format!("{prefix}{key}/rows"), &data)
 }
@@ -266,7 +301,11 @@ pub fn discard(s: &mut dyn Storage, prefix: &str, key: &str) -> StdResult<()> {
     if let Some(id) = s.get(binding.as_bytes()) {
         let name = registry_name(prefix, &id);
         if release(s, &format!("{name}/refs"))? {
-            clear(s, &name)?;
+            let index: registry::Index = from_msgpack(get(s, &name)?)?;
+            for i in 0..index.ends.len() {
+                s.remove(format!("{name}/{i}").as_bytes());
+            }
+            s.remove(name.as_bytes());
         }
         s.remove(binding.as_bytes());
         clear(s, &format!("{prefix}{key}/rows"))?;

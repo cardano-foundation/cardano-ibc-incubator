@@ -43,6 +43,70 @@ fn array(d: &mut Decoder, n: u64) -> StdResult<()> {
     check(d.array().map_err(invalid)? == Some(n), "unexpected array")
 }
 
+fn header<'a>(raw: &'a [u8], descendant: bool, d: &mut Decoder<'a>) -> StdResult<(&'a [u8], bool)> {
+    check(!raw.is_empty() && raw.len() <= 96 * 1024, "oversize block")?;
+    let result = if descendant {
+        (raw, false)
+    } else {
+        let opening = match d.array().map_err(invalid)? {
+            Some(5) => false,
+            Some(6) if cfg!(feature = "v2") && d.u64().map_err(invalid)? == 1 => true,
+            _ => return Err(invalid("unsupported block format")),
+        };
+        (item(d)?, opening)
+    };
+    check(result.0.len() <= 1100, "oversize header")?;
+    Ok(result)
+}
+
+fn issuer_id(issuer: &[u8]) -> Binary {
+    Binary::from(Blake2b::<U28>::digest(issuer).as_slice())
+}
+
+// Look ahead only to choose which stored rows to read. advance still checks
+// the original bytes. A raw block or a disclosed witness set can contain pool
+// certificates, so it needs the full registry.
+pub fn selected(
+    client: &crate::state::Client,
+    blocks: &[Binary],
+    headers: &[Binary],
+) -> StdResult<Option<std::collections::BTreeSet<Binary>>> {
+    let mut ids = std::collections::BTreeSet::new();
+    for raw in blocks {
+        let mut d = Decoder::new(raw);
+        let (header, opening) = header(raw, false, &mut d)?;
+        if !opening {
+            return Ok(None);
+        }
+        item(&mut d)?;
+        if d.datatype().map_err(invalid)? != minicbor::data::Type::Bytes {
+            return Ok(None);
+        }
+        ids.insert(producer(header)?.0);
+    }
+    // Every valid chain has strictly increasing slots. A partial update
+    // never receives a next table, so it cannot roll over even on bad input.
+    for raw in headers {
+        let (id, slot) = producer(raw)?;
+        if client.rules.epoch(slot)? != client.head.epoch {
+            return Ok(None);
+        }
+        ids.insert(id);
+    }
+    Ok(Some(ids))
+}
+
+pub fn producer(header: &[u8]) -> StdResult<(Binary, u64)> {
+    check(header.len() <= 1100, "oversize header")?;
+    let mut h = Decoder::new(header);
+    array(&mut h, 2)?;
+    array(&mut h, 10)?;
+    h.u64().map_err(invalid)?;
+    let slot = h.u64().map_err(invalid)?;
+    bytes(&mut h, 32)?;
+    Ok((issuer_id(&bytes(&mut h, 32)?), slot))
+}
+
 pub fn advance(
     replay: &crate::update::Replay,
     s: &mut Snapshot,
@@ -52,19 +116,8 @@ pub fn advance(
 ) -> StdResult<Binary> {
     let r = &replay.client.rules;
     let deps = replay.deps;
-    check(!raw.is_empty() && raw.len() <= 96 * 1024, "oversize block")?;
     let mut d = Decoder::new(raw);
-    let (header, opening) = if descendant {
-        (raw, false)
-    } else {
-        let opening = match d.array().map_err(invalid)? {
-            Some(5) => false,
-            Some(6) if cfg!(feature = "v2") && d.u64().map_err(invalid)? == 1 => true,
-            _ => return Err(invalid("unsupported block format")),
-        };
-        (item(&mut d)?, opening)
-    };
-    check(header.len() <= 1100, "oversize header")?;
+    let (header, opening) = header(raw, descendant, &mut d)?;
     let mut h = Decoder::new(header);
     array(&mut h, 2)?;
     let body = item(&mut h)?;
@@ -91,7 +144,7 @@ pub fn advance(
         )?;
     }
     let issuer = bytes(&mut b, 32)?;
-    let id = Binary::from(Blake2b::<U28>::digest(&issuer).as_slice());
+    let id = issuer_id(&issuer);
     let key = bytes(&mut b, 32)?;
     let pool = s
         .pools
