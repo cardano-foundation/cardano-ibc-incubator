@@ -216,7 +216,7 @@ pub fn verify(s: &dyn Storage, env: &Env, q: Request, membership: bool) -> StdRe
     let bridge: Bridge = store::read(s, &format!("bridge/{h}"))?;
     check(bridge.root == r.root, "inconsistent proof checkpoint")?;
     let (expected, lane) = route(&bridge, key_str)?;
-    check(q.proof.len() <= 128 * 1024, "oversize proof")?;
+    check(q.proof.len() <= crate::MAX_PROOF_BYTES, "oversize proof")?;
     let mut proof: Proof = if q.proof.first() == Some(&b'{') {
         cosmwasm_std::from_json(q.proof)?
     } else {

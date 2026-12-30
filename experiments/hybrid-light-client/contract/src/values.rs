@@ -21,15 +21,15 @@ impl Message {
         self.0.extend_from_slice(value)
     }
     fn scalar(&mut self, field: u64, raw: Raw) -> StdResult<()> {
-        let value = bytes(raw)?;
+        let value = plutus_bytes(raw)?;
         if !value.is_empty() {
-            self.field(field, value)
+            self.field(field, &value)
         }
         Ok(())
     }
     fn repeated(&mut self, field: u64, raw: Raw) -> StdResult<()> {
         for v in array(raw)? {
-            self.field(field, bytes(v)?)
+            self.field(field, &plutus_bytes(v)?)
         }
         Ok(())
     }
@@ -207,7 +207,7 @@ pub fn compare(key: &str, committed: Raw, expected: Raw) -> StdResult<()> {
             uint(committed)?.to_be_bytes() == expected
         }
         ["acks" | "commitments", "ports", _, "channels", _, "sequences", _] => {
-            bytes(committed)? == expected
+            plutus_bytes(committed)? == expected
         }
         _ => return Err(invalid("unsupported HostState path")),
     };

@@ -83,3 +83,35 @@ func TestHandshakeProofs(t *testing.T) {
 			ProofSpecs: specs, UpgradePath: []string{"upgrade", "upgradedIBCState"},
 		})
 }
+
+// serialisePlutusData encodes nonempty arrays indefinitely and splits this
+// 65-byte version into a 64-byte chunk followed by a single byte.
+func TestChunkedChannelVersion(t *testing.T) {
+	a := newApp(t)
+	code := a.store(t, "v2")
+	start := loadBlocks(t).start
+	const key = "channelEnds/ports/transfer/channels/channel-0"
+	version := bytes.Repeat([]byte("v"), 65)
+	chunked := unhex(t, "d8799fd87c80d87a80d8799f487472616e73666572496368616e6e656c2d31ff9f4c636f6e6e656374"+
+		"696f6e2d31ff5f58407676767676767676767676767676767676767676767676767676767676767676"+
+		"76767676767676767676767676767676767676767676767676767676767676764176ff03ff")
+	definite := bytes.Replace(chunked, append(append([]byte{0x5f, 0x58, 64}, version[:64]...), 0x41, 'v', 0xff), marshal(t, version), 1)
+	expected, err := proto.Marshal(&channel.Channel{
+		State: channel.OPEN, Ordering: channel.UNORDERED,
+		Counterparty:   channel.Counterparty{PortId: "transfer", ChannelId: "channel-1"},
+		ConnectionHops: []string{"connection-1"}, Version: string(version),
+	})
+	require.NoError(t, err)
+	root, proof := sparse(t, key, chunked)
+	otherRoot, otherProof := sparse(t, key, definite)
+	require.NotEqual(t, root, otherRoot)
+	verify := func(id string, proof []byte) error {
+		return a.module.VerifyMembership(a.ctx, id, ct.NewHeight(0, start.Height), 0, 0, proof, path(key), expected)
+	}
+	id := a.create(t, code, start.Height, start.initial(t), root)
+	require.NoError(t, verify(id, proof))
+	require.ErrorContains(t, verify(id, otherProof), "proof root mismatch")
+	other := a.create(t, code, start.Height, start.initial(t), otherRoot)
+	require.NoError(t, verify(other, otherProof))
+	require.ErrorContains(t, verify(other, proof), "proof root mismatch")
+}

@@ -181,17 +181,17 @@ fn advance_bridge(
             let f = record(raw, 4)?;
             let state = record(f[0], 7)?;
             check(
-                bytes(f[1])? == r.host_policy.as_slice(),
+                plutus_bytes(f[1])? == r.host_policy.as_slice(),
                 "wrong HostState policy",
             )?;
-            bytes(f[2])?;
+            plutus_bytes(f[2])?;
             for i in [0, 2, 3, 4, 6] {
                 uint(state[i])?;
             }
             for port in array(state[5])? {
                 uint(port)?;
             }
-            b.root = bytes(state[1])?.into();
+            b.root = plutus_bytes(state[1])?.into_owned().into();
             b.host = reference.clone();
             host_spent = false;
         }
@@ -203,12 +203,12 @@ fn advance_bridge(
             }
             let Ok(f) = record(raw, 12) else { continue };
             let lane = Lane {
-                port: std::str::from_utf8(bytes(f[0])?).map_err(invalid)?.into(),
-                channel: std::str::from_utf8(bytes(f[1])?).map_err(invalid)?.into(),
+                port: String::from_utf8(plutus_bytes(f[0])?.into_owned()).map_err(invalid)?,
+                channel: String::from_utf8(plutus_bytes(f[1])?.into_owned()).map_err(invalid)?,
                 index: uint(f[2])?.try_into().map_err(invalid)?,
                 count: uint(f[3])?.try_into().map_err(invalid)?,
                 version: uint(f[4])?,
-                root: bytes(f[5])?.into(),
+                root: plutus_bytes(f[5])?.into_owned().into(),
                 output: reference.clone(),
             };
             check(lane.token()? == name && amount == 1, "wrong lane token")?;

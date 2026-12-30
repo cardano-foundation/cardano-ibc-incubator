@@ -18,6 +18,8 @@ use cosmwasm_std::{
 use serde::{Deserialize, Serialize};
 use update::Update;
 
+const MAX_PROOF_BYTES: usize = 128 * 1024;
+
 fn invalid(e: impl ToString) -> StdError {
     StdError::generic_err(e.to_string())
 }

@@ -2,6 +2,9 @@
 use crate::{check, invalid};
 use cosmwasm_std::StdResult;
 use minicbor::{data::Type, Decoder};
+use std::borrow::Cow;
+
+const MAX_FIELDS: usize = 32768;
 
 pub type Raw<'a> = &'a [u8];
 
@@ -17,6 +20,33 @@ pub fn uint(raw: Raw) -> StdResult<u64> {
 pub fn bytes(raw: Raw) -> StdResult<Raw> {
     Decoder::new(raw).bytes().map_err(invalid)
 }
+
+// Plutus serialiseData splits long byte strings into chunks of at most
+// 64 bytes. Join them only for semantic comparisons. The proof and block
+// commitments always hash the original CBOR.
+pub fn plutus_bytes(raw: Raw<'_>) -> StdResult<Cow<'_, [u8]>> {
+    check(raw.len() <= crate::MAX_PROOF_BYTES, "oversize Plutus bytes")?;
+    let mut d = Decoder::new(raw);
+    let value = if d.datatype().map_err(invalid)? == Type::BytesIndef {
+        // The encoded size also bounds the concatenated payload. Never
+        // reserve space based on a CBOR length from an untrusted chunk.
+        let mut out = Vec::with_capacity(raw.len());
+        for (i, chunk) in d.bytes_iter().map_err(invalid)?.enumerate() {
+            let chunk = chunk.map_err(invalid)?;
+            check(
+                i < MAX_FIELDS && chunk.len() <= 64,
+                "invalid Plutus byte chunk",
+            )?;
+            out.extend_from_slice(chunk);
+        }
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(d.bytes().map_err(invalid)?)
+    };
+    check(d.position() == raw.len(), "trailing Plutus bytes")?;
+    Ok(value)
+}
+
 pub fn tag(raw: Raw) -> StdResult<(u64, Raw)> {
     let mut d = Decoder::new(raw);
     let n = d.tag().map_err(invalid)?.as_u64();
@@ -41,7 +71,7 @@ fn sequence(raw: Raw, map: bool) -> StdResult<Vec<Raw>> {
             d.skip().map_err(invalid)?;
             break;
         }
-        check(items.len() < 32768, "too many CBOR fields")?;
+        check(items.len() < MAX_FIELDS, "too many CBOR fields")?;
         for _ in 0..width {
             items.push(item(&mut d)?)
         }
@@ -89,4 +119,52 @@ pub fn record(raw: Raw, n: usize) -> StdResult<Vec<Raw>> {
     let parts = array(raw)?;
     check(parts.len() == n, "unexpected datum fields")?;
     Ok(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plutus_byte_boundaries() {
+        let mut raw = vec![0x5f];
+        for _ in 0..2 {
+            raw.extend([0x58, 64]);
+            raw.extend([42; 64]);
+        }
+        raw.push(0xff);
+        assert_eq!(plutus_bytes(&raw).unwrap().as_ref(), &[42; 128]);
+        assert!(matches!(
+            plutus_bytes(&[0x41, 42]).unwrap(),
+            Cow::Borrowed(_)
+        ));
+        assert!(bytes(&raw).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_or_oversize_chunks() {
+        for raw in [
+            &[0x5f, 0x41, 42][..],
+            &[0x5f, 0x5f, 0xff, 0xff],
+            &[0x5f, 0x61, 42, 0xff],
+            &[0x5f, 0xff, 0x40],
+        ] {
+            assert!(plutus_bytes(raw).is_err());
+        }
+        let mut long = vec![0x5f, 0x58, 65];
+        long.extend([42; 65]);
+        long.push(0xff);
+        assert!(plutus_bytes(&long).is_err());
+        let mut many = vec![0x5f];
+        many.extend([0x40; MAX_FIELDS + 1]);
+        many.push(0xff);
+        assert!(plutus_bytes(&many).is_err());
+        let mut oversize = vec![0x5f];
+        for _ in 0..crate::MAX_PROOF_BYTES / 64 {
+            oversize.extend([0x58, 64]);
+            oversize.extend([42; 64]);
+        }
+        oversize.push(0xff);
+        assert!(plutus_bytes(&oversize).is_err());
+    }
 }
