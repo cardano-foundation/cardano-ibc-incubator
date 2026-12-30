@@ -74,7 +74,8 @@ pub struct Pool {
     pub effective: Option<Binary>,
     pub mark: Option<Binary>,
     pub registered: Option<Binary>,
-    pub first: u64,
+    // Stake alone supplies no registration age. Slot zero is a known age.
+    pub first: Option<u64>,
     #[serde(default)]
     pub pending: Option<Binary>,
     #[serde(default)]
@@ -88,6 +89,20 @@ pub struct Pool {
     #[serde(skip)]
     pub credit: Option<BigRational>,
 }
+
+impl Pool {
+    pub fn register(&mut self, key: Binary, slot: u64) {
+        self.first.get_or_insert(slot);
+        if self.registered.is_none() {
+            self.registered = Some(key);
+            self.pending = None;
+        } else {
+            self.pending = Some(key);
+        }
+        self.retirement = None;
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Table {
     pub amounts: BTreeMap<Binary, u64>,
@@ -248,7 +263,7 @@ impl Bootstrap {
                     mark: Some(vrf.clone()),
                     effective: Some(vrf.clone()),
                     registered: Some(vrf),
-                    first,
+                    first: Some(first),
                     sequence,
                     history,
                     produced,
@@ -262,11 +277,22 @@ impl Bootstrap {
                     amount,
                 });
             }
+            let bindings = [&pool.registered, &pool.effective, &pool.mark, &pool.pending];
+            let valid_age = match pool.first {
+                Some(slot) => slot <= self.point.slot,
+                None => {
+                    bindings.iter().all(|v| v.is_none())
+                        && pool.retirement.is_none()
+                        && pool.history == 0
+                        && !pool.produced
+                        && pool.sequence == 0
+                }
+            };
             check(
                 id.len() == 28
-                    && pool.first <= self.point.slot
+                    && valid_age
                     && pool.history < 32
-                    && [&pool.registered, &pool.effective, &pool.mark, &pool.pending]
+                    && bindings
                         .iter()
                         .all(|v| v.as_ref().is_none_or(|v| v.len() == 32))
                     && pool.retirement.is_none_or(|e| e > self.point.epoch),
@@ -378,10 +404,11 @@ impl Snapshot {
             let Some(p) = self.pools.get(&id) else {
                 continue;
             };
+            let Some(first) = p.first else { continue };
             if p.effective.is_none()
                 || p.history == 0
                 || !self.table.amounts.contains_key(&id)
-                || i128::from(r.timestamp(p.first)?) >= cutoff
+                || i128::from(r.timestamp(first)?) >= cutoff
             {
                 continue;
             }

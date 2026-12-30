@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -470,4 +471,36 @@ func TestSettlementNeedsEstablishedProducers(t *testing.T) {
 			require.Equal(t, ct.NewHeight(0, 100), a.client(t, id).LatestHeight)
 		})
 	}
+}
+
+// The retired pool is still in the effective and mark snapshots. The signed
+// re-registration must preserve its age for all five producers to qualify.
+func TestReRegistrationPreservesSlotZero(t *testing.T) {
+	a := newApp(t)
+	code := a.store(t, "v2")
+	f := signedChain(t)
+	operator := f.pools[0]
+	id := ledger.IssuerVkey(operator.cold.Public().(ed25519.PublicKey)).Hash().Bytes()
+	vrfHash := hash(operator.vrf)
+	var init obj
+	decoder := json.NewDecoder(bytes.NewReader(f.initial))
+	decoder.UseNumber()
+	require.NoError(t, decoder.Decode(&init))
+	found := false
+	for _, row := range init["pools"].([]any) {
+		fields := row.([]any)
+		if fields[0] == base64.StdEncoding.EncodeToString(id) {
+			found = true
+			fields[2] = obj{"transition": obj{"effective": vrfHash, "mark": vrfHash, "first": 0, "history": 1}}
+		}
+	}
+	require.True(t, found, "retired producer missing from bootstrap")
+	client := a.create(t, code, 100, encode(t, init), make([]byte, 32))
+	f.install(t, a, client)
+	registration := []any{3, id, vrfHash, 0, 0, cbor.Tag{Number: 30, Content: []any{0, 1}}, make([]byte, 29), [][]byte{id}, []any{}, nil}
+	tx := map[uint64]any{0: []any{}, 1: []any{}, 2: 0, 4: []any{registration}}
+	f.witnesses = []ed25519.PrivateKey{operator.cold}
+	h := f.history(t, tx, 5, 1)
+	require.NoError(t, a.update(client, stage(t, h.blocks[0])))
+	require.NoError(t, a.update(client, encode(t, obj{"settle": obj{"candidate": hash(h.headers[0]), "headers": h.headers[1:25]}})))
 }

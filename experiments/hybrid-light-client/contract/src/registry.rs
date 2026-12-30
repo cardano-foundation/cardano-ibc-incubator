@@ -17,7 +17,7 @@ pub fn pack(s: &Snapshot) -> StdResult<(Vec<u8>, Vec<u8>)> {
     keys.u32(s.pools.len() as u32).map_err(invalid)?;
     for (id, p) in &s.pools {
         keys.bytes(id).map_err(invalid)?;
-        keys.u64(p.first).map_err(invalid)?;
+        keys.encode(p.first).map_err(invalid)?;
         keys.encode(p.retirement).map_err(invalid)?;
         let mut previous: &[u8] = &[];
         for field in [&p.effective, &p.mark, &p.registered, &p.pending] {
@@ -54,7 +54,7 @@ pub fn unpack(keys: &[u8], data: &[u8], s: &mut Snapshot) -> StdResult<()> {
     check((1..=65536).contains(&count), "invalid registry length")?;
     for _ in 0..count {
         let id = Binary::from(k.bytes().map_err(invalid)?);
-        let first = k.u64().map_err(invalid)?;
+        let first = k.decode().map_err(invalid)?;
         let retirement = k.decode().map_err(invalid)?;
         let mut previous = None;
         let mut binding = || -> StdResult<Option<Binary>> {
@@ -112,4 +112,69 @@ pub fn unpack(keys: &[u8], data: &[u8], s: &mut Snapshot) -> StdResult<()> {
     s.pools = pools;
     s.table = Table { amounts, total };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        state::{Nonce, Point},
+        transactions::{Bridge, Out},
+    };
+
+    #[test]
+    fn registration_age_survives_retirement_and_storage() {
+        let key = Binary::from([7; 32]);
+        let mut snapshot = Snapshot {
+            path: vec![],
+            point: Point {
+                epoch: 1,
+                slot: 20_000_000,
+                height: 100,
+                hash: key.clone(),
+            },
+            nonce: Nonce {
+                epoch: key.clone(),
+                candidate: key.clone(),
+                evolving: key.clone(),
+                last_block: key.clone(),
+                last_epoch: key.clone(),
+            },
+            pools: BTreeMap::new(),
+            table: Table::default(),
+            bridge: Bridge {
+                host: Out(key.clone(), 0),
+                root: key.clone(),
+                lanes: vec![],
+            },
+        };
+        let zero = Binary::from([1; 28]);
+        let older = Binary::from([2; 28]);
+        let placeholder = Binary::from([3; 28]);
+        let new = Binary::from([4; 28]);
+        for (id, first) in [(&zero, 0), (&older, 123)] {
+            let p = snapshot.pools.entry(id.clone()).or_default();
+            p.register(key.clone(), first);
+            p.retirement = Some(2);
+        }
+        let table = Table {
+            amounts: BTreeMap::from([(placeholder.clone(), 10)]),
+            total: 10,
+        };
+        snapshot.rollover(2, table).unwrap();
+        let (keys, rows) = pack(&snapshot).unwrap();
+        snapshot.pools.clear();
+        unpack(&keys, &rows, &mut snapshot).unwrap();
+
+        assert_eq!(snapshot.pools[&placeholder].first, None);
+        assert!(!snapshot.pools.contains_key(&new));
+        let slot = snapshot.point.slot;
+        for (id, expected) in [(zero, 0), (older, 123), (placeholder, slot), (new, slot)] {
+            let p = snapshot.pools.entry(id).or_default();
+            assert!(p.registered.is_none());
+            p.register(key.clone(), slot);
+            p.register(key.clone(), slot + 1);
+            assert_eq!(p.first, Some(expected));
+        }
+    }
 }

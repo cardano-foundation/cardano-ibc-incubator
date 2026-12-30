@@ -45,7 +45,7 @@ func registry(t *testing.T, amounts map[string]uint64, bindings map[string]obj) 
 		id := row["pool"].([]byte)
 		b := bindings[string(id)]
 		if b == nil {
-			b = obj{"transition": obj{"first": 0}}
+			b = obj{"transition": obj{}}
 		}
 		pools = append(pools, []any{id, row["amount"], b})
 	}

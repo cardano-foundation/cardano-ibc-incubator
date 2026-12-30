@@ -265,16 +265,7 @@ fn certificates(
         } else {
             let key = bytes(f[2])?;
             check(key.len() == 32, "invalid registration VRF")?;
-            if p.registered.is_none() {
-                p.registered = Some(key.into());
-                if p.first == 0 {
-                    p.first = s.point.slot;
-                }
-                p.pending = None;
-            } else {
-                p.pending = Some(key.into())
-            }
-            p.retirement = None;
+            p.register(key.into(), s.point.slot);
             for owner in set(f[7])? {
                 required.insert(Binary::from(bytes(owner)?));
             }
