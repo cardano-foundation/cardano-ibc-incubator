@@ -34,7 +34,14 @@ pub struct Stm {
     phi: u32,
 }
 
-pub fn advance(anchor: &mut Anchor, raw: &[u8]) -> StdResult<(Crypto, Binary)> {
+#[derive(Serialize, Deserialize)]
+pub struct Certified {
+    pub anchor: Anchor,
+    pub root: Binary,
+    pub next: Anchor,
+}
+
+pub fn advance(anchor: &Anchor, raw: &[u8]) -> StdResult<(Crypto, Certified)> {
     check(raw.len() <= 66_000, "oversize certificate")?;
     let c: Certificate = from_json(raw)?;
     // At most 63,000 base64 bytes leave room for the key and message in 64 KiB.
@@ -96,22 +103,28 @@ pub fn advance(anchor: &mut Anchor, raw: &[u8]) -> StdResult<(Crypto, Binary)> {
         hash.update(name);
         hash.update(value);
     }
-    let avk = std::mem::replace(&mut anchor.avk, c.next_aggregate_verification_key);
-    anchor.epoch = anchor
-        .epoch
-        .checked_add(1)
-        .ok_or_else(|| invalid("epoch overflow"))?;
-    anchor.parameters = c.next_protocol_parameters;
+    let next = Anchor {
+        epoch: anchor
+            .epoch
+            .checked_add(1)
+            .ok_or_else(|| invalid("epoch overflow"))?,
+        avk: c.next_aggregate_verification_key,
+        parameters: c.next_protocol_parameters,
+    };
     Ok((
         Crypto::Stm(Stm {
-            avk,
+            avk: anchor.avk.clone(),
             message: hex::encode(hash.finalize()),
             signature: c.multi_signature,
             k: c.k,
             m: c.m,
             phi: c.phi,
         }),
-        root.into(),
+        Certified {
+            anchor: anchor.clone(),
+            root: root.into(),
+            next,
+        },
     ))
 }
 

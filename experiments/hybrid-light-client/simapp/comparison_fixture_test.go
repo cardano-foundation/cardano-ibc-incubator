@@ -11,7 +11,6 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger"
 	core "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core"
 	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril"
-	"github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/mithril/mithriltest"
 	lc "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	transfer "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
@@ -52,12 +51,9 @@ func sharedFixture(t *testing.T, size int, address string, vector *stake) *compa
 		f.cert = vector.projected
 	}
 	epoch := current.Epoch
-	var init obj
-	dec := json.NewDecoder(bytes.NewReader(f.initial))
-	dec.UseNumber()
-	require.NoError(t, dec.Decode(&init))
+	init := initialState(t, f.initial)
 	init["point"].(obj)["epoch"] = epoch
-	init["anchor"] = anchorState(current)
+	f.bootstrapCert = certify(t, init, f.signers, current, f.genesisRoot)
 	r := init["rules"].(obj)
 	r["first_epoch"] = epoch
 	r["active_den"], r["first_slot"], r["epoch_slots"], r["window"] = 20, epochStart-epochLength, epochLength, 129600
@@ -129,13 +125,6 @@ func (f *comparison) nativeCheckpoint(t *testing.T, current mithril.Anchor) {
 	// Hand the local bootstrap over to the same signing anchor as Wasm.
 	// Captured certificate vectors are independent of the synthetic history.
 	anchor := f.signers.Anchor(epoch - 1)
-	next := &mithriltest.Network{
-		AggregateVerificationKey: current.AggregateVerificationKey,
-		ProtocolParametersHash:   current.ProtocolParametersHash,
-	}
-	cert, err := f.signers.StakeCertificate(anchor.Epoch, next, hex.EncodeToString(f.genesisRoot))
-	require.NoError(t, err)
-	f.bootstrapCert = cert
 	const slot = offset + 34
 	const timestamp = 1_799_999_970 * 1e9
 	point := hex.EncodeToString(c.Hash)

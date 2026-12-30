@@ -31,13 +31,18 @@ func (a *app) store(t *testing.T, version string) []byte {
 
 func (a *app) create(t *testing.T, checksum []byte, height uint64, initial, root []byte) string {
 	t.Helper()
-	cdc := a.clients.Codec()
-	client := &wt.ClientState{Data: initial, Checksum: checksum, LatestHeight: ct.NewHeight(0, height)}
-	consensus := &wt.ConsensusState{Data: encode(t, obj{"host": []any{make([]byte, 32), 0}, "root": root, "lanes": []any{}})}
-	id, err := a.clients.CreateClient(a.ctx, wt.Wasm, cdc.MustMarshal(client), cdc.MustMarshal(consensus))
+	id, err := a.createClient(t, a.ctx, checksum, height, initial, root)
 	require.NoError(t, err)
 	a.checkConsensus(t, id, height, root)
 	return id
+}
+
+func (a *app) createClient(t *testing.T, ctx sdk.Context, checksum []byte, height uint64, initial, root []byte) (string, error) {
+	t.Helper()
+	cdc := a.clients.Codec()
+	client := &wt.ClientState{Data: initial, Checksum: checksum, LatestHeight: ct.NewHeight(0, height)}
+	consensus := &wt.ConsensusState{Data: encode(t, obj{"host": []any{make([]byte, 32), 0}, "root": root, "lanes": []any{}})}
+	return a.clients.CreateClient(ctx, wt.Wasm, cdc.MustMarshal(client), cdc.MustMarshal(consensus))
 }
 
 func (a *app) checkConsensus(t *testing.T, id string, height uint64, expected []byte) {

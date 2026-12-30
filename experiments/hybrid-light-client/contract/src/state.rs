@@ -1,4 +1,8 @@
-use crate::{check, invalid, stake::Anchor, transactions::Bridge};
+use crate::{
+    check, invalid,
+    stake::{self, Anchor, Certified},
+    transactions::Bridge,
+};
 use blake2::{Blake2s256, Digest};
 use cosmwasm_std::{Binary, StdResult};
 use num_rational::BigRational;
@@ -224,7 +228,7 @@ pub struct Bootstrap {
     pub point: Point,
     pub nonce: Nonce,
     pub pools: Vec<(Binary, u64, Binding)>,
-    pub stake_root: Binary,
+    pub certificate: Binary,
     pub anchor: Anchor,
 }
 
@@ -238,7 +242,12 @@ pub enum Binding {
 }
 
 impl Bootstrap {
-    pub fn initialize(self, bridge: Bridge, now: u64) -> StdResult<(Client, Snapshot)> {
+    pub fn initialize(
+        self,
+        deps: cosmwasm_std::Deps<crate::Crypto>,
+        bridge: Bridge,
+        now: u64,
+    ) -> StdResult<(Client, Snapshot, Certified)> {
         let r = &self.rules;
         r.validate()?;
         bridge.validate()?;
@@ -248,7 +257,7 @@ impl Bootstrap {
                 && self.point.hash.len() == 32
                 && r.epoch(self.point.slot)? == self.point.epoch
                 && r.fresh(self.point.slot, now)?
-                && self.anchor.epoch == self.point.epoch
+                && self.anchor.epoch.checked_add(1) == Some(self.point.epoch)
                 && self.anchor.valid()
                 && n.epoch.len() == 32
                 && [&n.evolving, &n.candidate, &n.last_block, &n.last_epoch]
@@ -305,7 +314,11 @@ impl Bootstrap {
             )?;
             check(pools.insert(id, pool).is_none(), "duplicate pool")?;
         }
-        let table = Table::build(stake, &self.stake_root)?;
+        // For leaders in epoch C the trusted C-1 signing anchor verifies
+        // the certificate for distribution C-2 and authenticates the C key.
+        let (proof, cert) = stake::advance(&self.anchor, &self.certificate)?;
+        let table = Table::build(stake, &cert.root)?;
+        crate::verify_crypto(deps, proof)?;
         for (id, amount) in &table.amounts {
             let p = pools.entry(id.clone()).or_default();
             p.credit = Some(table.fraction(*amount));
@@ -316,7 +329,7 @@ impl Bootstrap {
             head: self.point.clone(),
             generation: 1,
             frozen: false,
-            anchor: self.anchor,
+            anchor: cert.next.clone(),
             next_root: None,
             next_ready: false,
         };
@@ -331,6 +344,7 @@ impl Bootstrap {
                 table,
                 bridge,
             },
+            cert,
         ))
     }
 }

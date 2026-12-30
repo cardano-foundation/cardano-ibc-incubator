@@ -1,5 +1,6 @@
 use crate::{
-    blocks, check, invalid, stake,
+    blocks, check, invalid,
+    stake::{self, Certified},
     state::{Client, Row, Snapshot, Table},
     store, Crypto,
 };
@@ -55,13 +56,6 @@ pub struct Candidate {
     generation: u64,
     snapshot: Snapshot,
 }
-#[derive(Serialize, Deserialize)]
-pub struct Certified {
-    anchor: stake::Anchor,
-    root: Binary,
-    next: stake::Anchor,
-}
-
 pub enum Change {
     Certified(Certified),
     Table(Table),
@@ -258,17 +252,13 @@ pub fn prepare(
                 c.anchor.epoch == c.head.epoch && c.next_root.is_none(),
                 "wrong epoch or duplicate certificate",
             )?;
-            let anchor = c.anchor.clone();
-            let (crypto, root) = stake::advance(&mut c.anchor, &certificate)?;
+            let (crypto, cert) = stake::advance(&c.anchor, &certificate)?;
             if verify {
                 crate::verify_crypto(deps, crypto)?
             }
-            c.next_root = Some(root.clone());
-            Change::Certified(Certified {
-                anchor,
-                root,
-                next: c.anchor.clone(),
-            })
+            c.next_root = Some(cert.root.clone());
+            c.anchor = cert.next.clone();
+            Change::Certified(cert)
         }
         Update::Stake { rows } => {
             check(!c.next_ready, "stake table already installed")?;
@@ -317,13 +307,15 @@ pub fn prepare(
             replay.conflict(pending.base, &pending.snapshot, headers)?
         }
         Update::ChallengeCertificate { epoch, certificate } => {
-            let old: Certified = store::read(deps.storage, &cert_key(c, epoch))?;
-            let mut signing = old.anchor;
-            let (crypto, root) = stake::advance(&mut signing, &certificate)?;
+            let leaders = epoch
+                .checked_add(1)
+                .ok_or_else(|| invalid("epoch overflow"))?;
+            let old: Certified = store::read(deps.storage, &cert_key(c.generation, leaders))?;
+            let (crypto, other) = stake::advance(&old.anchor, &certificate)?;
             check(
-                root != old.root
-                    || signing.avk != old.next.avk
-                    || signing.parameters != old.next.parameters,
+                other.root != old.root
+                    || other.next.avk != old.next.avk
+                    || other.next.parameters != old.next.parameters,
                 "identical certified message",
             )?;
             if verify {
@@ -347,8 +339,13 @@ pub fn prepare(
 fn table_key(c: &Client, epoch: u64) -> String {
     format!("table/{}/{epoch}", c.generation)
 }
-fn cert_key(c: &Client, epoch: u64) -> String {
-    format!("cert/{}/{epoch}", c.generation)
+// Keep the signing context for as long as any retained snapshot uses
+// the resulting stake table, including the initial checkpoint.
+fn cert_key(generation: u64, leader_epoch: u64) -> String {
+    format!("cert/{generation}/{leader_epoch}")
+}
+pub fn save_certificate(s: &mut dyn Storage, c: &Client, cert: &Certified) -> StdResult<()> {
+    store::write(s, &cert_key(c.generation, cert.next.epoch), cert)
 }
 pub fn commit(
     s: &mut dyn Storage,
@@ -358,7 +355,7 @@ pub fn commit(
 ) -> StdResult<Vec<store::Height>> {
     let mut heights = vec![];
     match change {
-        Change::Certified(cert) => store::write(s, &cert_key(c, cert.anchor.epoch), &cert)?,
+        Change::Certified(cert) => save_certificate(s, c, &cert)?,
         Change::Table(table) => store::write(s, &table_key(c, c.head.epoch), &table)?,
         Change::Stage(pending) => {
             store::discard(s, "", "pending")?;
@@ -444,9 +441,23 @@ pub fn recover(s: &mut dyn Storage, env: &Env) -> StdResult<()> {
         let next: Table = store::read(s, &format!("substitute/table/{source}/{epoch}"))?;
         store::write(s, &format!("subject/{}", table_key(&new, epoch)), &next)?;
     }
-    if new.next_root.is_some() {
-        let cert: Certified = store::read(s, &format!("substitute/cert/{source}/{epoch}"))?;
-        store::write(s, &format!("subject/{}", cert_key(&new, epoch)), &cert)?;
+    // Copy the current certificate and any already verified successor.
+    for leaders in epoch..=new.anchor.epoch {
+        let cert: Certified =
+            store::read(s, &format!("{SUBSTITUTE}{}", cert_key(source, leaders)))?;
+        store::write(
+            s,
+            &format!("{SUBJECT}{}", cert_key(new.generation, leaders)),
+            &cert,
+        )?;
+    }
+    // No checkpoint in the discarded generation can release a certificate
+    // for an epoch that the subject never reached.
+    if old.next_root.is_some() {
+        store::clear(
+            s,
+            &format!("{SUBJECT}{}", cert_key(old.generation, old.anchor.epoch)),
+        )?;
     }
     store::discard(s, SUBJECT, "pending")?;
     store::commit(s, SUBJECT, &new, &snapshot, env)?;

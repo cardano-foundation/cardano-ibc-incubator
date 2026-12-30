@@ -91,8 +91,12 @@ pub fn instantiate(
     msg: Instantiate,
 ) -> StdResult<Response> {
     let bootstrap: state::Bootstrap = from_json(msg.client_state)?;
-    let (client, snapshot) =
-        bootstrap.initialize(from_json(msg.consensus_state)?, env.block.time.nanos())?;
+    let (client, snapshot, cert) = bootstrap.initialize(
+        deps.as_ref(),
+        from_json(msg.consensus_state)?,
+        env.block.time.nanos(),
+    )?;
+    update::save_certificate(deps.storage, &client, &cert)?;
     store::save(deps.storage, "", &client, &msg.checksum)?;
     store::commit(deps.storage, "", &client, &snapshot, &env)?;
     deps.storage

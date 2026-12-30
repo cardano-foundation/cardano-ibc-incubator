@@ -68,10 +68,6 @@ func chainWithPools(t *testing.T, size int) chain {
 	amounts := map[string]uint64{}
 	c := loadBlocks(t).start
 	c.Height, c.Slot, c.ActiveDen = 100, offset+34, 1
-	init := bootstrap(t, c, f.signers.Anchor(7))
-	r := init["rules"].(obj)
-	r["first_slot"], r["epoch_slots"], r["window"] = offset, 40, 3
-	init["nonce"].(obj)["last_epoch"] = bytes.Repeat([]byte{5}, 32)
 	for i := byte(0); i < 12; i++ {
 		p := producer{cold: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{i + 1}, 32))}
 		p.vrf, p.secret, err = vrf.KeyGen(bytes.Repeat([]byte{i + 21}, 32))
@@ -94,7 +90,11 @@ func chainWithPools(t *testing.T, size int) chain {
 		amounts[string(id)] = 1
 	}
 	f.genesis, f.genesisRoot = registry(t, amounts, bindings)
-	init["pools"], init["stake_root"] = f.genesis, f.genesisRoot
+	init := checkpointState(c, 7, f.genesis)
+	r := init["rules"].(obj)
+	r["first_slot"], r["epoch_slots"], r["window"] = offset, 40, 3
+	init["nonce"].(obj)["last_epoch"] = bytes.Repeat([]byte{5}, 32)
+	certify(t, init, f.signers, f.signers.Anchor(7), f.genesisRoot)
 	f.initial = encode(t, init)
 	amounts[first] = 200
 	rows, root := table(t, amounts)
@@ -288,8 +288,8 @@ func TestEpochAndSettlement(t *testing.T) {
 	verify := func(value []byte, delay uint64) error {
 		return a.module.VerifyMembership(a.ctx, id, height, delay, delay, proof, path(packet), value)
 	}
-	require.ErrorContains(t, a.update(id, h.observe(t, 0, 1)), "missing certified epoch table")
-	require.Error(t, a.update(id, f.stake))
+	rejectUpdate(t, a, id, h.observe(t, 0, 1), "missing certified epoch table")
+	rejectUpdate(t, a, id, f.stake, "missing certificate")
 	require.NoError(t, a.update(id, certMsg(t, f.cert)))
 	var wrong struct {
 		Stake struct {
@@ -301,10 +301,10 @@ func TestEpochAndSettlement(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(f.stake, &wrong))
 	wrong.Stake.Rows[0].Amount++
-	require.ErrorContains(t, a.update(id, encode(t, wrong)), "stake table differs")
+	rejectUpdate(t, a, id, encode(t, wrong), "stake table differs")
 	require.NoError(t, a.update(id, f.stake))
-	require.ErrorContains(t, a.update(id, f.history(t, tx, 12, 2).observe(t, 0, 1)), "operational certificate sequence")
-	require.ErrorContains(t, a.update(id, f.history(t, tx, 1, 1).observe(t, 0, 1)), "insufficient qualified")
+	rejectUpdate(t, a, id, f.history(t, tx, 12, 2).observe(t, 0, 1), "operational certificate sequence")
+	rejectUpdate(t, a, id, f.history(t, tx, 1, 1).observe(t, 0, 1), "insufficient qualified")
 	require.NoError(t, a.update(id, stage(t, h.blocks[0])))
 	require.Error(t, verify(value, 0))
 	require.Error(t, a.module.VerifyNonMembership(a.ctx, id, height, 0, 0, absence, path(receipt)))
@@ -343,11 +343,11 @@ func TestEpochAndSettlement(t *testing.T) {
 	require.NoError(t, a.update(id, h.observe(t, 1, 6)))
 	require.Equal(t, ct.NewHeight(0, 106), a.client(t, id).LatestHeight)
 	require.NoError(t, verify(value, 0))
-	require.ErrorContains(t, a.update(id, h.challenge(t)), "no settled conflict")
+	rejectUpdate(t, a, id, h.challenge(t), "no settled conflict")
 	fork := f.history(t, nil, 12, 1)
 	bad := bytes.Clone(fork.headers[4])
 	fork.headers[4][len(bad)-1] ^= 1
-	require.Error(t, a.update(id, fork.challenge(t)))
+	rejectUpdate(t, a, id, fork.challenge(t), "native verification rejected")
 	require.Equal(t, exported.Active, a.module.Status(a.ctx, id))
 	fork.headers[4] = bad
 	require.NoError(t, a.update(id, encode(t, obj{"stage": obj{"base": 100, "blocks": fork.blocks[:1]}})))
@@ -357,15 +357,18 @@ func TestEpochAndSettlement(t *testing.T) {
 	require.NoError(t, a.update(id, encode(t, obj{"challenge_staged": evidence})))
 	require.Equal(t, exported.Frozen, a.module.Status(a.ctx, id))
 	require.Error(t, verify(value, 0))
-	require.Error(t, a.update(id, h.observe(t, 6, 7)))
+	rejectUpdate(t, a, id, h.observe(t, 6, 7), "not active")
 	sub := create()
 	f.install(t, a, sub)
+	frozen := clientContents(a.clients.ClientStore(a.ctx, id))
 	require.Error(t, a.clients.RecoverClient(a.ctx, id, sub))
+	require.Equal(t, frozen, clientContents(a.clients.ClientStore(a.ctx, id)))
 	require.NoError(t, a.update(sub, h.observe(t, 0, 7)))
 	rollback := create()
 	f.install(t, a, rollback)
 	require.NoError(t, a.update(rollback, f.history(t, tx, 12, 0).observe(t, 0, 7)))
 	require.ErrorContains(t, a.clients.RecoverClient(a.ctx, id, rollback), "counter regression")
+	require.Equal(t, frozen, clientContents(a.clients.ClientStore(a.ctx, id)))
 	require.NoError(t, a.clients.RecoverClient(a.ctx, id, sub))
 	require.Equal(t, exported.Active, a.module.Status(a.ctx, id))
 	require.Error(t, verify(value, 0))
@@ -379,28 +382,40 @@ func TestExpiryPruningAndCertificateConflict(t *testing.T) {
 	f := signedChain(t)
 	create := func() string { return a.create(t, code, 100, f.initial, make([]byte, 32)) }
 	id, sub, expired := create(), create(), create()
+	f.install(t, a, expired)
+	private := a.clients.ClientStore(a.ctx, expired)
+	require.True(t, private.Has([]byte("cert/1/8")))
 	f.install(t, a, id)
 	conflict := func(cert []byte) []byte {
 		return encode(t, obj{"challenge_certificate": obj{"epoch": 7, "certificate": cert}})
 	}
-	require.Error(t, a.update(id, conflict(f.cert)))
+	rejectUpdate(t, a, id, conflict(f.cert), "identical certified message")
 	require.NoError(t, a.update(id, conflict(f.certificate(t, hash(nil)))))
 	require.Equal(t, exported.Frozen, a.module.Status(a.ctx, id))
 	f.install(t, a, sub)
 	h := f.history(t, nil, 12, 1)
 	require.NoError(t, a.update(sub, h.observe(t, 0, 1)))
 	prune := encode(t, obj{"prune": obj{"height": 100}})
-	require.Error(t, a.update(sub, prune))
+	rejectUpdate(t, a, sub, prune, "retained proof still live")
 	a.ctx = a.ctx.WithBlockTime(a.ctx.BlockTime().Add(48*time.Hour - 30*time.Second))
 	require.Equal(t, exported.Expired, a.module.Status(a.ctx, expired))
 	require.NoError(t, a.clients.RecoverClient(a.ctx, expired, sub))
+	require.False(t, private.Has([]byte("cert/1/8")))
+	require.False(t, private.Has([]byte("cert/1/8/0")))
 	require.Equal(t, exported.Active, a.module.Status(a.ctx, expired))
+	// Both the current and prepared epoch retain their signing context.
+	rejectUpdate(t, a, expired, conflict(f.cert), "identical certified message")
+	original := initialState(t, f.initial)["certificate"]
+	originalChallenge := encode(t, obj{"challenge_certificate": obj{"epoch": 6, "certificate": original}})
+	rejectUpdate(t, a, expired, originalChallenge, "identical certified message")
 	require.NoError(t, a.update(sub, prune))
+	// Another retained checkpoint still uses the same bootstrap certificate.
+	rejectUpdate(t, a, sub, originalChallenge, "identical certified message")
 	_, err := a.module.TimestampAtHeight(a.ctx, sub, ct.NewHeight(0, 100))
 	require.Error(t, err)
 	a.ctx = a.ctx.WithBlockTime(a.ctx.BlockTime().Add(time.Second))
 	require.Equal(t, exported.Expired, a.module.Status(a.ctx, sub))
-	require.Error(t, a.update(sub, h.observe(t, 1, 2)))
+	rejectUpdate(t, a, sub, h.observe(t, 1, 2), "not active")
 }
 
 func TestMainnetLeaderCoefficient(t *testing.T) {
@@ -409,10 +424,7 @@ func TestMainnetLeaderCoefficient(t *testing.T) {
 	code := a.store(t, "v2")
 	// Start just before the boundary with an already fixed candidate. Use
 	// an exact 1/20 active slot coefficient and let Go select eligible slots.
-	var init obj
-	decoder := json.NewDecoder(bytes.NewReader(f.initial))
-	decoder.UseNumber()
-	require.NoError(t, decoder.Decode(&init))
+	init := initialState(t, f.initial)
 	rules := init["rules"].(obj)
 	rules["first_slot"], rules["epoch_slots"], rules["window"] = offset+40-432000, 432000, 129600
 	rules["active_den"] = 20
@@ -479,10 +491,7 @@ func TestSettlementNeedsEstablishedProducers(t *testing.T) {
 	h := f.history(t, nil, 12, 1)
 	for _, kind := range []string{"new registration", "no completed epoch", "stale production"} {
 		t.Run(kind, func(t *testing.T) {
-			var init obj
-			decoder := json.NewDecoder(bytes.NewReader(f.initial))
-			decoder.UseNumber()
-			require.NoError(t, decoder.Decode(&init))
+			init := initialState(t, f.initial)
 			for _, row := range init["pools"].([]any) {
 				stable := row.([]any)[2].(obj)["stable"].([]any)
 				switch kind {
@@ -519,10 +528,7 @@ func TestReRegistrationPreservesSlotZero(t *testing.T) {
 	operator := f.pools[0]
 	id := ledger.IssuerVkey(operator.cold.Public().(ed25519.PublicKey)).Hash().Bytes()
 	vrfHash := hash(operator.vrf)
-	var init obj
-	decoder := json.NewDecoder(bytes.NewReader(f.initial))
-	decoder.UseNumber()
-	require.NoError(t, decoder.Decode(&init))
+	init := initialState(t, f.initial)
 	found := false
 	for _, row := range init["pools"].([]any) {
 		fields := row.([]any)
