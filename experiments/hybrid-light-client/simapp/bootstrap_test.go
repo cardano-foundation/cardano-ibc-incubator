@@ -27,7 +27,7 @@ func TestMainnetBootstrap(t *testing.T) {
 		Epoch  uint64
 		Stakes map[string]uint64 `json:"stake_distribution"`
 	}
-	readGzip(t, "mithril/mainnet-stake-distribution-659.json.gz", &dist)
+	readGzip(t, dataDir+"mithril/mainnet-stake-distribution-659.json.gz", &dist)
 	require.Equal(t, uint64(659), dist.Epoch)
 	require.Len(t, dist.Stakes, 2671)
 	names := make([]string, 0, len(dist.Stakes))

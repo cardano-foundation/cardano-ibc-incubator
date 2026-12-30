@@ -16,6 +16,7 @@ import (
 )
 
 type nodeState struct {
+	LastSlot                                                                 uint64
 	EpochNonce, CandidateNonce, EvolvingNonce, LabNonce, LastEpochBlockNonce string
 	OCertCounters                                                            map[string]uint64
 }
@@ -40,7 +41,7 @@ type nodeHistory struct {
 
 func readGzip(t *testing.T, name string, target any) {
 	t.Helper()
-	r, err := gzip.NewReader(bytes.NewReader(read(t, dataDir+name)))
+	r, err := gzip.NewReader(bytes.NewReader(read(t, name)))
 	require.NoError(t, err)
 	defer r.Close()
 	require.NoError(t, json.NewDecoder(r).Decode(target))
@@ -58,20 +59,22 @@ func (s nodeState) nonce(t *testing.T) storedNonce {
 	return storedNonce{unhex(t, s.EpochNonce), unhex(t, s.CandidateNonce), unhex(t, s.EvolvingNonce), unhex(t, s.LabNonce), unhex(t, s.LastEpochBlockNonce)}
 }
 
+type storedSnapshot struct {
+	Point struct {
+		Height uint64 `msgpack:"height"`
+		Slot   uint64 `msgpack:"slot"`
+		Epoch  uint64 `msgpack:"epoch"`
+		Hash   []byte `msgpack:"hash"`
+	} `msgpack:"point"`
+	Nonce storedNonce `msgpack:"nonce"`
+}
+
 // Observe the actual checkpoint written by the compiled contract. Do not use
 // the Go light client to derive the expected nonce or certificate counter.
 func checkStagedBlock(t *testing.T, a *app, id string, b nodeBlock, epoch uint64, pool string) {
 	t.Helper()
 	var pending struct {
-		Snapshot struct {
-			Point struct {
-				Height uint64 `msgpack:"height"`
-				Slot   uint64 `msgpack:"slot"`
-				Epoch  uint64 `msgpack:"epoch"`
-				Hash   []byte `msgpack:"hash"`
-			} `msgpack:"point"`
-			Nonce storedNonce `msgpack:"nonce"`
-		} `msgpack:"snapshot"`
+		Snapshot storedSnapshot `msgpack:"snapshot"`
 	}
 	store := a.clients.ClientStore(a.ctx, id)
 	require.Equal(t, []byte{1}, store.Get([]byte("pending")))
@@ -94,7 +97,7 @@ func checkStagedBlock(t *testing.T, a *app, id string, b nodeBlock, epoch uint64
 // starts each window because settlement requires five qualifying producers.
 func TestReferenceNodeReplay(t *testing.T) {
 	var h nodeHistory
-	readGzip(t, "praos_nonce_node.json.gz", &h)
+	readGzip(t, dataDir+"praos_nonce_node.json.gz", &h)
 	require.Len(t, h.Blocks, 91)
 	first := h.Blocks[0]
 	require.Len(t, first.State.OCertCounters, 1)
