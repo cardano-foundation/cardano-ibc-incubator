@@ -19,7 +19,7 @@ import (
 
 // The pinned certificate supplies the trusted test key. The distribution
 // and signed successor key are real. The other checkpoint fields are local.
-func TestMainnetBootstrap(t *testing.T) {
+func mainnetBootstrap(t *testing.T) (checkpoint, obj, [][]any, []byte) {
 	signed := certificate(t, 660)
 	require.Equal(t, "ddbd517178d5cd2bc3f8dd587171518bbe51f95745243d4e6737c77daa7acc26", fmt.Sprintf("%x", sha256.Sum256(signed)))
 	proof, key, params := project(t, signed)
@@ -46,6 +46,11 @@ func TestMainnetBootstrap(t *testing.T) {
 	init := checkpointState(c, 661, pools)
 	init["anchor"] = obj{"epoch": 660, "avk": key, "parameters": params}
 	init["certificate"] = proof
+	return c, init, pools, proof
+}
+
+func TestMainnetBootstrap(t *testing.T) {
+	c, init, pools, proof := mainnetBootstrap(t)
 	a := newApp(t)
 	code := a.store(t, "v2")
 	ctx, commit := a.trial()
