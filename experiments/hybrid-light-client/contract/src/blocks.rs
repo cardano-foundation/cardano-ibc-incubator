@@ -96,11 +96,20 @@ pub fn selected(
     Ok(Some(ids))
 }
 
+fn body_fields(d: &mut Decoder) -> StdResult<u64> {
+    match d.array().map_err(invalid)? {
+        Some(10) => Ok(10),
+        #[cfg(feature = "arbitrary-era")]
+        Some(11) => Ok(11),
+        _ => Err(invalid("unexpected header body")),
+    }
+}
+
 pub fn producer(header: &[u8]) -> StdResult<(Binary, u64)> {
     check(header.len() <= 1100, "oversize header")?;
     let mut h = Decoder::new(header);
     array(&mut h, 2)?;
-    array(&mut h, 10)?;
+    body_fields(&mut h)?;
     h.u64().map_err(invalid)?;
     let slot = h.u64().map_err(invalid)?;
     bytes(&mut h, 32)?;
@@ -124,7 +133,7 @@ pub fn advance(
     let kes = bytes(&mut h, 448)?;
     check(h.position() == header.len(), "trailing header data")?;
     let mut b = Decoder::new(body);
-    array(&mut b, 10)?;
+    let field_count = body_fields(&mut b)?;
     let height = b.u64().map_err(invalid)?;
     let slot = b.u64().map_err(invalid)?;
     check(
@@ -187,11 +196,23 @@ pub fn advance(
         .concat()
         .into();
     array(&mut b, 2)?;
-    check(
-        (7..=11).contains(&b.u64().map_err(invalid)?),
-        "unknown major version",
-    )?;
+    let major = b.u64().map_err(invalid)?;
     let _minor = b.u64().map_err(invalid)?;
+    #[cfg(feature = "arbitrary-era")]
+    let after_fork = epoch >= r.arbitrary_epoch;
+    #[cfg(not(feature = "arbitrary-era"))]
+    let after_fork = false;
+    if after_fork {
+        check(
+            field_count == 11 && major == 99 && b.u64().map_err(invalid)? == height - 1,
+            "expected ArbitraryEra header",
+        )?;
+    } else {
+        check(
+            field_count == 10 && (7..=11).contains(&major),
+            "unknown major version",
+        )?;
+    }
 
     if replay.verify {
         crate::verify_crypto(

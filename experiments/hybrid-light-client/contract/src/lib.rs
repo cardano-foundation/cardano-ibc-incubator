@@ -1,4 +1,6 @@
 //! Cardano light client for ibc-go's 08-wasm module.
+#[cfg(feature = "arbitrary-era")]
+mod arbitrary_era;
 mod blocks;
 mod leader;
 mod ledger;
@@ -100,6 +102,9 @@ pub fn instantiate(
     update::save_certificate(deps.storage, &client, &cert)?;
     store::save(deps.storage, "", &client, &msg.checksum)?;
     store::commit(deps.storage, "", &client, &snapshot, &env)?;
+    #[cfg(feature = "arbitrary-era")]
+    arbitrary_era::save(deps.storage, client.rules.arbitrary_epoch)?;
+    #[cfg(not(feature = "arbitrary-era"))]
     deps.storage
         .set(b"version", if cfg!(feature = "v2") { b"2" } else { b"1" });
     Ok(Response::new())
@@ -209,6 +214,7 @@ pub fn sudo(deps: DepsMut<Crypto>, env: Env, msg: Sudo) -> StdResult<Response> {
     Ok(Response::new().set_data(data))
 }
 
+#[cfg(not(feature = "arbitrary-era"))]
 #[entry_point]
 pub fn migrate(deps: DepsMut<Crypto>, _: Env, _: Empty) -> StdResult<Response> {
     check(

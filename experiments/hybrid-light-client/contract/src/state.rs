@@ -13,6 +13,11 @@ use time::{Date, OffsetDateTime};
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
+    // On creation this comes from the bootstrap. Thereafter the separate
+    // schedule record supplies it, including on subject/substitute recovery.
+    #[cfg(feature = "arbitrary-era")]
+    #[serde(default, skip_serializing)]
+    pub arbitrary_epoch: u64,
     pub chain: String,
     pub start_ns: u64,
     pub slot_ns: u64,

@@ -43,6 +43,8 @@ type producer struct {
 
 type chain struct {
 	lottery              bool
+	arbitraryEra         bool
+	headerCount          int
 	stakeTotal           uint64
 	bodies               map[int][]byte
 	genesis              [][]any
@@ -131,7 +133,11 @@ func (f chain) history(t *testing.T, tx map[uint64]any, producers int, seq uint6
 	if f.lottery {
 		slot = offset + 40
 	}
-	for i := 0; i < 32; i++ {
+	count := f.headerCount
+	if count == 0 {
+		count = 32
+	}
+	for i := 0; i < count; i++ {
 		if slot == offset+40 {
 			var err error
 			nonce, err = core.CombinePraosNonces(candidate, bytes.Repeat([]byte{5}, 32))
@@ -193,7 +199,13 @@ func (f chain) history(t *testing.T, tx map[uint64]any, producers int, seq uint6
 			combined = append(combined, hash(field)...)
 			size += len(field)
 		}
-		body := marshal(t, []any{101 + i, slot, parent, []byte(p.cold.Public().(ed25519.PublicKey)), p.vrf, []any{output, proof}, size, hash(combined), op, []any{11, 0}})
+		values := []any{101 + i, slot, parent, []byte(p.cold.Public().(ed25519.PublicKey)), p.vrf, []any{output, proof}, size, hash(combined), op, []any{11, 0}}
+		if f.arbitraryEra && slot >= offset+40 {
+			// A hypothetical new signed header with the parent height.
+			values[9] = []any{99, 0}
+			values = append(values, 100+i)
+		}
+		body := marshal(t, values)
 		sig, err := kes.Sign(p.signer, 0, body)
 		require.NoError(t, err)
 		fields[0] = marshal(t, []any{cbor.RawMessage(body), sig})
@@ -222,6 +234,10 @@ func (f chain) install(t *testing.T, a *app, id string) {
 // Build the exact sparse proof consumed by the native client. Empty leaves
 // have a zero hash. A nonempty leaf is bound to both the key and value.
 func sparse(t *testing.T, key string, value []byte) ([]byte, []byte) {
+	return sparsePath(t, key, value, func(int, uint64) []byte { return make([]byte, 32) })
+}
+
+func sparsePath(t *testing.T, key string, value []byte, sibling func(int, uint64) []byte) ([]byte, []byte) {
 	k := []byte(key)
 	d := sha256.Sum256(k)
 	position := binary.BigEndian.Uint64(d[:8])
@@ -229,9 +245,9 @@ func sparse(t *testing.T, key string, value []byte) ([]byte, []byte) {
 	for i := 0; i < 64; i++ {
 		op := &ics23.InnerOp{Hash: ics23.HashOp_SHA256, Prefix: []byte{1}}
 		if position&1 == 0 {
-			op.Suffix = make([]byte, 32)
+			op.Suffix = sibling(i, position^1)
 		} else {
-			op.Prefix = append(op.Prefix, make([]byte, 32)...)
+			op.Prefix = append(op.Prefix, sibling(i, position^1)...)
 		}
 		e.Path = append(e.Path, op)
 		position >>= 1
@@ -249,6 +265,10 @@ func sparse(t *testing.T, key string, value []byte) ([]byte, []byte) {
 }
 func data(fields ...any) cbor.Tag { return cbor.Tag{Number: 121, Content: fields} }
 func bridgeTx(t *testing.T, root, lane []byte) map[uint64]any {
+	return bridgeLanes(t, root, [2][]byte{lane, make([]byte, 32)})
+}
+
+func bridgeLanes(t *testing.T, root []byte, lanes [2][]byte) map[uint64]any {
 	type assets = map[cbor.ByteString]map[cbor.ByteString]uint64
 	output := func(tokens assets, datum any) any {
 		return map[uint64]any{0: append([]byte{0x70}, make([]byte, 28)...), 1: []any{2000000, tokens}, 2: []any{1, cbor.Tag{Number: 24, Content: marshal(t, datum)}}}
@@ -257,7 +277,7 @@ func bridgeTx(t *testing.T, root, lane []byte) map[uint64]any {
 	policy := cbor.ByteString(bytes.Repeat([]byte{2}, 28))
 	outs := []any{output(assets{cbor.ByteString(host): {"host": 1}}, data(data(0, root, 0, 0, 0, []uint64{}, 0), host, []byte{}, 0))}
 	mint := assets{policy: {}}
-	for i, r := range [][]byte{lane, make([]byte, 32)} {
+	for i, r := range lanes {
 		token, err := core.PacketLaneTokenName("transfer", "channel-0", uint32(i), 2)
 		require.NoError(t, err)
 		mint[policy][cbor.ByteString(token)] = 1

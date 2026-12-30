@@ -76,6 +76,8 @@ pub fn load(s: &dyn Storage, prefix: &str) -> StdResult<(State, Vec<u8>)> {
     check(any.type_url == CLIENT, "wrong client type")?;
     let c = Client::decode(any.value.as_slice()).map_err(invalid)?;
     let state: State = from_json(c.data)?;
+    #[cfg(feature = "arbitrary-era")]
+    let state = crate::arbitrary_era::load(s, prefix, state)?;
     check(
         c.latest_height.revision_number == 0
             && c.latest_height.revision_height == state.head.height,

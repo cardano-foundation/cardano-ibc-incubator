@@ -243,3 +243,38 @@ func TestBlockVectors(t *testing.T) {
 		})
 	}
 }
+
+// The first five headers are still in epoch 7. Activation during the
+// descendant window must apply to the right signed header, not the whole batch.
+func TestForkWindow(t *testing.T) {
+	a := newApp(t)
+	old := a.store(t, "v2")
+	next := a.store(t, "arbitrary-era")
+	f := signedChain(t)
+	id := a.create(t, old, 100, f.initial, make([]byte, 32))
+	f.install(t, a, id)
+	prior := f.history(t, nil, 12, 0)
+	f.arbitraryEra = true
+	fork := f.history(t, nil, 12, 0)
+	require.Equal(t, prior.headers[:5], fork.headers[:5])
+	require.NotEqual(t, prior.headers[5], fork.headers[5])
+	require.NoError(t, a.update(id, stage(t, prior.blocks[0])))
+	migrate := func(epoch int) error {
+		msg := wt.NewMsgMigrateContract(a.authority, id, next, encode(t, obj{"activation_epoch": epoch}))
+		ctx, commit := a.trial()
+		_, err := a.keeper.MigrateContract(ctx, msg)
+		if err == nil {
+			commit()
+		}
+		return err
+	}
+	require.ErrorContains(t, migrate(7), "fork already settled")
+	require.Equal(t, old, a.client(t, id).Checksum)
+	a.checkCandidate(t, id, hash(prior.headers[0]))
+	require.NoError(t, migrate(8))
+	require.Equal(t, next, a.client(t, id).Checksum)
+	require.Nil(t, a.clients.ClientStore(a.ctx, id).Get([]byte("pending/0")))
+	rejectUpdate(t, a, id, prior.observe(t, 0, 1), "expected ArbitraryEra header")
+	require.NoError(t, a.update(id, fork.observe(t, 0, 1)))
+	require.Equal(t, ct.NewHeight(0, 101), a.client(t, id).LatestHeight)
+}

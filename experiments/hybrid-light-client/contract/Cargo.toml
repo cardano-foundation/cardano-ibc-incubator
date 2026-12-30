@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 v2 = []
+arbitrary-era = ["v2"]
 
 [dependencies]
 cosmwasm-std = { version = "2.2", default-features = false, features = ["std", "iterator"] }
