@@ -2,6 +2,7 @@
 name = "hybrid-probe"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 publish = false
 
 [lib]
@@ -16,6 +17,10 @@ serde = { version = "1", features = ["derive"] }
 minicbor = { version = "0.26", features = ["alloc"] }
 blake2 = "0.10"
 sha2 = "0.10"
+bech32 = "0.11"
+num-bigint = "0.4"
+num-rational = "0.4"
+time = { version = "=0.3.41", default-features = false }
 hex = "0.4"
 prost = { version = "0.13", default-features = false, features = ["derive"] }
 

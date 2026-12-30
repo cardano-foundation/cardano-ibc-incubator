@@ -1,6 +1,6 @@
 {
   "arch": "arm64",
-  "contract_sha256": "af34a1cfe4d103cf8f165227a9a8ac7b21e2193c4d582602e2cb36ca52bcd9f1",
+  "contract_sha256": "fa1074214e7595a7f52e67e0d8581124471f5563605c1aede0ca58c5ef7451bb",
   "go": "go1.26.12",
   "gomaxprocs": 1,
   "os": "darwin",
@@ -9,175 +9,175 @@
     {
       "Name": "mainnet-7981223",
       "NativeBytes": 17943,
-      "HybridBytes": 17943,
+      "HybridBytes": 23949,
       "NativeVerify": {
         "Queries": 0,
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 497088,
-        "P50us": 430,
-        "P95us": 469
+        "P50us": 425,
+        "P95us": 483
       },
       "HybridVerify": {
         "Queries": 1,
-        "QueryBytes": 1887,
-        "QueryGas": 201887,
-        "Gas": 213292,
-        "P50us": 1299,
-        "P95us": 1854
+        "QueryBytes": 1824,
+        "QueryGas": 201824,
+        "Gas": 243433,
+        "P50us": 3336,
+        "P95us": 3611
       },
       "HybridUpdate": {
         "Queries": 1,
-        "QueryBytes": 1887,
-        "QueryGas": 201887,
-        "Gas": 262523,
-        "P50us": 2757,
-        "P95us": 3720
+        "QueryBytes": 1824,
+        "QueryGas": 201824,
+        "Gas": 413547,
+        "P50us": 7684,
+        "P95us": 8558
       }
     },
     {
       "Name": "mainnet-7981223-opening",
       "NativeBytes": 10430,
-      "HybridBytes": 10430,
+      "HybridBytes": 13933,
       "NativeVerify": {
         "Queries": 0,
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 1403160,
-        "P50us": 869,
-        "P95us": 1194
+        "P50us": 812,
+        "P95us": 1354
       },
       "HybridVerify": {
         "Queries": 1,
-        "QueryBytes": 1887,
-        "QueryGas": 201887,
-        "Gas": 211628,
-        "P50us": 1019,
-        "P95us": 1569
+        "QueryBytes": 1824,
+        "QueryGas": 201824,
+        "Gas": 240041,
+        "P50us": 2749,
+        "P95us": 3036
       },
       "HybridUpdate": {
         "Queries": 1,
-        "QueryBytes": 1887,
-        "QueryGas": 201887,
-        "Gas": 258171,
-        "P50us": 2029,
-        "P95us": 3407
+        "QueryBytes": 1824,
+        "QueryGas": 201824,
+        "Gas": 404377,
+        "P50us": 6134,
+        "P95us": 6504
       }
     },
     {
       "Name": "preprod-5183974",
       "NativeBytes": 44430,
-      "HybridBytes": 44430,
+      "HybridBytes": 59265,
       "NativeVerify": {
         "Queries": 0,
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 920880,
-        "P50us": 992,
-        "P95us": 1465
+        "P50us": 971,
+        "P95us": 1408
       },
       "HybridVerify": {
         "Queries": 1,
-        "QueryBytes": 1890,
-        "QueryGas": 201890,
-        "Gas": 224547,
-        "P50us": 3407,
-        "P95us": 3969
+        "QueryBytes": 1825,
+        "QueryGas": 201825,
+        "Gas": 268302,
+        "P50us": 7894,
+        "P95us": 8253
       },
       "HybridUpdate": {
         "Queries": 1,
-        "QueryBytes": 1890,
-        "QueryGas": 201890,
-        "Gas": 288841,
-        "P50us": 7530,
-        "P95us": 8619
+        "QueryBytes": 1825,
+        "QueryGas": 201825,
+        "Gas": 471845,
+        "P50us": 18213,
+        "P95us": 18940
       }
     },
     {
       "Name": "preprod-5183974-opening",
       "NativeBytes": 16416,
-      "HybridBytes": 16416,
+      "HybridBytes": 21913,
       "NativeVerify": {
         "Queries": 0,
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 2073592,
-        "P50us": 1308,
-        "P95us": 2329
+        "P50us": 1146,
+        "P95us": 2259
       },
       "HybridVerify": {
         "Queries": 1,
-        "QueryBytes": 1890,
-        "QueryGas": 201890,
-        "Gas": 212850,
-        "P50us": 1325,
-        "P95us": 2164
+        "QueryBytes": 1825,
+        "QueryGas": 201825,
+        "Gas": 244528,
+        "P50us": 3642,
+        "P95us": 4329
       },
       "HybridUpdate": {
         "Queries": 1,
-        "QueryBytes": 1890,
-        "QueryGas": 201890,
-        "Gas": 261624,
-        "P50us": 2720,
-        "P95us": 3782
+        "QueryBytes": 1825,
+        "QueryGas": 201825,
+        "Gas": 415407,
+        "P50us": 8222,
+        "P95us": 8665
       }
     },
     {
       "Name": "stake-661",
       "NativeBytes": 107528,
-      "HybridBytes": 41359,
+      "HybridBytes": 55182,
       "NativeVerify": {
         "Queries": 0,
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 11298192,
-        "P50us": 73040,
-        "P95us": 77373
+        "P50us": 70997,
+        "P95us": 75022
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 41147,
         "QueryGas": 11277951,
-        "Gas": 11305091,
-        "P50us": 78082,
-        "P95us": 82650
+        "Gas": 11319565,
+        "P50us": 76251,
+        "P95us": 84170
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 41147,
         "QueryGas": 11277951,
-        "Gas": 11370416,
-        "P50us": 80776,
-        "P95us": 84784
+        "Gas": 11476351,
+        "P50us": 82426,
+        "P95us": 87472
       }
     },
     {
       "Name": "stake-671",
       "NativeBytes": 123467,
-      "HybridBytes": 46641,
+      "HybridBytes": 62222,
       "NativeVerify": {
         "Queries": 0,
         "QueryBytes": 0,
         "QueryGas": 0,
         "Gas": 11728403,
-        "P50us": 76838,
-        "P95us": 82566
+        "P50us": 74937,
+        "P95us": 78946
       },
       "HybridVerify": {
         "Queries": 1,
         "QueryBytes": 46431,
         "QueryGas": 11704117,
-        "Gas": 11733634,
-        "P50us": 82576,
-        "P95us": 88554
+        "Gas": 11748974,
+        "P50us": 80847,
+        "P95us": 85500
       },
       "HybridUpdate": {
         "Queries": 1,
         "QueryBytes": 46431,
         "QueryGas": 11704117,
-        "Gas": 11800874,
-        "P50us": 85994,
-        "P95us": 93515
+        "Gas": 11909535,
+        "P50us": 87067,
+        "P95us": 104142
       }
     }
   ]

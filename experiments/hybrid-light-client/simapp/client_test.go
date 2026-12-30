@@ -33,7 +33,7 @@ func (a *app) create(t *testing.T, checksum []byte, height uint64, initial, root
 	t.Helper()
 	cdc := a.clients.Codec()
 	client := &wt.ClientState{Data: initial, Checksum: checksum, LatestHeight: ct.NewHeight(0, height)}
-	consensus := &wt.ConsensusState{Data: root}
+	consensus := &wt.ConsensusState{Data: encode(t, obj{"host": []any{make([]byte, 32), 0}, "root": root, "lanes": []any{}})}
 	id, err := a.clients.CreateClient(a.ctx, wt.Wasm, cdc.MustMarshal(client), cdc.MustMarshal(consensus))
 	require.NoError(t, err)
 	a.checkConsensus(t, id, height, root)
@@ -44,7 +44,9 @@ func (a *app) checkConsensus(t *testing.T, id string, height uint64, expected []
 	t.Helper()
 	cs, found := a.clients.GetClientConsensusState(a.ctx, id, ct.NewHeight(0, height))
 	require.True(t, found)
-	require.Equal(t, expected, cs.(*wt.ConsensusState).Data)
+	var record struct{ Root []byte }
+	require.NoError(t, json.Unmarshal(cs.(*wt.ConsensusState).Data, &record))
+	require.Equal(t, expected, record.Root)
 }
 
 func (a *app) client(t *testing.T, id string) *wt.ClientState {
@@ -71,6 +73,25 @@ func (a *app) update(id string, data []byte) error {
 	return nil
 }
 
+func (a *app) migrate(t *testing.T, id string, signer string, checksum []byte) error {
+	msg := wt.NewMsgMigrateContract(signer, id, checksum, []byte("{}"))
+	require.NoError(t, msg.ValidateBasic())
+	ctx, commit := a.trial()
+	_, err := a.keeper.MigrateContract(ctx, msg)
+	if err == nil {
+		commit()
+	}
+	return err
+}
+
+func (a *app) checkCandidate(t *testing.T, id string, hash []byte) {
+	t.Helper()
+	// A matching pending hash reaches the depth check. A stale or incorrect
+	// hash fails before this point. Neither case can publish a consensus state.
+	msg := encode(t, obj{"settle": obj{"candidate": hash, "headers": [][]byte{}}})
+	require.ErrorContains(t, a.update(id, msg), "insufficient or excessive settlement depth")
+}
+
 func TestMigration(t *testing.T) {
 	a := newApp(t)
 	b := loadBlocks(t)
@@ -81,54 +102,48 @@ func TestMigration(t *testing.T) {
 	next.Height, next.Slot, next.Hash = 4, 9, b.firstHash
 	require.NoError(t, next.native(a.ctx, b.second))
 	badParent := bytes.Replace(b.first, b.start.Hash, make([]byte, 32), 1)
-	require.ErrorContains(t, a.update(id, badParent), "wrong parent")
+	require.ErrorContains(t, a.update(id, stage(t, badParent)), "wrong parent")
 	require.Zero(t, a.stats.Queries)
 	badBody := bytes.Clone(b.first)
 	badBody[len(badBody)-1] = 0x81 // incomplete CBOR array
-	require.Error(t, a.update(id, badBody))
-	require.Zero(t, a.stats.Queries)
+	require.Error(t, a.update(id, stage(t, badBody)))
+	require.Equal(t, 1, a.stats.Queries)
 	badKES := bytes.Clone(b.first)
 	badKES[len(badKES)-20] ^= 1
-	require.ErrorContains(t, a.update(id, badKES), "native verification rejected")
+	require.ErrorContains(t, a.update(id, stage(t, badKES)), "native verification rejected")
 	require.Equal(t, 1, a.stats.Queries)
 	require.Error(t, b.start.native(a.ctx, badKES))
-	require.NoError(t, a.update(id, b.first))
+	require.NoError(t, a.update(id, stage(t, b.first)))
 	require.Equal(t, 1, a.stats.Queries)
-	require.Error(t, a.update(id, b.first))
+	require.Error(t, a.update(id, stage(t, b.second)))
+	extend := func(block []byte) []byte {
+		return encode(t, obj{"extend": obj{"candidate": b.firstHash, "blocks": [][]byte{block}}})
+	}
 	before := a.client(t, id)
-	require.Equal(t, ct.NewHeight(0, 4), before.LatestHeight)
-	require.ErrorContains(t, a.update(id, b.opening), "unsupported block format")
+	require.Equal(t, ct.NewHeight(0, 3), before.LatestHeight)
+	require.ErrorContains(t, a.update(id, extend(b.opening)), "unsupported block format")
 	v2 := a.store(t, "v2")
 	require.NotEqual(t, v1, v2)
-	migrate := func(signer string, checksum []byte) error {
-		msg := wt.NewMsgMigrateContract(signer, id, checksum, []byte("{}"))
-		require.NoError(t, msg.ValidateBasic())
-		ctx, commit := a.trial()
-		_, err := a.keeper.MigrateContract(ctx, msg)
-		if err == nil {
-			commit()
-		}
-		return err
-	}
-	require.ErrorContains(t, migrate(otherSigner(), v2), "unauthorized")
-	require.Error(t, migrate(a.authority, make([]byte, 32)))
+	require.ErrorContains(t, a.migrate(t, id, otherSigner(), v2), "unauthorized")
+	require.Error(t, a.migrate(t, id, a.authority, make([]byte, 32)))
 	require.Equal(t, before, a.client(t, id))
-	require.ErrorContains(t, a.update(id, b.opening), "unsupported block format")
-	require.NoError(t, migrate(a.authority, v2))
+	require.ErrorContains(t, a.update(id, extend(b.opening)), "unsupported block format")
+	require.NoError(t, a.migrate(t, id, a.authority, v2))
 	after := a.client(t, id)
 	require.Equal(t, v2, after.Checksum)
 	require.Equal(t, before.Data, after.Data)
 	require.Equal(t, before.LatestHeight, after.LatestHeight)
-	require.Error(t, migrate(a.authority, v1))
+	require.Error(t, a.migrate(t, id, a.authority, v1))
 	require.Equal(t, after, a.client(t, id))
 	badDigest := bytes.Clone(b.opening)
 	badDigest[len(badDigest)-2] ^= 1
-	require.ErrorContains(t, a.update(id, badDigest), "body commitment mismatch")
-	require.NoError(t, a.update(id, b.opening))
+	require.ErrorContains(t, a.update(id, extend(badDigest)), "body commitment mismatch")
+	require.NoError(t, a.update(id, extend(b.opening)))
 	require.Equal(t, 1, a.stats.Queries)
-	a.checkConsensus(t, id, 4, b.firstHash)
-	a.checkConsensus(t, id, 5, b.secondHash)
-	require.Equal(t, ct.NewHeight(0, 5), a.client(t, id).LatestHeight)
+	require.Error(t, a.update(id, extend(b.opening)))
+	a.checkCandidate(t, id, b.secondHash)
+	a.checkConsensus(t, id, 3, b.start.Hash)
+	require.Equal(t, ct.NewHeight(0, 3), a.client(t, id).LatestHeight)
 }
 
 func TestStakeCertificate(t *testing.T) {
@@ -136,7 +151,7 @@ func TestStakeCertificate(t *testing.T) {
 	code := a.store(t, "v1")
 	for _, epoch := range []int{661, 671} {
 		s := loadStake(t, epoch)
-		id := a.create(t, code, s.anchor.Epoch, s.initial, []byte(s.anchor.ProtocolParametersHash))
+		id := a.create(t, code, s.anchor.Epoch, s.initial, unhex(t, s.anchor.ProtocolParametersHash))
 		before := a.client(t, id)
 		for _, key := range []string{"cardano_stake_distribution_merkle_root", "multi_signature", "current_epoch", "phi", "unexpected_part", "oversize", "expansion"} {
 			var bad map[string]any
@@ -157,7 +172,7 @@ func TestStakeCertificate(t *testing.T) {
 			default:
 				bad[key] = string(bytes.Repeat([]byte("0"), 64))
 			}
-			err := a.update(id, encode(t, bad))
+			err := a.update(id, certMsg(t, encode(t, bad)))
 			require.Error(t, err, key)
 			if key == "oversize" {
 				require.ErrorContains(t, err, "oversize STM query")
@@ -180,18 +195,22 @@ func TestStakeCertificate(t *testing.T) {
 					require.IsType(t, types.ErrorOutOfGas{}, r)
 				}
 			}()
-			err := a.clients.UpdateClient(ctx, id, &wt.ClientMessage{Data: s.projected})
+			err := a.clients.UpdateClient(ctx, id, &wt.ClientMessage{Data: certMsg(t, s.projected)})
 			require.Error(t, err)
 		}()
 		require.Equal(t, 1, a.stats.Queries)
 		require.GreaterOrEqual(t, a.stats.QueryGas, uint64(900_000))
 		require.Equal(t, before, a.client(t, id))
-		require.NoError(t, a.update(id, s.projected))
+		require.NoError(t, a.update(id, certMsg(t, s.projected)))
 		require.Equal(t, 1, a.stats.Queries)
-		a.checkConsensus(t, id, s.next.Epoch, s.root)
+		a.checkConsensus(t, id, s.anchor.Epoch, unhex(t, s.anchor.ProtocolParametersHash))
 		after := a.client(t, id)
-		require.JSONEq(t, string(anchorState(t, s.next)), string(after.Data))
-		require.ErrorContains(t, a.update(id, s.projected), "wrong epoch")
+		var updated map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(after.Data, &updated))
+		require.JSONEq(t, string(encode(t, anchorState(s.next))), string(updated["anchor"]))
+		require.JSONEq(t, string(encode(t, s.root)), string(updated["next_root"]))
+		require.Equal(t, before.LatestHeight, after.LatestHeight)
+		require.ErrorContains(t, a.update(id, certMsg(t, s.projected)), "wrong epoch")
 	}
 }
 
@@ -205,16 +224,17 @@ func TestBlockVectors(t *testing.T) {
 			require.NoError(t, err)
 			for _, msg := range [][]byte{s.raw, opening} {
 				id := a.create(t, code, s.start.Height, s.start.initial(t), s.start.Hash)
-				require.NoError(t, a.update(id, msg))
+				require.NoError(t, a.update(id, stage(t, msg)))
 				require.Equal(t, 1, a.stats.Queries)
-				a.checkConsensus(t, id, s.start.Height+1, s.hash)
+				a.checkCandidate(t, id, s.hash)
+				require.Equal(t, ct.NewHeight(0, s.start.Height), a.client(t, id).LatestHeight)
 			}
 			// Isolate the VRF check without changing signed bytes.
 			bad := s.start
 			bad.Nonce = make([]byte, 32)
 			id := a.create(t, code, bad.Height, bad.initial(t), bad.Hash)
 			require.Error(t, bad.native(a.ctx, s.raw))
-			require.ErrorContains(t, a.update(id, s.raw), "native verification rejected")
+			require.ErrorContains(t, a.update(id, stage(t, s.raw)), "native verification rejected")
 		})
 	}
 }

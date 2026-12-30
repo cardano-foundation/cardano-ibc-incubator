@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Wasm migration, block and certificate tests
+    name: Wasm Cardano state machine, IBC proofs and migration
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

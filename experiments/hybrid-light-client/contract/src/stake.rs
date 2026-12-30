@@ -3,7 +3,7 @@ use cosmwasm_std::{from_json, Binary, StdResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Anchor {
     pub epoch: u64,
     pub avk: String,
@@ -61,7 +61,8 @@ pub fn advance(anchor: &mut Anchor, raw: &[u8]) -> StdResult<(Crypto, Binary)> {
     )?;
     let root = hex::decode(&c.cardano_stake_distribution_merkle_root).map_err(invalid)?;
     check(
-        root.len() == 32
+        !root.is_empty()
+            && root.len() <= 128
             && hex::decode(&c.next_protocol_parameters)
                 .map_err(invalid)?
                 .len()
@@ -112,4 +113,15 @@ pub fn advance(anchor: &mut Anchor, raw: &[u8]) -> StdResult<(Crypto, Binary)> {
         }),
         root.into(),
     ))
+}
+
+impl Anchor {
+    pub fn valid(&self) -> bool {
+        self.epoch > 0
+            && self.parameters.len() == 64
+            && hex::decode(&self.parameters).is_ok()
+            && !self.avk.is_empty()
+            && self.avk.len() <= 1024
+            && hex::decode(&self.avk).is_ok()
+    }
 }

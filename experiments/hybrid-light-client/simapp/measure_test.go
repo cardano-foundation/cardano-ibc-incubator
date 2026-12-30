@@ -90,13 +90,13 @@ func TestMeasurements(t *testing.T) {
 			if data[0] == 0x86 {
 				name += "-opening"
 			}
-			rows = append(rows, a.measure(t, name, id, len(data), data, func(ctx sdk.Context) error { return s.start.native(ctx, data) }))
+			rows = append(rows, a.measure(t, name, id, len(data), stage(t, data), func(ctx sdk.Context) error { return s.start.native(ctx, data) }))
 		}
 	}
 	for _, epoch := range []int{661, 671} {
 		s := loadStake(t, epoch)
-		id := a.create(t, code, s.anchor.Epoch, s.initial, []byte(s.anchor.ProtocolParametersHash))
-		rows = append(rows, a.measure(t, fmt.Sprintf("stake-%d", epoch), id, len(s.raw), s.projected, s.native))
+		id := a.create(t, code, s.anchor.Epoch, s.initial, unhex(t, s.anchor.ProtocolParametersHash))
+		rows = append(rows, a.measure(t, fmt.Sprintf("stake-%d", epoch), id, len(s.raw), certMsg(t, s.projected), s.native))
 	}
 	report := map[string]any{
 		"go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0),

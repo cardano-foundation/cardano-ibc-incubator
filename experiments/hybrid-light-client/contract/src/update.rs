@@ -1,0 +1,406 @@
+use crate::{
+    blocks, check, invalid, stake,
+    state::{Client, Row, Snapshot, Table},
+    store, Crypto,
+};
+use cosmwasm_std::{from_json, Binary, Deps, Env, StdResult, Storage};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Update {
+    Certificate {
+        certificate: Binary,
+    },
+    Stake {
+        rows: Vec<Row>,
+    },
+    Stage {
+        base: Option<u64>,
+        blocks: Vec<Binary>,
+    },
+    Extend {
+        candidate: Binary,
+        blocks: Vec<Binary>,
+    },
+    ChallengeStaged {
+        candidate: Binary,
+        headers: Vec<Binary>,
+    },
+    Settle {
+        candidate: Binary,
+        headers: Vec<Binary>,
+    },
+    Observe {
+        blocks: Vec<Binary>,
+        headers: Vec<Binary>,
+    },
+    Challenge {
+        base: u64,
+        blocks: Vec<Binary>,
+        headers: Vec<Binary>,
+    },
+    ChallengeCertificate {
+        epoch: u64,
+        certificate: Binary,
+    },
+    Prune {
+        height: u64,
+    },
+}
+#[derive(Serialize, Deserialize)]
+pub struct Candidate {
+    base: u64,
+    generation: u64,
+    snapshot: Snapshot,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Certified {
+    anchor: stake::Anchor,
+    root: Binary,
+    next: stake::Anchor,
+}
+
+pub enum Change {
+    Certified(Certified),
+    Table(Table),
+    Stage(Candidate),
+    Commit(Snapshot),
+    Freeze,
+    Prune(u64),
+}
+impl Change {
+    pub fn freeze(&self) -> bool {
+        matches!(self, Self::Freeze)
+    }
+}
+
+pub fn parse(raw: &Binary) -> StdResult<Update> {
+    check(raw.len() <= 900_000, "oversize operation")?;
+    from_json(raw)
+}
+pub fn active(s: &dyn Storage, prefix: &str, c: &Client, env: &Env) -> StdResult<bool> {
+    Ok(!c.frozen
+        && c.rules.fresh(c.head.slot, env.block.time.nanos())?
+        && store::record(s, prefix, c, c.head.height)?.point == c.head
+        && s.get(format!("{prefix}snapshot/{}", c.head.height).as_bytes())
+            .is_some())
+}
+
+pub struct Replay<'a> {
+    pub log: Option<num_bigint::BigUint>,
+    pub deps: Deps<'a, Crypto>,
+    pub client: &'a Client,
+    pub now: u64,
+    pub verify: bool,
+}
+impl Replay<'_> {
+    fn next(&self, epoch: u64) -> StdResult<Option<Table>> {
+        let c = self.client;
+        if epoch < c.head.epoch || (epoch == c.head.epoch && c.next_ready) {
+            return Ok(Some(store::read(self.deps.storage, &table_key(c, epoch))?));
+        }
+        Ok(None)
+    }
+    fn anchor(&self, base: u64, blocks: Vec<Binary>) -> StdResult<Snapshot> {
+        let mut state = store::snapshot(self.deps.storage, "", self.client, base)?;
+        state.path.clear();
+        self.extend(&mut state, blocks)?;
+        Ok(state)
+    }
+    fn extend(&self, state: &mut Snapshot, blocks: Vec<Binary>) -> StdResult<()> {
+        check(
+            !blocks.is_empty() && state.path.len() + blocks.len() <= 97,
+            "invalid anchor batch",
+        )?;
+        let mut next = self.next(state.point.epoch)?;
+        for raw in blocks {
+            blocks::advance(self, state, &raw, false, &mut next)?;
+            state.path.push(state.point.hash.clone());
+        }
+        check(
+            self.client.rules.fresh(state.point.slot, self.now)?,
+            "stale anchor",
+        )
+    }
+    fn pending(&self, hash: Binary) -> StdResult<Candidate> {
+        let mut p: Candidate = store::read(self.deps.storage, "pending")?;
+        check(
+            p.generation == self.client.generation
+                && p.snapshot.point.hash == hash
+                && self.client.rules.fresh(p.snapshot.point.slot, self.now)?,
+            "wrong staged anchor",
+        )?;
+        store::record(self.deps.storage, "", self.client, p.base)?;
+        store::load_registry(self.deps.storage, "", "pending", &mut p.snapshot)?;
+        Ok(p)
+    }
+    fn conflict(&self, base: u64, snap: &Snapshot, headers: Vec<Binary>) -> StdResult<Change> {
+        let c = self.client;
+        check(base < c.head.height, "challenge needs a historical base")?;
+        // Only settled ancestry is evidence. Different descendants beyond
+        // the earlier settled height do not imply conflicting anchors.
+        let h = snap.point.height.min(c.head.height);
+        let hash = self
+            .deps
+            .storage
+            .get(format!("history/{}/{h}", c.generation).as_bytes())
+            .ok_or_else(|| invalid("settled ancestry unavailable"))?;
+        check(
+            hash != snap.path[(h - base - 1) as usize].as_slice(),
+            "no settled conflict",
+        )?;
+        self.settle(snap, headers)?;
+        Ok(Change::Freeze)
+    }
+    fn settle(&self, anchor: &Snapshot, headers: Vec<Binary>) -> StdResult<()> {
+        check(
+            headers.len() >= 24 && headers.len() + anchor.path.len() <= 128,
+            "insufficient or excessive settlement depth",
+        )?;
+        let mut tail = anchor.clone();
+        let mut next = self.next(anchor.point.epoch)?;
+        let mut producers = BTreeSet::new();
+        for raw in headers {
+            producers.insert(blocks::advance(self, &mut tail, &raw, true, &mut next)?);
+        }
+        anchor.settled(&self.client.rules, producers, &tail)
+    }
+}
+
+// VerifyClientMessage and sudo execute the same deterministic transition. The
+// former authenticates the signatures. Neither provisional blocks nor settlement
+// descendants change the published checkpoint.
+pub fn prepare(
+    deps: Deps<Crypto>,
+    env: &Env,
+    c: &mut Client,
+    msg: Update,
+    verify: bool,
+) -> StdResult<Change> {
+    let now = env.block.time.nanos();
+    check(active(deps.storage, "", c, env)?, "inactive client")?;
+    let replay = Replay {
+        log: if matches!(
+            msg,
+            Update::Observe { .. }
+                | Update::Stage { .. }
+                | Update::Extend { .. }
+                | Update::ChallengeStaged { .. }
+                | Update::Settle { .. }
+                | Update::Challenge { .. }
+        ) {
+            crate::leader::coefficient(c.rules.active_num, c.rules.active_den)?
+        } else {
+            None
+        },
+        deps,
+        client: c,
+        now,
+        verify,
+    };
+    let result = match msg {
+        Update::Certificate { certificate } => {
+            check(
+                c.anchor.epoch == c.head.epoch && c.next_root.is_none(),
+                "wrong epoch or duplicate certificate",
+            )?;
+            let anchor = c.anchor.clone();
+            let (crypto, root) = stake::advance(&mut c.anchor, &certificate)?;
+            if verify {
+                crate::verify_crypto(deps, crypto)?
+            }
+            c.next_root = Some(root.clone());
+            Change::Certified(Certified {
+                anchor,
+                root,
+                next: c.anchor.clone(),
+            })
+        }
+        Update::Stake { rows } => {
+            check(!c.next_ready, "stake table already installed")?;
+            let table = Table::build(
+                rows,
+                c.next_root
+                    .as_ref()
+                    .ok_or_else(|| invalid("missing certificate"))?,
+            )?;
+            c.next_ready = true;
+            Change::Table(table)
+        }
+        Update::Stage { base, blocks } => {
+            let base = base.unwrap_or(c.head.height);
+            Change::Stage(Candidate {
+                base,
+                generation: c.generation,
+                snapshot: replay.anchor(base, blocks)?,
+            })
+        }
+        Update::Extend { candidate, blocks } => {
+            let mut pending = replay.pending(candidate)?;
+            replay.extend(&mut pending.snapshot, blocks)?;
+            Change::Stage(pending)
+        }
+        Update::Settle { candidate, headers } => {
+            let pending = replay.pending(candidate)?;
+            check(
+                pending.base == c.head.height,
+                "historical candidate cannot advance client",
+            )?;
+            replay.settle(&pending.snapshot, headers)?;
+            Change::Commit(pending.snapshot)
+        }
+        Update::Observe { blocks, headers } => {
+            let snap = replay.anchor(c.head.height, blocks)?;
+            replay.settle(&snap, headers)?;
+            Change::Commit(snap)
+        }
+        Update::Challenge {
+            base,
+            blocks,
+            headers,
+        } => {
+            let snap = replay.anchor(base, blocks)?;
+            replay.conflict(base, &snap, headers)?
+        }
+        Update::ChallengeStaged { candidate, headers } => {
+            let pending = replay.pending(candidate)?;
+            replay.conflict(pending.base, &pending.snapshot, headers)?
+        }
+        Update::ChallengeCertificate { epoch, certificate } => {
+            let old: Certified = store::read(deps.storage, &cert_key(c, epoch))?;
+            let mut signing = old.anchor;
+            let (crypto, root) = stake::advance(&mut signing, &certificate)?;
+            check(
+                root != old.root
+                    || signing.avk != old.next.avk
+                    || signing.parameters != old.next.parameters,
+                "identical certified message",
+            )?;
+            if verify {
+                crate::verify_crypto(deps, crypto)?
+            }
+            Change::Freeze
+        }
+        Update::Prune { height } => {
+            check(height < c.head.height, "cannot prune head")?;
+            let raw = store::existing(deps.storage, height)?;
+            check(
+                raw.generation != c.generation
+                    || raw.timestamp.saturating_add(c.rules.trusting_ns) <= now,
+                "retained proof still live",
+            )?;
+            Change::Prune(height)
+        }
+    };
+    Ok(result)
+}
+fn table_key(c: &Client, epoch: u64) -> String {
+    format!("table/{}/{epoch}", c.generation)
+}
+fn cert_key(c: &Client, epoch: u64) -> String {
+    format!("cert/{}/{epoch}", c.generation)
+}
+pub fn commit(
+    s: &mut dyn Storage,
+    c: &mut Client,
+    env: &Env,
+    change: Change,
+) -> StdResult<Vec<store::Height>> {
+    let mut heights = vec![];
+    match change {
+        Change::Certified(cert) => store::write(s, &cert_key(c, cert.anchor.epoch), &cert)?,
+        Change::Table(table) => store::write(s, &table_key(c, c.head.epoch), &table)?,
+        Change::Stage(pending) => {
+            store::discard(s, "", "pending")?;
+            store::save_registry(s, "", "pending", &pending.snapshot)?;
+            store::write(s, "pending", &pending)?;
+        }
+        Change::Freeze => {
+            c.frozen = true;
+            store::discard(s, "", "pending")?;
+        }
+        Change::Prune(h) => {
+            let rec = store::existing(s, h)?;
+            for height in rec.base..h {
+                s.remove(format!("history/{}/{}", rec.generation, height + 1).as_bytes());
+            }
+            let epoch = format!("{}/{}", rec.generation, rec.point.epoch);
+            if store::release(s, &format!("epoch/{epoch}"))? {
+                store::clear(s, &format!("cert/{epoch}"))?;
+                store::clear(s, &format!("table/{epoch}"))?;
+            }
+            store::clear(s, &format!("bridge/{h}"))?;
+            s.remove(format!("consensusStates/0-{h}").as_bytes());
+            store::discard(s, "", &format!("snapshot/{h}"))?;
+        }
+        Change::Commit(snap) => {
+            if snap.point.epoch != c.head.epoch {
+                check(
+                    c.next_ready && c.anchor.epoch == snap.point.epoch,
+                    "missing authenticated epoch",
+                )?;
+                c.next_ready = false;
+                c.next_root = None;
+            }
+            c.head = snap.point.clone();
+            store::commit(s, "", c, &snap, env)?;
+            store::discard(s, "", "pending")?;
+            heights.push(store::height(c.head.height));
+        }
+    }
+    Ok(heights)
+}
+
+pub fn recover(s: &mut dyn Storage, env: &Env) -> StdResult<()> {
+    use store::{SUBJECT, SUBSTITUTE};
+    let (old, checksum) = store::load(s, SUBJECT)?;
+    let (mut new, code) = store::load(s, SUBSTITUTE)?;
+    check(
+        checksum == code
+            && new.rules == old.rules
+            && !active(s, SUBJECT, &old, env)?
+            && active(s, SUBSTITUTE, &new, env)?
+            && new.head.height > old.head.height
+            && new.head.slot > old.head.slot
+            && new.anchor.epoch >= old.anchor.epoch,
+        "incompatible recovery",
+    )?;
+    let previous = store::snapshot(s, SUBJECT, &old, old.head.height)?;
+    let mut snapshot = store::snapshot(s, SUBSTITUTE, &new, new.head.height)?;
+    snapshot.path.clear();
+    for (id, p) in previous.pools {
+        check(
+            snapshot.pools.get(&id).map_or(0, |n| n.sequence) >= p.sequence,
+            "recovery counter regression",
+        )?;
+    }
+    if new.anchor.epoch == old.anchor.epoch {
+        check(
+            old.anchor.avk == new.anchor.avk && old.anchor.parameters == new.anchor.parameters,
+            "recovery signer mismatch",
+        )?;
+    }
+    check(
+        old.head.epoch != new.head.epoch || previous.table.amounts == snapshot.table.amounts,
+        "recovery stake conflict",
+    )?;
+    let source = new.generation;
+    new.generation = old
+        .generation
+        .checked_add(1)
+        .ok_or_else(|| invalid("generation overflow"))?;
+    let epoch = new.head.epoch;
+    if new.next_ready {
+        let next: Table = store::read(s, &format!("substitute/table/{source}/{epoch}"))?;
+        store::write(s, &format!("subject/{}", table_key(&new, epoch)), &next)?;
+    }
+    if new.next_root.is_some() {
+        let cert: Certified = store::read(s, &format!("substitute/cert/{source}/{epoch}"))?;
+        store::write(s, &format!("subject/{}", cert_key(&new, epoch)), &cert)?;
+    }
+    store::discard(s, SUBJECT, "pending")?;
+    store::commit(s, SUBJECT, &new, &snapshot, env)?;
+    store::save(s, SUBJECT, &new, &checksum)
+}

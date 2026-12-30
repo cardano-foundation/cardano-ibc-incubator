@@ -49,6 +49,7 @@ func encode(t *testing.T, value any) []byte {
 const dataDir = "../../../cosmos/cardano-probabilistic-light-client-core/testdata/"
 
 type checkpoint struct {
+	Sequence  uint64
 	Height    uint64 `json:"height"`
 	Slot      uint64 `json:"slot"`
 	Hash      []byte `json:"hash"`
@@ -61,10 +62,6 @@ type checkpoint struct {
 	Stake     uint64 `json:"stake"`
 	Total     uint64 `json:"total"`
 	ActiveDen uint64 `json:"active_den"`
-}
-
-func (c checkpoint) initial(t *testing.T) []byte {
-	return encode(t, map[string]checkpoint{"block": c})
 }
 
 type blocks struct {
@@ -116,7 +113,7 @@ func samples(t *testing.T) []sample {
 		h := env.Header()
 		vrf := blake2b.Sum256(h.Body.VrfKey)
 		c := checkpoint{
-			Height: h.BlockNumber() - 1, Slot: h.SlotNumber() - 1, LastSlot: h.SlotNumber(), Major: h.Body.ProtoVersion.Major,
+			Sequence: uint64(h.Body.OpCert.SequenceNumber), Height: h.BlockNumber() - 1, Slot: h.SlotNumber() - 1, LastSlot: h.SlotNumber(), Major: h.Body.ProtoVersion.Major,
 			Hash: h.Body.PrevHash.Bytes(), Pool: h.IssuerVkey().Hash().Bytes(), VRF: vrf[:], Nonce: unhex(t, f.nonce),
 			MaxKES: 62, Stake: f.stake, Total: f.total, ActiveDen: 20,
 		}
@@ -180,16 +177,36 @@ type stake struct {
 	initial, raw, projected, root []byte
 }
 
-func anchorState(t *testing.T, anchor mithril.Anchor) []byte {
-	return encode(t, map[string]any{"stake": map[string]any{
-		"epoch":      anchor.Epoch,
-		"avk":        anchor.AggregateVerificationKey,
-		"parameters": anchor.ProtocolParametersHash,
-	}})
-}
-
 func loadStake(t *testing.T, epoch int) stake {
 	s := stake{raw: certificate(t, epoch)}
+	projected, avk, params := project(t, s.raw)
+	var err error
+	var anchor mithril.Anchor
+	switch epoch {
+	case 661:
+		anchor, err = mithril.StakeAnchor(certificate(t, 660), 661)
+		require.NoError(t, err)
+	case 671:
+		// Isolated mainnet vector, pinned by testdata/mithril/metering-sources.json.
+		// Its own AVK is an explicit checkpoint, not a chain from epoch 661.
+		require.Equal(t, "ab15ede122c75e4ba65367294460deefef95067274c6a4befb5e2292cb60bc78", fmt.Sprintf("%x", sha256.Sum256(s.raw)))
+
+		anchor = mithril.Anchor{Epoch: 671, AggregateVerificationKey: avk, ProtocolParametersHash: params}
+	default:
+		t.Fatal("no anchor for requested epoch")
+	}
+	s.anchor = anchor
+	next, dist, err := mithril.VerifyCertificate(anchor, s.raw)
+	require.NoError(t, err)
+	require.Equal(t, uint64(epoch-1), dist.Epoch)
+	s.next, s.root = next, unhex(t, dist.MerkleRoot)
+	c := loadBlocks(t).start
+	c.Height = anchor.Epoch
+	s.initial = encode(t, bootstrap(t, c, anchor))
+	s.projected = projected
+	return s
+}
+func project(t *testing.T, raw []byte) ([]byte, string, string) {
 	// Project only the signed message parts and STM witness. No trusted digest
 	// crosses this boundary. The client gets the verification key from its store.
 	var cert struct {
@@ -205,37 +222,18 @@ func loadStake(t *testing.T, epoch int) stake {
 		} `json:"metadata"`
 		Signature string `json:"multi_signature"`
 	}
-	require.NoError(t, json.Unmarshal(s.raw, &cert))
+	require.NoError(t, json.Unmarshal(raw, &cert))
 	parts, p := cert.Message.Parts, cert.Metadata.Parameters
 	phi := uint32(math.RoundToEven(p.Phi * (1 << 24)))
 	canonical, err := mithril.CanonicalPhiF(phi)
 	require.NoError(t, err)
 	require.Equal(t, p.Phi, canonical)
-	var anchor mithril.Anchor
-	switch epoch {
-	case 661:
-		anchor, err = mithril.StakeAnchor(certificate(t, 660), 661)
-		require.NoError(t, err)
-	case 671:
-		// Isolated mainnet vector, pinned by testdata/mithril/metering-sources.json.
-		// Its own AVK is an explicit checkpoint, not a chain from epoch 661.
-		require.Equal(t, "ab15ede122c75e4ba65367294460deefef95067274c6a4befb5e2292cb60bc78", fmt.Sprintf("%x", sha256.Sum256(s.raw)))
-		params, err := mithril.ProtocolParametersHash(p.K, p.M, p.Phi)
-		require.NoError(t, err)
-		anchor = mithril.Anchor{Epoch: 671, AggregateVerificationKey: cert.AVK, ProtocolParametersHash: params}
-	default:
-		t.Fatal("no anchor for requested epoch")
-	}
-	s.anchor = anchor
-	next, dist, err := mithril.VerifyCertificate(anchor, s.raw)
-	require.NoError(t, err)
-	require.Equal(t, uint64(epoch-1), dist.Epoch)
-	s.next, s.root = next, unhex(t, dist.MerkleRoot)
-	s.initial = anchorState(t, anchor)
 	parts["k"], parts["m"], parts["phi"] = p.K, p.M, phi
 	parts["multi_signature"] = snappy.Encode(nil, unhex(t, cert.Signature))
-	s.projected = encode(t, parts)
-	return s
+
+	params, err := mithril.ProtocolParametersHash(p.K, p.M, p.Phi)
+	require.NoError(t, err)
+	return encode(t, parts), cert.AVK, params
 }
 
 func (s stake) native(ctx sdk.Context) error {

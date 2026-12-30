@@ -77,8 +77,7 @@ type request struct {
 		Issuer, Hot, Body, Kes, Key, Proof, Output, Nonce []byte
 		OpMessage                                         []byte `json:"op_message"`
 		OpSignature                                       []byte `json:"op_signature"`
-		Period, Slot, Stake, Total                        uint64
-		ActiveDen                                         uint64 `json:"active_den"`
+		Period, Slot                                      uint64
 	}
 	Stm *struct {
 		Avk, Message string
@@ -117,11 +116,7 @@ func (a *app) query(ctx sdk.Context, raw json.RawMessage) ([]byte, error) {
 		if err != nil || !bytes.Equal(output, p.Output) {
 			return []byte("false"), nil
 		}
-		eligible, err := core.IsPraosLeaderEligible(output, p.Stake, p.Total, 1, p.ActiveDen)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(eligible)
+		return []byte("true"), nil
 	}
 	ctx.GasMeter().ConsumeGas(crypto.CertificateBaseGas, "STM")
 	return json.Marshal(verifySTM(req, crypto.NewMeter(ctx.GasMeter().ConsumeGas)))

@@ -1,28 +1,17 @@
 use crate::{check, invalid, Crypto};
+use crate::{
+    ledger::item,
+    state::{combine, Point, Snapshot, Table},
+    transactions,
+};
 use blake2::{
     digest::consts::{U28, U32},
     Blake2b, Digest,
 };
+
 use cosmwasm_std::{Binary, StdResult};
 use minicbor::Decoder;
-use serde::{Deserialize, Serialize};
-
-// One trusted producer for a fixed slot range. No epoch or pool changes.
-#[derive(Serialize, Deserialize)]
-pub struct Tip {
-    pub height: u64,
-    pub slot: u64,
-    pub hash: Binary,
-    pub pool: Binary,
-    pub vrf: Binary,
-    pub nonce: Binary,
-    pub major: u64,
-    pub last_slot: u64,
-    pub max_kes: u64,
-    pub stake: u64,
-    pub total: u64,
-    pub active_den: u64,
-}
+use serde::Serialize;
 
 #[derive(Serialize, Clone)]
 pub struct Praos {
@@ -38,19 +27,10 @@ pub struct Praos {
     output: Binary,
     nonce: Binary,
     slot: u64,
-    stake: u64,
-    total: u64,
-    active_den: u64,
 }
 
-fn hash(data: &[u8]) -> Binary {
+pub fn hash(data: &[u8]) -> Binary {
     Binary::from(Blake2b::<U32>::digest(data).as_slice())
-}
-
-fn item<'a>(d: &mut Decoder<'a>) -> StdResult<&'a [u8]> {
-    let start = d.position();
-    d.skip().map_err(invalid)?;
-    Ok(&d.input()[start..d.position()])
 }
 
 fn bytes(d: &mut Decoder, size: usize) -> StdResult<Binary> {
@@ -63,35 +43,69 @@ fn array(d: &mut Decoder, n: u64) -> StdResult<()> {
     check(d.array().map_err(invalid)? == Some(n), "unexpected array")
 }
 
-pub fn advance(tip: &mut Tip, raw: &[u8]) -> StdResult<Crypto> {
-    check(raw.len() <= 96 * 1024, "oversize block")?;
+pub fn advance(
+    replay: &crate::update::Replay,
+    s: &mut Snapshot,
+    raw: &[u8],
+    descendant: bool,
+    next: &mut Option<Table>,
+) -> StdResult<Binary> {
+    let r = &replay.client.rules;
+    let deps = replay.deps;
+    check(!raw.is_empty() && raw.len() <= 96 * 1024, "oversize block")?;
     let mut d = Decoder::new(raw);
-    let opening = match d.array().map_err(invalid)? {
-        Some(5) => false,
-        Some(6) if cfg!(feature = "v2") && d.u64().map_err(invalid)? == 1 => true,
-        _ => return Err(invalid("unsupported block format")),
+    let (header, opening) = if descendant {
+        (raw, false)
+    } else {
+        let opening = match d.array().map_err(invalid)? {
+            Some(5) => false,
+            Some(6) if cfg!(feature = "v2") && d.u64().map_err(invalid)? == 1 => true,
+            _ => return Err(invalid("unsupported block format")),
+        };
+        (item(&mut d)?, opening)
     };
-    let header = item(&mut d)?;
     check(header.len() <= 1100, "oversize header")?;
     let mut h = Decoder::new(header);
     array(&mut h, 2)?;
     let body = item(&mut h)?;
     let kes = bytes(&mut h, 448)?;
+    check(h.position() == header.len(), "trailing header data")?;
     let mut b = Decoder::new(body);
     array(&mut b, 10)?;
     let height = b.u64().map_err(invalid)?;
     let slot = b.u64().map_err(invalid)?;
     check(
-        tip.height.checked_add(1) == Some(height) && slot > tip.slot && slot <= tip.last_slot,
+        s.point.height.checked_add(1) == Some(height)
+            && slot > s.point.slot
+            && r.timestamp(slot)? <= replay.now.saturating_add(r.drift_ns),
         "unexpected height or slot",
     )?;
-    check(bytes(&mut b, 32)? == tip.hash, "wrong parent")?;
+    let parent = bytes(&mut b, 32)?;
+    check(parent == s.point.hash, "wrong parent")?;
+    let epoch = r.epoch(slot)?;
+    if epoch != s.point.epoch {
+        s.rollover(
+            epoch,
+            next.take()
+                .ok_or_else(|| invalid("missing certified epoch table"))?,
+        )?;
+    }
     let issuer = bytes(&mut b, 32)?;
+    let id = Binary::from(Blake2b::<U28>::digest(&issuer).as_slice());
     let key = bytes(&mut b, 32)?;
+    let pool = s
+        .pools
+        .get_mut(&id)
+        .ok_or_else(|| invalid("unknown producer"))?;
     check(
-        Blake2b::<U28>::digest(&issuer).as_slice() == tip.pool.as_slice() && hash(&key) == tip.vrf,
-        "wrong pool or VRF key",
+        pool.effective.as_ref() == Some(&hash(&key)),
+        "wrong VRF binding",
     )?;
+    let stake = *s
+        .table
+        .amounts
+        .get(&id)
+        .ok_or_else(|| invalid("producer has no stake"))?;
     array(&mut b, 2)?;
     let output = bytes(&mut b, 64)?;
     let proof = bytes(&mut b, 80)?;
@@ -100,57 +114,87 @@ pub fn advance(tip: &mut Tip, raw: &[u8]) -> StdResult<Crypto> {
     array(&mut b, 4)?;
     let hot = bytes(&mut b, 32)?;
     let seq = b.u64().map_err(invalid)?;
+    check(
+        pool.sequence
+            .checked_add(1)
+            .is_some_and(|max| seq >= pool.sequence && seq <= max),
+        "operational certificate sequence",
+    )?;
+    pool.sequence = seq;
+    if !descendant {
+        pool.produced = true;
+    }
     let start = b.u64().map_err(invalid)?;
     let op_signature = bytes(&mut b, 64)?;
-    let period = (slot / 129600)
+    let period = (slot / r.kes_slots)
         .checked_sub(start)
         .ok_or_else(|| invalid("future KES key"))?;
-    check(period < tip.max_kes, "expired KES key")?;
+    check(period < r.max_kes, "expired KES key")?;
     let op_message = [hot.as_slice(), &seq.to_be_bytes(), &start.to_be_bytes()]
         .concat()
         .into();
     array(&mut b, 2)?;
     check(
-        b.u64().map_err(invalid)? == tip.major,
+        (7..=11).contains(&b.u64().map_err(invalid)?),
         "unknown major version",
     )?;
     let _minor = b.u64().map_err(invalid)?;
 
-    // Hash the exact encoded components. V2 also accepts digest-only witness sets
-    // and metadata in the repository's version 1 opening.
-    let mut digests = Vec::with_capacity(128);
-    for i in 0..4 {
-        let digest = if opening
-            && (i == 2 || (i == 1 && d.datatype().map_err(invalid)? == minicbor::data::Type::Bytes))
-        {
-            bytes(&mut d, 32)?
-        } else {
-            hash(item(&mut d)?)
-        };
-        digests.extend_from_slice(&digest);
+    if replay.verify {
+        crate::verify_crypto(
+            deps,
+            Crypto::Praos(Praos {
+                issuer,
+                op_message,
+                op_signature,
+                hot,
+                period,
+                body: body.into(),
+                kes,
+                key,
+                proof,
+                output: output.clone(),
+                nonce: s.nonce.epoch.clone(),
+                slot,
+            }),
+        )?;
     }
     check(
-        d.position() == raw.len() && hash(&digests) == commitment,
-        "body commitment mismatch",
+        crate::leader::eligible(&output, stake, s.table.total, replay.log.as_ref()),
+        "ineligible producer",
     )?;
-    tip.height = height;
-    tip.slot = slot;
-    tip.hash = hash(header);
-    Ok(Crypto::Praos(Praos {
-        issuer,
-        op_message,
-        op_signature,
-        hot,
-        period,
-        body: body.into(),
-        kes,
-        key,
-        proof,
-        output,
-        nonce: tip.nonce.clone(),
+    let contribution = hash(&hash(&[b"N".as_slice(), output.as_slice()].concat()));
+    s.nonce.evolving = combine(&s.nonce.evolving, &contribution);
+    if (slot - r.first_slot) % r.epoch_slots < r.epoch_slots - r.window {
+        s.nonce.candidate = s.nonce.evolving.clone();
+    }
+    s.nonce.last_block = parent;
+    s.point = Point {
+        height,
         slot,
-        stake: tip.stake,
-        total: tip.total,
-        active_den: tip.active_den,
-    }))
+        epoch,
+        hash: hash(header),
+    };
+    if !descendant {
+        let mut fields = [&[][..]; 4];
+        let mut digests = Vec::with_capacity(128);
+        for (i, field) in fields.iter_mut().enumerate() {
+            let digest = if opening
+                && (i == 2
+                    || (i == 1 && d.datatype().map_err(invalid)? == minicbor::data::Type::Bytes))
+            {
+                bytes(&mut d, 32)?
+            } else {
+                *field = item(&mut d)?;
+                hash(field)
+            };
+            digests.extend_from_slice(&digest);
+        }
+        check(
+            d.position() == raw.len() && hash(&digests) == commitment,
+            "body commitment mismatch",
+        )?;
+        transactions::apply(deps, r, s, fields, opening)?;
+    }
+    Ok(id)
 }

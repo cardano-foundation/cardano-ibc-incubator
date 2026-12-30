@@ -11,6 +11,7 @@ fi
 # wasmvm v2.2.3 rejects reference types. Compress the padded call_indirect
 # relocations emitted by LLVM so the bytecode also passes MVP validation.
 cd contract
+cargo +1.85.0 test --lib --locked
 export RUSTFLAGS="-Ctarget-cpu=mvp -Clink-arg=--compress-relocations"
 for version in v1 v2; do
   features=""
