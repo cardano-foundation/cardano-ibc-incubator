@@ -1,0 +1,602 @@
+{
+  "adjustment": "1.2",
+  "arch": "arm64",
+  "contract_sha256": "5e1a0720f5e11d5183ea41a7fd6ce1a34ebc04ac1cf9e27d012ffcf36796725f",
+  "gas_price": "0.025stake",
+  "go": "go1.26.11",
+  "gomaxprocs": 1,
+  "os": "darwin",
+  "results": {
+    "TestComparison/12-pools": {
+      "hybrid/empty": {
+        "Transactions": 1,
+        "Bytes": 29128,
+        "Gas": 5670331,
+        "Fee": 170112,
+        "FinalizeUS": 19761,
+        "MaxTxGas": 5670331,
+        "ProofUS": 0,
+        "CheckUS": 17735
+      },
+      "hybrid/epoch_including_certificate": {
+        "Transactions": 3,
+        "Bytes": 33985,
+        "Gas": 6598747,
+        "Fee": 197971,
+        "FinalizeUS": 27251,
+        "MaxTxGas": 5686108,
+        "ProofUS": 0,
+        "CheckUS": 23894
+      },
+      "hybrid/four": {
+        "Transactions": 1,
+        "Bytes": 51393,
+        "Gas": 6545901,
+        "Fee": 196379,
+        "FinalizeUS": 26240,
+        "MaxTxGas": 6545901,
+        "ProofUS": 0,
+        "CheckUS": 23460
+      },
+      "hybrid/large": {
+        "Transactions": 1,
+        "Bytes": 70036,
+        "Gas": 6145725,
+        "Fee": 184374,
+        "FinalizeUS": 32318,
+        "MaxTxGas": 6145725,
+        "ProofUS": 0,
+        "CheckUS": 28903
+      },
+      "hybrid/membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 27969,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 754,
+        "CheckUS": 0
+      },
+      "hybrid/non_membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 26237,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 508,
+        "CheckUS": 0
+      },
+      "hybrid/one": {
+        "Transactions": 1,
+        "Bytes": 41796,
+        "Gas": 5817061,
+        "Fee": 174514,
+        "FinalizeUS": 23820,
+        "MaxTxGas": 5817061,
+        "ProofUS": 0,
+        "CheckUS": 21040
+      },
+      "hybrid/recv": {
+        "Transactions": 1,
+        "Bytes": 3187,
+        "Gas": 204740,
+        "Fee": 6147,
+        "FinalizeUS": 1858,
+        "MaxTxGas": 204740,
+        "ProofUS": 0,
+        "CheckUS": 1276
+      },
+      "hybrid/timeout": {
+        "Transactions": 1,
+        "Bytes": 3216,
+        "Gas": 155641,
+        "Fee": 4673,
+        "FinalizeUS": 1654,
+        "MaxTxGas": 155641,
+        "ProofUS": 0,
+        "CheckUS": 1248
+      },
+      "native/empty": {
+        "Transactions": 5,
+        "Bytes": 27521,
+        "Gas": 10117449,
+        "Fee": 303535,
+        "FinalizeUS": 18961,
+        "MaxTxGas": 5826959,
+        "ProofUS": 0,
+        "CheckUS": 15067
+      },
+      "native/epoch_including_certificate": {
+        "Transactions": 9,
+        "Bytes": 33630,
+        "Gas": 12369156,
+        "Fee": 371099,
+        "FinalizeUS": 35364,
+        "MaxTxGas": 6211020,
+        "ProofUS": 0,
+        "CheckUS": 20699
+      },
+      "native/four": {
+        "Transactions": 5,
+        "Bytes": 44490,
+        "Gas": 13273690,
+        "Fee": 398222,
+        "FinalizeUS": 26664,
+        "MaxTxGas": 8240545,
+        "ProofUS": 0,
+        "CheckUS": 20730
+      },
+      "native/large": {
+        "Transactions": 5,
+        "Bytes": 58205,
+        "Gas": 13863821,
+        "Fee": 415926,
+        "FinalizeUS": 26876,
+        "MaxTxGas": 9563309,
+        "ProofUS": 0,
+        "CheckUS": 18380
+      },
+      "native/membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 15677,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 71,
+        "CheckUS": 0
+      },
+      "native/non_membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 15677,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 60,
+        "CheckUS": 0
+      },
+      "native/one": {
+        "Transactions": 5,
+        "Bytes": 37021,
+        "Gas": 11282766,
+        "Fee": 338495,
+        "FinalizeUS": 26334,
+        "MaxTxGas": 6990647,
+        "ProofUS": 0,
+        "CheckUS": 17449
+      },
+      "native/recv": {
+        "Transactions": 1,
+        "Bytes": 3187,
+        "Gas": 186002,
+        "Fee": 5584,
+        "FinalizeUS": 1018,
+        "MaxTxGas": 186002,
+        "ProofUS": 0,
+        "CheckUS": 411
+      },
+      "native/timeout": {
+        "Transactions": 1,
+        "Bytes": 3216,
+        "Gas": 132206,
+        "Fee": 3970,
+        "FinalizeUS": 868,
+        "MaxTxGas": 132206,
+        "ProofUS": 0,
+        "CheckUS": 455
+      }
+    },
+    "TestComparison/2500-pools": {
+      "hybrid/empty": {
+        "Transactions": 1,
+        "Bytes": 29128,
+        "Gas": 7701591,
+        "Fee": 231050,
+        "FinalizeUS": 80150,
+        "MaxTxGas": 7701591,
+        "ProofUS": 0,
+        "CheckUS": 78058
+      },
+      "hybrid/epoch_including_certificate": {
+        "Transactions": 3,
+        "Bytes": 190894,
+        "Gas": 13771232,
+        "Fee": 413143,
+        "FinalizeUS": 289861,
+        "MaxTxGas": 8599912,
+        "ProofUS": 0,
+        "CheckUS": 275549
+      },
+      "hybrid/four": {
+        "Transactions": 1,
+        "Bytes": 51393,
+        "Gas": 8577105,
+        "Fee": 257315,
+        "FinalizeUS": 87099,
+        "MaxTxGas": 8577105,
+        "ProofUS": 0,
+        "CheckUS": 84231
+      },
+      "hybrid/large": {
+        "Transactions": 1,
+        "Bytes": 70036,
+        "Gas": 8177085,
+        "Fee": 245314,
+        "FinalizeUS": 92903,
+        "MaxTxGas": 8177085,
+        "ProofUS": 0,
+        "CheckUS": 89813
+      },
+      "hybrid/membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 27898,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 745,
+        "CheckUS": 0
+      },
+      "hybrid/non_membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 26170,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 507,
+        "CheckUS": 0
+      },
+      "hybrid/one": {
+        "Transactions": 1,
+        "Bytes": 41796,
+        "Gas": 7848358,
+        "Fee": 235453,
+        "FinalizeUS": 84230,
+        "MaxTxGas": 7848358,
+        "ProofUS": 0,
+        "CheckUS": 81329
+      },
+      "hybrid/recv": {
+        "Transactions": 1,
+        "Bytes": 3187,
+        "Gas": 204620,
+        "Fee": 6143,
+        "FinalizeUS": 1881,
+        "MaxTxGas": 204620,
+        "ProofUS": 0,
+        "CheckUS": 1307
+      },
+      "hybrid/timeout": {
+        "Transactions": 1,
+        "Bytes": 3216,
+        "Gas": 155477,
+        "Fee": 4668,
+        "FinalizeUS": 1590,
+        "MaxTxGas": 155477,
+        "ProofUS": 0,
+        "CheckUS": 1224
+      },
+      "native/empty": {
+        "Transactions": 5,
+        "Bytes": 27521,
+        "Gas": 10961807,
+        "Fee": 328867,
+        "FinalizeUS": 19363,
+        "MaxTxGas": 6575681,
+        "ProofUS": 0,
+        "CheckUS": 15346
+      },
+      "native/epoch_including_certificate": {
+        "Transactions": 47,
+        "Bytes": 142231,
+        "Gas": 71099233,
+        "Fee": 2133089,
+        "FinalizeUS": 210271,
+        "MaxTxGas": 7066263,
+        "ProofUS": 0,
+        "CheckUS": 85566
+      },
+      "native/four": {
+        "Transactions": 5,
+        "Bytes": 44490,
+        "Gas": 14973066,
+        "Fee": 449205,
+        "FinalizeUS": 25342,
+        "MaxTxGas": 9805891,
+        "ProofUS": 0,
+        "CheckUS": 18581
+      },
+      "native/large": {
+        "Transactions": 5,
+        "Bytes": 58205,
+        "Gas": 14716699,
+        "Fee": 441514,
+        "FinalizeUS": 23069,
+        "MaxTxGas": 10317779,
+        "ProofUS": 0,
+        "CheckUS": 17274
+      },
+      "native/membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 15653,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 78,
+        "CheckUS": 0
+      },
+      "native/non_membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 15653,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 60,
+        "CheckUS": 0
+      },
+      "native/one": {
+        "Transactions": 5,
+        "Bytes": 37021,
+        "Gas": 12139514,
+        "Fee": 364198,
+        "FinalizeUS": 20497,
+        "MaxTxGas": 7751429,
+        "ProofUS": 0,
+        "CheckUS": 15811
+      },
+      "native/recv": {
+        "Transactions": 1,
+        "Bytes": 3187,
+        "Gas": 185954,
+        "Fee": 5582,
+        "FinalizeUS": 1083,
+        "MaxTxGas": 185954,
+        "ProofUS": 0,
+        "CheckUS": 488
+      },
+      "native/timeout": {
+        "Transactions": 1,
+        "Bytes": 3216,
+        "Gas": 132134,
+        "Fee": 3968,
+        "FinalizeUS": 942,
+        "MaxTxGas": 132134,
+        "ProofUS": 0,
+        "CheckUS": 495
+      }
+    },
+    "TestComparison/5376-pools": {
+      "hybrid/empty": {
+        "Transactions": 1,
+        "Bytes": 29128,
+        "Gas": 10066770,
+        "Fee": 302005,
+        "FinalizeUS": 153482,
+        "MaxTxGas": 10066770,
+        "ProofUS": 0,
+        "CheckUS": 151836
+      },
+      "hybrid/epoch_including_certificate": {
+        "Transactions": 3,
+        "Bytes": 372050,
+        "Gas": 22316495,
+        "Fee": 669501,
+        "FinalizeUS": 601230,
+        "MaxTxGas": 12005327,
+        "ProofUS": 0,
+        "CheckUS": 572825
+      },
+      "hybrid/four": {
+        "Transactions": 1,
+        "Bytes": 51393,
+        "Gas": 10942684,
+        "Fee": 328282,
+        "FinalizeUS": 161082,
+        "MaxTxGas": 10942684,
+        "ProofUS": 0,
+        "CheckUS": 157184
+      },
+      "hybrid/large": {
+        "Transactions": 1,
+        "Bytes": 70036,
+        "Gas": 10542492,
+        "Fee": 316277,
+        "FinalizeUS": 166231,
+        "MaxTxGas": 10542492,
+        "ProofUS": 0,
+        "CheckUS": 162429
+      },
+      "hybrid/membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 27913,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 757,
+        "CheckUS": 0
+      },
+      "hybrid/non_membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 26188,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 517,
+        "CheckUS": 0
+      },
+      "hybrid/one": {
+        "Transactions": 1,
+        "Bytes": 41796,
+        "Gas": 10213738,
+        "Fee": 306414,
+        "FinalizeUS": 157412,
+        "MaxTxGas": 10213738,
+        "ProofUS": 0,
+        "CheckUS": 155245
+      },
+      "hybrid/recv": {
+        "Transactions": 1,
+        "Bytes": 3187,
+        "Gas": 204646,
+        "Fee": 6144,
+        "FinalizeUS": 1966,
+        "MaxTxGas": 204646,
+        "ProofUS": 0,
+        "CheckUS": 1279
+      },
+      "hybrid/timeout": {
+        "Transactions": 1,
+        "Bytes": 3216,
+        "Gas": 155517,
+        "Fee": 4669,
+        "FinalizeUS": 1797,
+        "MaxTxGas": 155517,
+        "ProofUS": 0,
+        "CheckUS": 1256
+      },
+      "native/empty": {
+        "Transactions": 5,
+        "Bytes": 27521,
+        "Gas": 11257533,
+        "Fee": 337738,
+        "FinalizeUS": 27257,
+        "MaxTxGas": 6836987,
+        "ProofUS": 0,
+        "CheckUS": 18081
+      },
+      "native/epoch_including_certificate": {
+        "Transactions": 91,
+        "Bytes": 267731,
+        "Gas": 193698238,
+        "Fee": 5811145,
+        "FinalizeUS": 411928,
+        "MaxTxGas": 7245873,
+        "ProofUS": 0,
+        "CheckUS": 180346
+      },
+      "native/four": {
+        "Transactions": 5,
+        "Bytes": 44490,
+        "Gas": 15574162,
+        "Fee": 467237,
+        "FinalizeUS": 32692,
+        "MaxTxGas": 10361887,
+        "ProofUS": 0,
+        "CheckUS": 25425
+      },
+      "native/large": {
+        "Transactions": 5,
+        "Bytes": 58205,
+        "Gas": 15002714,
+        "Fee": 450095,
+        "FinalizeUS": 32280,
+        "MaxTxGas": 10570994,
+        "ProofUS": 0,
+        "CheckUS": 23669
+      },
+      "native/membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 15659,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 95,
+        "CheckUS": 0
+      },
+      "native/non_membership": {
+        "Transactions": 0,
+        "Bytes": 0,
+        "Gas": 15659,
+        "Fee": 0,
+        "FinalizeUS": 0,
+        "MaxTxGas": 0,
+        "ProofUS": 83,
+        "CheckUS": 0
+      },
+      "native/one": {
+        "Transactions": 5,
+        "Bytes": 37021,
+        "Gas": 12430851,
+        "Fee": 372938,
+        "FinalizeUS": 30977,
+        "MaxTxGas": 8008646,
+        "ProofUS": 0,
+        "CheckUS": 24349
+      },
+      "native/recv": {
+        "Transactions": 1,
+        "Bytes": 3187,
+        "Gas": 185966,
+        "Fee": 5583,
+        "FinalizeUS": 1179,
+        "MaxTxGas": 185966,
+        "ProofUS": 0,
+        "CheckUS": 516
+      },
+      "native/timeout": {
+        "Transactions": 1,
+        "Bytes": 3216,
+        "Gas": 132152,
+        "Fee": 3968,
+        "FinalizeUS": 1412,
+        "MaxTxGas": 132152,
+        "ProofUS": 0,
+        "CheckUS": 579
+      }
+    },
+    "TestComparison/mainnet-661": {
+      "hybrid/certificate": {
+        "Transactions": 1,
+        "Bytes": 55597,
+        "Gas": 12079369,
+        "Fee": 362383,
+        "FinalizeUS": 87408,
+        "MaxTxGas": 12079369,
+        "ProofUS": 0,
+        "CheckUS": 86009
+      },
+      "native/certificate": {
+        "Transactions": 1,
+        "Bytes": 107980,
+        "Gas": 12870161,
+        "Fee": 386107,
+        "FinalizeUS": 80029,
+        "MaxTxGas": 12870161,
+        "ProofUS": 0,
+        "CheckUS": 78057
+      }
+    },
+    "TestComparison/mainnet-671": {
+      "hybrid/certificate": {
+        "Transactions": 1,
+        "Bytes": 62637,
+        "Gas": 12582954,
+        "Fee": 377491,
+        "FinalizeUS": 94541,
+        "MaxTxGas": 12582954,
+        "ProofUS": 0,
+        "CheckUS": 94052
+      },
+      "native/certificate": {
+        "Transactions": 1,
+        "Bytes": 123919,
+        "Gas": 13507459,
+        "Fee": 405226,
+        "FinalizeUS": 88107,
+        "MaxTxGas": 13507459,
+        "ProofUS": 0,
+        "CheckUS": 83956
+      }
+    }
+  },
+  "trials": 11
+}

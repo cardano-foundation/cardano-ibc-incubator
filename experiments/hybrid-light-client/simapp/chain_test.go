@@ -43,6 +43,12 @@ type producer struct {
 
 type chain struct {
 	lottery              bool
+	stakeTotal           uint64
+	bodies               map[int][]byte
+	genesis              [][]any
+	genesisRoot          []byte
+	nextRows             []obj
+	rawCert              string
 	witnesses            []ed25519.PrivateKey
 	pools                []producer
 	signers              *mithriltest.Network
@@ -87,12 +93,19 @@ func chainWithPools(t *testing.T, size int) chain {
 		bindings[string(id)] = binding(hash(id), 0)
 		amounts[string(id)] = 1
 	}
-	init["pools"], init["stake_root"] = registry(t, amounts, bindings)
+	f.genesis, f.genesisRoot = registry(t, amounts, bindings)
+	init["pools"], init["stake_root"] = f.genesis, f.genesisRoot
 	f.initial = encode(t, init)
 	amounts[first] = 200
 	rows, root := table(t, amounts)
+	f.nextRows = rows
+	for _, amount := range amounts {
+		f.stakeTotal += amount
+	}
 	f.stake = encode(t, obj{"stake": obj{"rows": rows}})
-	f.cert = f.certificate(t, root)
+	f.rawCert, err = f.signers.StakeCertificate(7, f.signers, hex.EncodeToString(root))
+	require.NoError(t, err)
+	f.cert, _, _ = project(t, []byte(f.rawCert))
 	return f
 }
 
@@ -138,13 +151,13 @@ func (f chain) history(t *testing.T, tx map[uint64]any, producers int, seq uint6
 			if i%producers == 0 {
 				weight = 200
 			}
-			ok, err := core.IsPraosLeaderEligible(output, weight, 1300, 1, 20)
+			ok, err := core.IsPraosLeaderEligible(output, weight, f.stakeTotal, 1, 20)
 			require.NoError(t, err)
 			if ok {
 				break
 			}
 			slot++
-			require.Less(t, slot, uint64(offset+30000))
+			require.Less(t, slot, uint64(offset+129600))
 		}
 		contribution, err := core.PraosNonceContribution(output)
 		require.NoError(t, err)
@@ -157,7 +170,12 @@ func (f chain) history(t *testing.T, tx map[uint64]any, producers int, seq uint6
 		signable = binary.BigEndian.AppendUint64(signable, 160)
 		op := []any{p.hot, seq, 160, ed25519.Sign(p.cold, signable)}
 		fields := []cbor.RawMessage{nil, {0x80}, {0x80}, {0xa0}, {0x80}}
-		if i == 0 && tx != nil {
+		if source := f.bodies[i]; source != nil {
+			// Preserve all four original body components. Sign a fresh header
+			// over their commitment on the test chain.
+			require.NoError(t, cbor.Unmarshal(source, &fields))
+			require.Len(t, fields, 5)
+		} else if i == 0 && tx != nil {
 			fields[1] = marshal(t, []any{tx})
 			ws := map[uint64]any{}
 			if len(f.witnesses) > 0 {
@@ -181,7 +199,9 @@ func (f chain) history(t *testing.T, tx map[uint64]any, producers int, seq uint6
 		fields[0] = marshal(t, []any{cbor.RawMessage(body), sig})
 		parent = hash(fields[0])
 		out.headers = append(out.headers, fields[0])
-		out.blocks = append(out.blocks, marshal(t, fields))
+		raw, err := cbor.Marshal(fields)
+		require.NoError(t, err)
+		out.blocks = append(out.blocks, raw)
 		slot++
 	}
 	return out
@@ -231,7 +251,7 @@ func data(fields ...any) cbor.Tag { return cbor.Tag{Number: 121, Content: fields
 func bridgeTx(t *testing.T, root, lane []byte) map[uint64]any {
 	type assets = map[cbor.ByteString]map[cbor.ByteString]uint64
 	output := func(tokens assets, datum any) any {
-		return map[uint64]any{0: make([]byte, 29), 1: []any{2000000, tokens}, 2: []any{1, cbor.Tag{Number: 24, Content: marshal(t, datum)}}}
+		return map[uint64]any{0: append([]byte{0x70}, make([]byte, 28)...), 1: []any{2000000, tokens}, 2: []any{1, cbor.Tag{Number: 24, Content: marshal(t, datum)}}}
 	}
 	host := bytes.Repeat([]byte{1}, 28)
 	policy := cbor.ByteString(bytes.Repeat([]byte{2}, 28))

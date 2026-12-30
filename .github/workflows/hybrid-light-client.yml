@@ -7,6 +7,8 @@ on:
       - '.github/workflows/hybrid-light-client.yml'
       - 'experiments/hybrid-light-client/**'
       - 'cosmos/cardano-probabilistic-light-client-core/**'
+      - 'cosmos/cardano-probabilistic-light-client-v10/**'
+      - 'scripts/benchmarks/cardano-block-openings/testdata/pallas-blocks.json.gz'
       - 'tests/cardano-hard-fork/evidence/node-upgrade.json'
 
 permissions:
