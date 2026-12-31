@@ -6,6 +6,7 @@ on:
     paths:
       - 'cosmos/cardano-probabilistic-light-client-*/**'
       - 'tests/light-client-partner/**'
+      - 'scripts/test-light-client.py'
       - '.github/workflows/light-client-partner-install.yml'
 
 permissions:
@@ -24,5 +25,8 @@ jobs:
         with:
           go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
           cache-dependency-path: cosmos/cardano-probabilistic-light-client-${{ matrix.adapter }}/go.sum
-      - name: Test fresh installations, restarts and rejection of version 2 clients
+      - name: Check migrated snapshots and first epoch gas
+        if: matrix.adapter == 'v8'
+        run: python3 scripts/test-light-client.py --migration core -mod=readonly -run '^TestMigrate' -count=1 ./state
+      - name: Test fresh installs, restarts and the SDK upgrade from version 2
         run: python3 tests/light-client-partner/run.py "${{ matrix.adapter }}"

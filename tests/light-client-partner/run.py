@@ -53,7 +53,7 @@ def host_source(adapter):
     return (HERE / "host_test.go.tmpl").read_text().replace("ADAPTER", adapter).replace("REGISTER_MODULE()", register)
 
 
-def build_host(directory, adapter, pins, env):
+def build_host(directory, adapter, pins, env, *, injective=False):
     directory.mkdir()
     binary = directory / "host.test"
     modules = [pin.split("@")[0] for pin in pins]
@@ -67,6 +67,18 @@ def build_host(directory, adapter, pins, env):
 
     print(f"Building {directory.name} host with {', '.join(pins)}", flush=True)
     go("mod", "init", "example.org/cardano-partner")
+    if injective:
+        # This release still used blst unconditionally.
+        env = dict(env, CGO_ENABLED="1")
+        # Reproduce the Go replacements in Injective testnet's v1.21.1 binary.
+        for path, tag in zip(modules, ("v0.1.9-inj.1", "v0.1.7-inj")):
+            fork = path.replace("/cardano-foundation/", "/InjectiveLabs/")
+            go("mod", "edit", f"-replace={path}={fork}@{tag}")
+        # The stock SDK test app needs the upstream CometBFT and SDK APIs.
+        for path, version in (("github.com/cometbft/cometbft", "v0.38.21"),
+                              ("github.com/cosmos/cosmos-sdk", "v0.50.14"),
+                              ("cosmossdk.io/core", "v0.11.1")):
+            go("mod", "edit", f"-replace={path}={path}@{version}")
     go("get", *pins)
     selected = versions(pins)
     if versions(modules) != selected:
@@ -108,6 +120,11 @@ def main():
         rehearse("Documented installation", (documented, "install"), (documented, "resume"))
         legacy = build_host(root / "legacy", args.adapter, [m + "@" + V2_REVISION for m in modules], env)
 
+        sources = [legacy]
+        if args.adapter == "v8":
+            versions = [modules[0] + "@v0.1.9", modules[1] + "@v0.1.7"]
+            sources.append(build_host(root / "injective", args.adapter, versions, env, injective=True))
+
         revision = args.revision
         if not revision:
             proxy = root / "proxy"
@@ -120,6 +137,9 @@ def main():
         rehearse("Resume documented version 3 client", (documented, "install"), (candidate, "resume"))
         rehearse("Reject version 2 and reopen with the original binary",
                  (legacy, "install-v2"), (candidate, "reject-v2"), (legacy, "resume"))
+        for source in sources:
+            rehearse(f"Migrate {source.parent.name} version 2 client and restart",
+                     (source, "install-v2"), (candidate, "migrate-v2"), (candidate, "resume-migrated"))
 
 
 if __name__ == "__main__":
