@@ -551,7 +551,9 @@ A Cosmos partner needs a new binary when its Go light client or a linked depende
 
 Even **without a hard fork**, a `cardano-node` release can start using a valid encoding the client cannot read, expose a disagreement with a corrected ledger rule or produce a block above a fixed limit. The [advertised version change from `11.1` to `11.3`](../tests/cardano-hard-fork/README.md) needed no upgrade. If only delivery fails, fix the provider, Gateway or relayer.
 
-Test the [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) with both binaries and packets in flight. Preserve the `08-cardano-probabilistic-N` store, type URLs, keys, historical states and authenticated snapshots. Define the activation height and apply any required migration. The client cannot migrate the old inline format.
+Storage version `3` changes the checkpoint roots. Follow the [fresh-client rollout](../cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client) for version `2` or older clients. This release includes no migration.
+
+For compatible upgrades, test the [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) with both binaries and packets in flight. Preserve the `08-cardano-probabilistic-N` store, type URLs, keys, historical states and authenticated snapshots. Define the activation height and apply any required migration.
 
 A compatible upgrade keeps client, connection and channel IDs, Aiken scripts and voucher denominations. Creating a new client leaves existing connections bound to the old ID. The Go client rejects `MsgUpgradeClient` because it has no authenticated commitment authorizing state replacement.
 

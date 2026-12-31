@@ -37,12 +37,12 @@ The state machine lives in `cosmos/cardano-probabilistic-light-client-core/state
 
 ## Test v1.0.0
 
-The ibc-go v10 adapter and shared core are both targeting `v1.0.0`, which requires Mithril-certified stake for every epoch. Until those tags are published, test the reviewed revision from your chain application's Go module with Go 1.26.11.
+The ibc-go v10 adapter and shared core are both targeting `v1.0.0`, which requires Mithril-certified stake for every epoch. Until those tags are published, test this storage version `3` candidate from your chain application's Go module with Go 1.26.11.
 
 ```sh
 GOWORK=off go get \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@440b0dcf18cc \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@440b0dcf18cc
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@6df655416ffe \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@6df655416ffe
 ```
 
 Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses.
@@ -60,7 +60,7 @@ keys[probabilistic.ModuleName] = probabilistic.SharedStoreKey
 app.MountKVStores(keys)
 ```
 
-At genesis this creates the shared store. For first installation on a running chain, schedule a host upgrade and include `probabilistic.ModuleName` in `storetypes.StoreUpgrades.Added` for that plan. Configure `UpgradeStoreLoader` for the plan height before the new binary loads the existing database. Create clients after the upgrade commits so the host can resolve `/ibc.lightclients.probabilistic.v1.ClientState`. Later upgrades reuse the store. [First-install upgrade example](../../tests/injective-probabilistic-lifecycle/devnet-upgrade/cardano_rehearsal.go)
+At genesis this creates the shared store. For first installation on a running chain, schedule a host upgrade and include `probabilistic.ModuleName` in `storetypes.StoreUpgrades.Added` for that plan. Configure `UpgradeStoreLoader` for the plan height before the new binary loads the existing database. Create clients after the upgrade commits so the host can resolve `/ibc.lightclients.probabilistic.v1.ClientState`. Only add the store once. [First-install upgrade example](../../tests/injective-probabilistic-lifecycle/devnet-upgrade/cardano_rehearsal.go)
 
 Register the protobuf types with the host’s interface registry. The adapter implements `exported.LightClientModule`. Use the same light client for the IBC route and the app module so both have the host codec and store provider.
 
@@ -85,7 +85,9 @@ The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateC
 
 ## Upgrading the host binary
 
-Keep the existing client IDs and mounted stores. Preserve the module’s genesis export and import handlers so a restored chain retains its authenticated snapshots and IBC client metadata. Coordinate the upgrade to `v1.0.0`. Existing clients need matching Mithril certificates before they can use previously uncertified stake. Check snapshot compatibility and recovery requirements before scheduling the upgrade. [Existing-client upgrade instructions](../cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client)
+This binary rejects storage version `2` clients. Follow the [version `3` rollout instructions](../cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client) to create a fresh client, connection and channel. There is no in-place migration.
+
+For a compatible version `3` restart, retain the existing client ID and mounted stores. Keep the genesis export and import handlers so a restored chain retains its authenticated snapshots and IBC client metadata.
 
 ## Commitment Paths
 

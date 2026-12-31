@@ -1,4 +1,4 @@
-"""Build external Cosmos hosts and restart them across Cardano client versions."""
+"""Test fresh Cardano client installs, restarts and storage compatibility on external Cosmos hosts."""
 import argparse
 import json
 import os
@@ -10,6 +10,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PREFIX = "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-"
+
+V2_REVISION = "440b0dcf18cc"
 
 
 def documented_pins(adapter):
@@ -83,12 +85,12 @@ def build_host(directory, adapter, pins, env):
     return binary
 
 
-def rehearse(label, old, new):
+def rehearse(label, *steps):
     print(label, flush=True)
     with tempfile.TemporaryDirectory() as home:
         env = dict(os.environ, PARTNER_HOME=home,
                    PARTNER_FIXTURES=str(ROOT / "cosmos/cardano-probabilistic-light-client-core/testdata"))
-        for binary, phase in ((old, "install"), (new, "resume")):
+        for binary, phase in steps:
             subprocess.run([binary, "-test.v"], cwd=home, env=dict(env, PARTNER_PHASE=phase), check=True)
 
 
@@ -103,7 +105,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         documented = build_host(root / "documented", args.adapter, pins, env)
-        rehearse("Documented installation", documented, documented)
+        rehearse("Documented installation", (documented, "install"), (documented, "resume"))
+        legacy = build_host(root / "legacy", args.adapter, [m + "@" + V2_REVISION for m in modules], env)
 
         revision = args.revision
         if not revision:
@@ -113,8 +116,10 @@ def main():
             env["GOPROXY"] = proxy.as_uri() + "," + defaults["GOPROXY"]
             env["GONOSUMDB"] = ",".join(filter(None, [defaults["GONOSUMDB"], *modules]))
         candidate = build_host(root / "candidate", args.adapter, [m + "@" + revision for m in modules], env)
-        rehearse("Candidate installation", candidate, candidate)
-        rehearse("Upgrade from documented versions to candidate", documented, candidate)
+        rehearse("Candidate installation", (candidate, "install"), (candidate, "resume"))
+        rehearse("Resume documented version 3 client", (documented, "install"), (candidate, "resume"))
+        rehearse("Reject version 2 and reopen with the original binary",
+                 (legacy, "install-v2"), (candidate, "reject-v2"), (legacy, "resume"))
 
 
 if __name__ == "__main__":

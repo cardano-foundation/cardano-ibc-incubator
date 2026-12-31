@@ -81,7 +81,7 @@ Hermes submits the upgrade with `hermes upgrade client` when the counterparty ha
 
 **Cardano client on Cosmos.** The [v8](cosmos/cardano-probabilistic-light-client-v8/upgrade.go) and [v10](cosmos/cardano-probabilistic-light-client-v10/upgrade.go) adapters reject `MsgUpgradeClient`. Cardano IBC has no commitment that authorizes a relayer to replace this client's trusted state.
 
-Cosmos operators can still [upgrade the verifier code](docs/probabilistic-light-client.md#host-chain-software-upgrades) through a coordinated binary upgrade. Keeping the existing client and channels requires the new binary to read the retained state or migrate it. We still need to [verify transfer continuity across released versions](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/629) with packets in flight.
+Cosmos operators can still [upgrade the verifier code](docs/probabilistic-light-client.md#host-chain-software-upgrades) through a coordinated binary upgrade. Keeping the existing client and channels requires the new binary to read the retained state or migrate it. Storage version `3` has no migration from version `2` and [requires a fresh client and route](cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client). We still need to [verify transfer continuity across released versions](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/629) with packets in flight.
 
 ### Channel Upgrade Limitations
 
@@ -127,4 +127,4 @@ The client can [freeze](cardano/onchain/validators/spending_multitx_client.test.
 
 At bootstrap the operator trusts the initial Cardano checkpoint and [Mithril anchor](docs/probabilistic-light-client.md#mithril-certified-stake). The client checks each epoch's stake distribution against its certificate. It derives the epoch nonce from verified block history and checks producer identities against the pool registry.
 
-After a [software upgrade](cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client), any retained uncertified stake table needs a matching certificate before the client can use it. A certificate that contradicts a previously accepted distribution freezes the client. Freezing cannot reverse transfers that already executed.
+A certificate that contradicts a previously accepted distribution freezes the client. Freezing cannot reverse transfers that already executed.

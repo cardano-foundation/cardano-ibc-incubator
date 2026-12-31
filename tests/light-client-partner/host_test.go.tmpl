@@ -199,9 +199,15 @@ func TestHost(t *testing.T) {
 		require.Zero(t, result.Code, result.Log)
 	}
 
-	switch os.Getenv("PARTNER_PHASE") {
-	case "install":
+	phase := os.Getenv("PARTNER_PHASE")
+	switch phase {
+	case "install", "install-v2":
 		initial, consensus, steps := bootstrap(t)
+		wantVersion := uint32(3)
+		if phase == "install-v2" {
+			wantVersion = 2
+		}
+		require.Equal(t, wantVersion, initial.StorageVersion)
 		now = time.Unix(0, int64(consensus.Timestamp)).Add(time.Second)
 		app = openHost(t, home, false, false)
 		genesis, err := simtestutil.GenesisStateWithValSet(app.AppCodec(), app.DefaultGenesis(), validators, []authtypes.GenesisAccount{authtypes.NewBaseAccount(address, key.PubKey(), 0, 0)}, banktypes.Balance{Address: address.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1000000000))})
@@ -229,7 +235,7 @@ func TestHost(t *testing.T) {
 		require.NoError(t, app.Close())
 		require.NoError(t, os.WriteFile(record, raw, 0600))
 		return
-	case "resume":
+	case "resume", "reject-v2":
 		raw, err := os.ReadFile(record)
 		require.NoError(t, err)
 		var before checkpoint
@@ -237,9 +243,18 @@ func TestHost(t *testing.T) {
 		now = before.Time
 		app = openHost(t, home, true, false)
 		defer func() { require.NoError(t, app.Close()) }()
+		if phase == "reject-v2" {
+			require.Equal(t, uint32(3), state.StorageVersion)
+			stored, found := app.IBCKeeper.ClientKeeper.GetClientState(ctx(), clientID)
+			require.True(t, found)
+			client := stored.(*cardano.ClientState)
+			require.Equal(t, uint32(2), client.StorageVersion)
+			require.ErrorIs(t, client.Validate(), clienttypes.ErrInvalidClient)
+			return
+		}
 		require.Equal(t, before, inspect(t, app, ctx()))
 	default:
-		t.Fatal("expected install or resume")
+		t.Fatalf("unknown host phase %q", phase)
 	}
 	send(&cardano.MsgContinueClient{Signer: address.String(), ClientId: clientID, Operation: state.ObservationCleanup})
 	cert := fixture(t, "mithril/mainnet-epoch-661-certificate.json.gz")

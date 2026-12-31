@@ -24,5 +24,5 @@ jobs:
         with:
           go-version-file: cosmos/cardano-probabilistic-light-client-core/go.mod
           cache-dependency-path: cosmos/cardano-probabilistic-light-client-${{ matrix.adapter }}/go.sum
-      - name: Test fresh installations and upgrade an existing client
+      - name: Test fresh installations, restarts and rejection of version 2 clients
         run: python3 tests/light-client-partner/run.py "${{ matrix.adapter }}"

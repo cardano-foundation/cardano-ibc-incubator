@@ -22,9 +22,11 @@ Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` 
 
 ## Upgrade an existing client
 
-A compatible host upgrade keeps the original client stores and IDs, connections, channels, escrow and voucher denominations. Test the exact old and new binaries against existing state. Preserve the protobuf type URLs and store keys, verify that the new binary decodes historical state and specify when new verifier rules take effect. Apply any required app migration before normal operation resumes. The adapters support snapshot storage version `2`. Older inline records with `storage_version` set to `0` need a separately audited host migration or new clients and routes. The standard IBC `MsgUpgradeClient` operation is unsupported. See [host-chain software upgrades](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
+A host running storage version `3` rejects version `2` clients. The new page layout changes checkpoint roots. Changing `storage_version` alone cannot convert the snapshots. Keeping the old client ID and route would require a separately implemented and tested migration. Neither `MsgUpgradeClient` nor substitute-client recovery provides one.
 
-For `v1.0.0`, coordinate the binary upgrade and remove the old host-continuity installer. Each retained, uncertified stake table needs a matching Mithril certificate before the client can use it for updates or proofs. A conflicting certificate freezes the client. If historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries may need fresh authorization. Recovery can reuse the verified snapshot data in `SharedStoreKey`. [Recovery procedure](../../docs/probabilistic-client-recovery.md) · [Shared-store gas measurements](../../docs/probabilistic-light-client.md#shared-store-gas-measurements)
+Before retiring a test route, return outstanding vouchers over that route and wait for all acknowledgements or timeout refunds. Deploy the matching host binary, Gateway and Hermes. [Create a fresh client](#create-a-client) and open a new connection and channel. The old channel's escrow and voucher denominations do not carry over.
+
+For a compatible restart within version `3`, keep the client ID and both the IBC and snapshot stores. [Test the two binaries](../../tests/light-client-partner/) before scheduling a [host upgrade](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
 
 Verification sessions expire using host block time. Restart an upload if a halt outlasts its remaining session lifetime. The client does not keep a host-wide observation clock.
 
@@ -42,7 +44,7 @@ The existing adapter protobufs remain the wire contract. Run `node scripts/ci/ge
 
 Run `go test ./...` and `go vet ./...` in the core and both adapters. Core regressions cover native verification, immutable pages, receipt conflicts, expiry, recovery and session progress. Adapter tests cover actual IBC creation, signed admission and execution, proof paths, cleanup and authorized recovery. They reject every unsupported storage version. Full trusted checkpoint collections are preparation data only. They cannot be installed as public client or consensus records.
 
-Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. An existing client with retained uncertified stake needs matching certificates before it can serve proofs. A certificate that contradicts a previously accepted table freezes that client. [Upgrade and recovery rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
+Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. A certificate that contradicts a previously accepted table freezes that client. [Mithril verification rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
 
 ### Go module releases
 
