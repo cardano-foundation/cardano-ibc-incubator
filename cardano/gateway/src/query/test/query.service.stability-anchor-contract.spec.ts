@@ -315,8 +315,8 @@ describe('QueryService stability anchor contract', () => {
     expect(historyServiceMock.findOperationalCertificateCountersAtBlock).not.toHaveBeenCalled();
   });
 
-  it('rejects an unsupported destination storage format before building evidence', async () => {
-    const client = ClientStateProbabilistic.fromPartial({ storage_version: 0 });
+  it.each([0, 2])('rejects destination storage version %i before building evidence', async (version) => {
+    const client = ClientStateProbabilistic.fromPartial({ storage_version: version });
     await expect(service.queryIBCHeader({ height: 101n, trusted_height: 100n,
       probabilistic_client_state: ClientStateProbabilistic.encode(client).finish() } as any))
       .rejects.toThrow('Unsupported probabilistic client storage format');
@@ -416,7 +416,7 @@ describe('QueryService stability anchor contract', () => {
     miniProtocalsServiceMock.fetchBlocksCbor.mockResolvedValue(
       Array.from({ length: 25 }, () => testLedgerBlock()),
     );
-    const context = ClientStateProbabilistic.fromPartial({ storage_version: 2,
+    const context = ClientStateProbabilistic.fromPartial({ storage_version: 3,
       slot_length_ns: 1_000_000_000n,
       current_epoch: 7n,
       latest_checkpoint_height: { revision_height: 99n },
@@ -470,7 +470,7 @@ describe('QueryService stability anchor contract', () => {
     miniProtocalsServiceMock.fetchBlocksCbor.mockResolvedValue(
       Array.from({ length: 25 }, () => testLedgerBlock()),
     );
-    const context = ClientStateProbabilistic.fromPartial({ storage_version: 2,
+    const context = ClientStateProbabilistic.fromPartial({ storage_version: 3,
       slot_length_ns: 1_000_000_000n,
       current_epoch: 7n,
       latest_checkpoint_height: { revision_height: 99n },
@@ -490,7 +490,7 @@ describe('QueryService stability anchor contract', () => {
 
   it('uses the destination credit reference when deciding whether an update can settle', async () => {
     historyServiceMock.findBridgeBlocks.mockResolvedValue([]);
-    const client = ClientStateProbabilistic.fromPartial({ storage_version: 2,
+    const client = ClientStateProbabilistic.fromPartial({ storage_version: 3,
       slot_length_ns: 1_000_000_000n,
       current_epoch: 7n,
       latest_checkpoint_height: { revision_height: 99n },
@@ -876,7 +876,7 @@ describe('QueryService stability anchor contract', () => {
       Array.from({ length: 24 }, (_, index) => blockAt(Number(anchor) + index + 1)));
     miniProtocalsServiceMock.fetchBlocksCbor.mockImplementation(async (blocks: unknown[]) =>
       blocks.map(() => testLedgerBlock(80 * 1024)));
-    const context = ClientStateProbabilistic.fromPartial({ storage_version: 2, current_epoch: 7n,
+    const context = ClientStateProbabilistic.fromPartial({ storage_version: 3, current_epoch: 7n,
       slot_length_ns: 1_000_000_000n, latest_checkpoint_height: { revision_height: 100n },
       latest_checkpoint_settlement_credit: { epoch: 7n, reference: ['pool-a', 'pool-b', 'pool-c', 'pool-d', 'pool-e'].map((pool_id) => ({ pool_id, numerator: Uint8Array.of(1), denominator: Uint8Array.of(5) })) },
       latest_checkpoint_pool_production: { epoch: 7n, pools: ['pool-a', 'pool-b', 'pool-c', 'pool-d', 'pool-e'].map((pool_id) => ({ pool_id, completed_epochs_bitmap: 1, produced_current_epoch: false })) },
@@ -922,7 +922,7 @@ describe('historical Hermes challenge request', () => {
     // fixture chain point so its producers also meet the rolling age rule.
     const request = QueryIBCHeaderRequest.decode(Buffer.from(fixture.request_hex, 'hex'));
     const context = ClientStateProbabilistic.decode(request.probabilistic_client_state);
-    context.storage_version = 2;
+    context.storage_version = 3;
     context.latest_checkpoint_slot += MATURE_POOL_SLOT;
     context.latest_checkpoint_timestamp = timestampForSlot(990n);
     context.epoch_contexts[0].epoch_start_slot += MATURE_POOL_SLOT;
@@ -1045,7 +1045,7 @@ describe('heartbeat-free packet-proof height', () => {
     client.latest_checkpoint_pool_production = productionAtAnchor(client, records.filter((block: any) => block.height < 1110), trusted);
     // The fixture keeps the same stake weights through both epoch rollovers.
     client.latest_checkpoint_settlement_credit!.epoch = 9n;
-    client.storage_version = 2;
+    client.storage_version = 3;
     client.current_epoch = 9n;
     client.epoch_stake_distribution = context.stake_distribution;
     client.epoch_contexts = [context];
@@ -1111,7 +1111,7 @@ describe('native epoch-boundary catch-up', () => {
       const fixture = JSON.parse(gunzipSync(readFileSync(`${path}/native-boundary-${name}.json.gz`)).toString());
       const original = ProbabilisticHeader.fromJSON(fixture.header);
       const client = ClientStateProbabilistic.fromJSON(fixture.size_client ?? fixture.client);
-      client.storage_version = 2;
+      client.storage_version = 3;
       const trustedHeight = client.latest_checkpoint_height!.revision_height;
       const fullBlocks = [...original.bridge_blocks, original.anchor_block!, ...original.descendant_blocks];
       const records = fullBlocks.map((block) => ({
@@ -1200,7 +1200,7 @@ describe('bounded boundary workload', () => {
       const path = resolve(process.cwd(), '../../cosmos/cardano-probabilistic-light-client-core/testdata');
       const fixture = JSON.parse(gunzipSync(readFileSync(`${path}/native-boundary-combined.json.gz`)).toString());
       const client = ClientStateProbabilistic.fromJSON(fixture.client);
-      client.storage_version = 2;
+      client.storage_version = 3;
       const original = ProbabilisticHeader.fromJSON(fixture.header);
       const trusted = 966;
       const firstNext = trusted + tail + 1;

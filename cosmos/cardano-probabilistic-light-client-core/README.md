@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only [snapshot storage version 2](../../docs/probabilistic-light-client.md#snapshot-storage) is supported. Observations use bounded transactions.
+Only [snapshot storage version 3](../../docs/probabilistic-light-client.md#snapshot-storage) is supported. Observations use bounded transactions.
 
 To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
@@ -62,7 +62,7 @@ Hermes stages logical evidence from Gateway against pinned destination checkpoin
 
 Staged activation emits `probabilistic_activation_result` with the session ID, sequence, receipt ID, anchor height and any published consensus height. Hermes binds this result to the submitted operation and the keeper's `update_client` event. Bootstrap steps, rootless activation, proposals, exact activation retries and Mithril certificate updates publish no consensus height. Their module events remain available without becoming synthetic consensus updates. The Hermes CI job runs signed v8 and v10 keeper transactions and passes their committed events through the production WebSocket collector before and after reconnecting.
 
-The logical workload supports 5,376 stake rows, 128 headers and at most 97 block openings. Each opening is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Canonical stake segments prevent valid fragmentation from exhausting the session budget. Exact retries and rejected no-op transitions do not consume another submitter's progress.
+The logical workload supports 5,376 stake rows, 128 headers and at most 97 block openings. Each opening is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Stake uploads and settlement credit each process 1,792 rows per operation except for the final remainder. The client requires these boundaries so a submitter cannot exhaust the session budget by splitting a table into smaller segments. Exact retries and rejected no-op transitions do not consume another submitter's progress.
 
 Updates, proofs and recovery require Mithril-certified stake. An epoch stays pending until its certificate arrives.
 

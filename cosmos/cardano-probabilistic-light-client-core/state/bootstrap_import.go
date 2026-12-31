@@ -265,7 +265,7 @@ func (cs *ClientState) continueBootstrap(ctx Context, cdc StateCodec, private, s
 			if _, err := cbor.Decode(expectation, &expected); err != nil {
 				return err
 			}
-			decoded, err := decodeSnapshotPage(page.Raw)
+			decoded, err := decodeSnapshotPage(page.Raw, page.Kind)
 			if err != nil {
 				return err
 			}

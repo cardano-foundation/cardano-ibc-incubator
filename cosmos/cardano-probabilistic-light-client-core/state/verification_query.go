@@ -11,6 +11,8 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 )
 
+const maxVerificationQueryRows = 128
+
 type verificationMetadata struct {
 	Reference                      []byte `json:"checkpoint_reference"`
 	Generation                     uint64 `json:"verification_generation"`
@@ -79,7 +81,7 @@ func QueryVerification(ctx Context, cdc StateCodec, request *QueryVerificationRe
 		return json.Marshal(epochs)
 	}
 	if queryKind == QueryReceipts {
-		if request.Limit == 0 || request.Limit > 128 || len(request.After) > 32 {
+		if request.Limit == 0 || request.Limit > maxVerificationQueryRows || len(request.After) > 32 {
 			return nil, fmt.Errorf("receipt query exceeds its page bound")
 		}
 		scope, err := verificationScope(client)
@@ -177,7 +179,7 @@ func QueryVerification(ctx Context, cdc StateCodec, request *QueryVerificationRe
 	if queryKind == QueryCheckpoint {
 		return json.Marshal(verificationMetadata{Reference: bytes.Clone(ref), Generation: client.VerificationGeneration, Height: checkpoint.Height, Slot: checkpoint.Slot, Epoch: checkpoint.Epoch, Timestamp: checkpoint.Timestamp, BlockHash: hex.EncodeToString(checkpoint.BlockHash[:]), Nonce: clonePraosNonceState(checkpoint.Nonce), TotalStake: checkpoint.Stake.Total, StakeRows: checkpoint.Stake.Root.Rows})
 	}
-	if request.Limit == 0 || request.Limit > maxObservationRowsPerStep || len(request.After) > SnapshotKeyBytes {
+	if request.Limit == 0 || request.Limit > maxVerificationQueryRows || len(request.After) > SnapshotKeyBytes {
 		return nil, fmt.Errorf("query page exceeds its record or cursor bound")
 	}
 	var kind byte

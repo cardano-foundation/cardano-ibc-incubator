@@ -31,7 +31,7 @@ func verificationScope(cs *ClientState) ([32]byte, error) {
 	if err != nil {
 		return [32]byte{}, err
 	}
-	return sha256.Sum256(append([]byte("cardano-ibc.verification-context/v2\x00"), raw...)), nil
+	return sha256.Sum256(append([]byte("cardano-ibc.verification-context/v3\x00"), raw...)), nil
 }
 func orderedSnapshotChanges(changes []SnapshotChange) ([]SnapshotChange, error) {
 	sort.Slice(changes, func(i, j int) bool { return bytes.Compare(changes[i].Key, changes[j].Key) < 0 })

@@ -9,6 +9,7 @@ import {
 } from '@cardano-ibc/proto-types/ibc/lightclients/probabilistic/v1/probabilistic';
 
 type PreparedClient = { client_state: string; consensus_state: string; imports: string[] };
+export const CARDANO_CLIENT_STORAGE_VERSION = 3;
 const plans = new Map<string, Promise<PreparedClient>>();
 const maxPlanBytes = 32 * 1024 * 1024;
 let cacheWrites: Promise<void> = Promise.resolve();
@@ -34,7 +35,7 @@ function validate(plan: PreparedClient): PreparedClient {
   const client = ClientState.decode(Buffer.from(plan.client_state, 'base64'));
   const consensus = ConsensusState.decode(Buffer.from(plan.consensus_state, 'base64'));
   if (
-    client.storage_version !== 2 ||
+    client.storage_version !== CARDANO_CLIENT_STORAGE_VERSION ||
     !client.bootstrap_pending ||
     client.verification_generation !== 1n ||
     client.checkpoint_reference.length !== 32 ||
@@ -99,6 +100,7 @@ export async function initialClientPlan(
   const directory = join(
     process.env.CONSENSUS_HISTORY_CACHE_DIR || resolve('.cache/consensus-history'),
     'client-initialization',
+    `v${CARDANO_CLIENT_STORAGE_VERSION}`,
   );
   const key = createHash('sha256')
     .update(directory + identity)

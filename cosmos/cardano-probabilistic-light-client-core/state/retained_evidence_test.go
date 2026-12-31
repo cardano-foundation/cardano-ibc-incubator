@@ -64,6 +64,9 @@ func TestRetainedReceiptAuthorizesHistoricalBase(t *testing.T) {
 		_, err = QueryVerification(f.ctx, f.cdc, request)
 		require.NoError(t, err, "historical page kind %d", kind)
 	}
+	request.Kind, request.Limit = uint32(QueryStake), 129
+	_, err = QueryVerification(f.ctx, f.cdc, request)
+	require.ErrorContains(t, err, "query page exceeds")
 	request.Kind = uint32(QueryCheckpoint)
 	request.CheckpointReference = f.client.CheckpointReference
 	_, err = QueryVerification(f.ctx, f.cdc, request)

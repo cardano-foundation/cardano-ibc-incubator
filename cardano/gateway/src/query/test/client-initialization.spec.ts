@@ -223,7 +223,7 @@ it.each(['Custom', 'Preview'])(
     const response = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
     const client = ClientState.decode(response.client_state!.value);
     const consensus = ConsensusState.decode(response.consensus_state!.value);
-    expect(client.storage_version).toBe(2);
+    expect(client.storage_version).toBe(3);
     expect(client.bootstrap_pending).toBe(true);
     expect(client.mithril_epoch).toBe(client.current_epoch - 1n);
     expect(client.latest_height!.revision_height).toBe(BigInt(block.height));
@@ -315,7 +315,7 @@ it('prepares a checkpoint larger than 32 MiB with retained pools outside the ele
   }
   const initial = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
   expect(ClientState.decode(initial.client_state!.value).bootstrap_pending).toBe(true);
-  const cache = join(directory, 'client-initialization');
+  const cache = join(directory, 'client-initialization', 'v3');
   const plan = JSON.parse(readFileSync(join(cache, readdirSync(cache)[0]), 'utf8'));
   const final = await service.queryNewClient(QueryNewClientRequest.fromPartial({
     height: BigInt(block.height), initialization_sequence: plan.imports.length,
@@ -442,7 +442,7 @@ it('preserves pending initialization data when the automatic cache reaches capac
   const { service } = await setup();
   const response = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
   const client = ClientState.decode(response.client_state!.value);
-  const cache = join(directory, 'client-initialization');
+  const cache = join(directory, 'client-initialization', 'v3');
   const original = join(cache, readdirSync(cache)[0]);
   const encoded = readFileSync(original, 'utf8');
   for (let index = 0; index < 63; index++) copyFileSync(original, join(cache, `${index.toString(16).padStart(64, '0')}.json`));

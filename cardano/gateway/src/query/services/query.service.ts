@@ -12,7 +12,7 @@ import {
   type CacheLeaf,
 } from '@cardano-ibc/tx-builder-runtime/tendermintCache';
 import { bootstrapSettlementCredit } from './settlement-credit';
-import { encodeInitialClient, initialClientPlan } from './client-initialization';
+import { CARDANO_CLIENT_STORAGE_VERSION, encodeInitialClient, initialClientPlan } from './client-initialization';
 import { withAuthenticatedPoolBindings } from './pool-registry-checkpoint';
 import { Cbor, CborArray, CborBytes, CborSimple } from '@harmoniclabs/cbor';
 import { queryPraosNoncesAtPoint, operationalCertificatePoolIdBytes } from '../../shared/helpers/ogmios';
@@ -805,7 +805,7 @@ export class QueryService {
       }
 
       const clientStateProbabilistic: ClientStateProbabilistic = {
-        storage_version: 2,
+        storage_version: CARDANO_CLIENT_STORAGE_VERSION,
         verification_generation: 0n,
         checkpoint_reference: new Uint8Array(),
         storage_namespace: new Uint8Array(),
@@ -2199,8 +2199,10 @@ export class QueryService {
     if (request.probabilistic_client_state?.length) {
       try {
         settlementCreditClient = ClientStateProbabilistic.decode(request.probabilistic_client_state);
-        if (settlementCreditClient.storage_version !== 2) {
-          throw new Error('Unsupported probabilistic client storage format. Expected version 2.');
+        if (settlementCreditClient.storage_version !== CARDANO_CLIENT_STORAGE_VERSION) {
+          throw new Error(
+            `Unsupported probabilistic client storage format. Expected version ${CARDANO_CLIENT_STORAGE_VERSION}.`,
+          );
         }
         const checkpoint = settlementCreditClient.latest_checkpoint_height ?? settlementCreditClient.latest_height;
         if (
