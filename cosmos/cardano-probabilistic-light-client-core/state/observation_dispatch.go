@@ -135,7 +135,7 @@ func (cs *ClientState) verifyObservationOperation(ctx Context, cdc StateCodec, p
 			case ObservationActivate:
 				heights, err = activateVerifiedObservation(ctx, shared, private, cdc, cs, session)
 			case ObservationDiscard:
-				err = releaseObservationSession(shared, cs, chunk.SessionId, session)
+				err = releaseObservationSession(shared, cs, chunk.SessionId, session.Working.Scope)
 				if err == nil {
 					shared.Delete(observationSessionKey(cs.StorageNamespace, cs.VerificationGeneration, chunk.SessionId))
 					shared.Delete(retentionKey(cs, RetainSession, chunk.SessionId))
@@ -248,8 +248,8 @@ func pinObservationSession(store storetypes.KVStore, cs *ClientState, id []byte,
 	}
 	return pinSnapshotObject(store, session.Working.Scope, objectBody, optionalDigest(session.PendingBody), append(bytes.Clone(owner), sessionOwnerPendingBody))
 }
-func releaseObservationSession(store storetypes.KVStore, cs *ClientState, id []byte, session *observationSession) error {
-	empty := verificationCheckpoint{Scope: session.Working.Scope}
+func releaseObservationSession(store storetypes.KVStore, cs *ClientState, id []byte, scope [32]byte) error {
+	empty := verificationCheckpoint{Scope: scope}
 	for _, owner := range [][]byte{
 		namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerSessionBase, id),
 		append(namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerSession, id), sessionOwnerWorking),
@@ -261,14 +261,14 @@ func releaseObservationSession(store storetypes.KVStore, cs *ClientState, id []b
 	}
 	owner := namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerSession, id)
 	for _, pin := range []struct{ Kind, Role byte }{{snapshotStake, sessionOwnerStake}, {snapshotCredit, sessionOwnerCredit}, {snapshotQualified, sessionOwnerQualified}} {
-		if err := NewSnapshotMap(store, session.Working.Scope, pin.Kind).Pin(append(bytes.Clone(owner), pin.Role), SnapshotRoot{}); err != nil {
+		if err := NewSnapshotMap(store, scope, pin.Kind).Pin(append(bytes.Clone(owner), pin.Role), SnapshotRoot{}); err != nil {
 			return err
 		}
 	}
-	if err := pinSnapshotObject(store, session.Working.Scope, objectReceipt, [32]byte{}, append(bytes.Clone(owner), sessionOwnerOriginalReceipt)); err != nil {
+	if err := pinSnapshotObject(store, scope, objectReceipt, [32]byte{}, append(bytes.Clone(owner), sessionOwnerOriginalReceipt)); err != nil {
 		return err
 	}
-	return pinSnapshotObject(store, session.Working.Scope, objectBody, [32]byte{}, append(bytes.Clone(owner), sessionOwnerPendingBody))
+	return pinSnapshotObject(store, scope, objectBody, [32]byte{}, append(bytes.Clone(owner), sessionOwnerPendingBody))
 }
 func (cs *ClientState) verifiedReceiptConflict(ctx Context, clientStore storetypes.KVStore, msg *Misbehaviour) (bool, error) {
 	if msg == nil || len(msg.VerifiedObservation_1) != 32 || len(msg.VerifiedObservation_2) != 32 || msg.ProbabilisticHeader1 != nil || msg.ProbabilisticHeader2 != nil {

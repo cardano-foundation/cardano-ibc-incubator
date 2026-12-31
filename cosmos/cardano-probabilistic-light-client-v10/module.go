@@ -3,6 +3,7 @@ package probabilistic
 import (
 	storetypes "cosmossdk.io/store/types"
 	"encoding/json"
+	"fmt"
 	state "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core/state"
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -74,6 +75,9 @@ func (m AppModule) WithGenesisStores(ibcKey *storetypes.KVStoreKey, snapshotIter
 }
 
 func (m AppModule) RegisterServices(configurator module.Configurator) {
+	if err := configurator.RegisterMigration(ModuleName, 2, m.migrate2to3); err != nil {
+		panic(err)
+	}
 	if m.cdc == nil || m.provider == nil {
 		return
 	}
@@ -100,6 +104,13 @@ func (m AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.RawM
 	}
 	return raw
 }
-func (AppModule) ConsensusVersion() uint64 { return 2 }
+func (m AppModule) migrate2to3(ctx sdk.Context) error {
+	if m.ibcKey == nil || m.cdc == nil {
+		return fmt.Errorf("Cardano migration requires the host codec and mounted IBC store key")
+	}
+	return state.Migrate2to3(ctx.KVStore(SharedStoreKey), ctx.KVStore(m.ibcKey), coreCodec{m.cdc}, ctx.BlockTime())
+}
+
+func (AppModule) ConsensusVersion() uint64 { return 3 }
 
 var SharedStoreKey = storetypes.NewKVStoreKey(ModuleName)

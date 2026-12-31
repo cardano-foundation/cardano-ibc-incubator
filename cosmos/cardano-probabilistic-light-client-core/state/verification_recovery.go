@@ -256,17 +256,24 @@ func (cs *ClientState) activateRecovery(ctx Context, cdc StateCodec, private, sh
 	if err := writeClientState(ctx, cdc, private, &replacement); err != nil {
 		return err
 	}
-	for _, role := range []byte{recoveryOwnerCheckpoint, recoveryOwnerProofCheckpoint} {
-		if err := pinVerificationCheckpoint(shared, &verificationCheckpoint{Scope: recovery.Checkpoint.Scope}, namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerRecovery, []byte{role})); err != nil {
-			return err
-		}
+	if err := cs.releaseRecovery(shared, recovery.Checkpoint.Scope); err != nil {
+		return err
 	}
 	if err := pinVerificationCheckpoint(shared, &verificationCheckpoint{Scope: recovery.Checkpoint.Scope}, namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerCurrentCheckpoint, nil)); err != nil {
 		return err
 	}
-	shared.Delete(recoveryPreparationKey(cs))
 	*cs = replacement
 	ctx.emitEvent("probabilistic_recovery_activated", newEventAttribute("generation", fmt.Sprint(cs.VerificationGeneration)))
+	return nil
+}
+
+func (cs *ClientState) releaseRecovery(shared storetypes.KVStore, scope [32]byte) error {
+	for _, role := range []byte{recoveryOwnerCheckpoint, recoveryOwnerProofCheckpoint} {
+		if err := pinVerificationCheckpoint(shared, &verificationCheckpoint{Scope: scope}, namespaceOwner(cs.StorageNamespace, cs.VerificationGeneration, OwnerRecovery, []byte{role})); err != nil {
+			return err
+		}
+	}
+	shared.Delete(recoveryPreparationKey(cs))
 	return nil
 }
 

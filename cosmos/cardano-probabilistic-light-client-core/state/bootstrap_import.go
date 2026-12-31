@@ -94,25 +94,11 @@ func allocateStorageNamespace(store storetypes.KVStore, scope [32]byte) ([]byte,
 	store.Set([]byte("snapshots/v2/nextNamespace"), binary.BigEndian.AppendUint64(nil, seq))
 	return namespace[:], nil
 }
-func (cs *ClientState) initializeClientState(ctx Context, cdc StateCodec, private storetypes.KVStore, consensus *ConsensusState) error {
-	if !cs.BootstrapPending || cs.VerificationGeneration != 1 || len(cs.BootstrapObjects) == 0 || len(cs.BootstrapObjects) > MaxClientBytes {
-		return fmt.Errorf("initialization requires an explicit trusted bootstrap manifest")
-	}
-	if err := cs.requireBootstrapAnchor(); err != nil {
-		return err
-	}
-	var manifest bootstrapManifest
-	if _, err := cbor.Decode(cs.BootstrapObjects, &manifest); err != nil {
-		return err
-	}
+func (cs *ClientState) checkBootstrapManifest(scope [32]byte, manifest bootstrapManifest, consensus *ConsensusState) error {
 	if manifest.Checkpoint == nil || manifest.Packet == nil || manifest.ImportOperations == 0 || manifest.ImportOperations > MaxObservationSteps || manifest.ImportCommitment == ([32]byte{}) {
 		return fmt.Errorf("bootstrap manifest is incomplete")
 	}
 	cp := manifest.Checkpoint
-	scope, err := verificationScope(cs)
-	if err != nil {
-		return err
-	}
 	checkpointRaw, err := cbor.Encode(cp)
 	if err != nil {
 		return err
@@ -129,6 +115,28 @@ func (cs *ClientState) initializeClientState(ctx Context, cdc StateCodec, privat
 	if cp.PacketReference != packetHash || manifest.Packet.Height != cp.Height || manifest.Packet.BlockHash != cp.BlockHash || manifest.Packet.HostRoot != cp.HostRoot || consensus.VerificationGeneration != 1 || !bytes.Equal(consensus.CheckpointReference, reference[:]) || !bytes.Equal(consensus.PacketStateReference, packetHash[:]) || consensus.Timestamp != cp.Timestamp || consensus.AcceptedEpoch != cp.Epoch || consensus.AcceptedBlockHash != cs.LatestCheckpointBlockHash || !bytes.Equal(consensus.IbcStateRoot, cp.HostRoot[:]) {
 		return fmt.Errorf("trusted bootstrap manifest disagrees with initial consensus")
 	}
+	return nil
+}
+
+func (cs *ClientState) initializeClientState(ctx Context, cdc StateCodec, private storetypes.KVStore, consensus *ConsensusState) error {
+	if !cs.BootstrapPending || cs.VerificationGeneration != 1 || len(cs.BootstrapObjects) == 0 || len(cs.BootstrapObjects) > MaxClientBytes {
+		return fmt.Errorf("initialization requires an explicit trusted bootstrap manifest")
+	}
+	if err := cs.requireBootstrapAnchor(); err != nil {
+		return err
+	}
+	var manifest bootstrapManifest
+	if _, err := cbor.Decode(cs.BootstrapObjects, &manifest); err != nil {
+		return err
+	}
+	scope, err := verificationScope(cs)
+	if err != nil {
+		return err
+	}
+	if err := cs.checkBootstrapManifest(scope, manifest, consensus); err != nil {
+		return err
+	}
+	cp := manifest.Checkpoint
 	shared, err := ctx.snapshotStore()
 	if err != nil {
 		return err
