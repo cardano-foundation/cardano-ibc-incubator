@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only [snapshot storage version 3](../../docs/probabilistic-light-client.md#snapshot-storage) is supported. Observations use bounded transactions.
+New clients use [snapshot storage version 3](../../docs/probabilistic-light-client.md#snapshot-storage). Observations use bounded transactions.
 
 To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
@@ -22,7 +22,7 @@ Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` 
 
 ## Upgrade an existing client
 
-Version `3` rejects older clients. Follow the [migration instructions](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) before replacing a version `2` test deployment with a fresh client, connection and channel.
+Run the [SDK migration from storage version 2 to 3](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) during the host upgrade. It preserves the client ID, route and retained proof history. The new binary rejects unmigrated clients.
 
 For a compatible restart within version `3`, keep the client ID and both the IBC and snapshot stores. [Test the two binaries](../../tests/light-client-partner/) before scheduling a [host upgrade](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
 

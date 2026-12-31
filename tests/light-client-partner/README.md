@@ -4,6 +4,8 @@ Run `python3 tests/light-client-partner/run.py v8` or use `v10` with the Go vers
 
 The documented and candidate binaries each install a fresh version `3` client on an existing chain and restart. The candidate also reopens the documented binary's version `3` database. Each restart checks the client ID, client and consensus states and both store roots before submitting a mainnet Mithril certificate.
 
-A separate run installs a version `2` client using `440b0dcf18cc`. The candidate must load the stored client and reject it in `ClientState.Validate()`. The original binary then reopens the same database and advances the client. Moving to version `3` requires a [fresh client and route](../../cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client).
+The [upgrade rehearsal](host_test.go.tmpl) installs a version `2` client with `440b0dcf18cc`. The candidate rejects that client before migration and the old binary can still reopen it. A second run calls `RunMigrations` on the stored version map. It checks the client ID, open connection, channel and pending packet commitment before and after restart. It then advances the migrated client with a Mithril certificate.
 
-Both adapters compile with cgo disabled before the runner applies the Cosmos SDK's GoLevelDB override. The test applications need that override to reopen empty IAVL stores even when the Cardano module is absent.
+The v8 rehearsal also starts with Injective’s `v0.1.9-inj.1` adapter and `v0.1.7-inj` core. These older modules require cgo. Both current adapters build with cgo disabled. The tests use the upstream SDK test app with a GoLevelDB override for reopening empty IAVL stores. The route is seeded through IBC keepers. Rehearse the [actual host upgrade](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) on a copy of the chain database before deployment.
+
+Run `python3 scripts/test-light-client.py --migration core -run '^TestMigrate' ./state` for the rollback, bootstrap, recovery, receipt and epoch tests. The first credit update uses version `2` pages with 5,376 rows and measures SDK store gas only.

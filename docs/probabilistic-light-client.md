@@ -194,7 +194,7 @@ Upgrade Gateway and the destination client together. The client rejects raw ledg
 
 ### Snapshot storage
 
-Freezing a client once required rewriting its entire pool history. With 4,000 pools that could exceed the host's transaction gas limit. The [shared store](../cosmos/cardano-probabilistic-light-client-core/state/verification_records.go) now keeps `ClientState` and `ConsensusState` small. The only supported format is `storage_version = 3`. Upgrade the partner binary, Gateway and Hermes together. The new page layout changes the internal checkpoint roots. Create fresh clients and routes for existing test deployments. Keeping an older client would require a separately reviewed host migration.
+Freezing a client once required rewriting its entire pool history. With 4,000 pools that could exceed the host's transaction gas limit. The [shared store](../cosmos/cardano-probabilistic-light-client-core/state/verification_records.go) now keeps `ClientState` and `ConsensusState` small. New clients use `storage_version = 3`. The [host migration](#migration-from-storage-version-2-to-3) preserves existing checkpoints. The next epoch update writes the denser stake and credit pages.
 
 The client stores its verification generation and a checkpoint reference. Each checkpoint records the slot, block hash and nonce accumulators. It references pool registrations, stake, settlement credit, production, certificate counters, settled history and packet state in the host's authenticated store. Module genesis export includes these objects so restart and state sync need no external snapshot service.
 
@@ -557,24 +557,24 @@ A compatible upgrade keeps client, connection and channel IDs, Aiken scripts and
 
 ### Migration from storage version 2 to 3
 
-**There is no in-place migration.** Version `3` changes checkpoint roots and rejects version `2` clients. The Cosmos SDK module's `ConsensusVersion()` stays at `2`.
+The [SDK migration](../cosmos/cardano-probabilistic-light-client-core/state/migration.go) upgrades version `2` clients in place. Keep the client IDs, connections, channels and both stores. Packet commitments, proof heights and trust deadlines stay unchanged. Expired and frozen clients still need [recovery](#substitute-client-recovery).
 
-For a first installation, follow the [v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#integration) or [v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#integration) instructions. Add the shared store only once.
-
-Before upgrading Injective, check each Cardano client using the current node's REST URL and the client ID from the connection.
+Before scheduling the upgrade, check that the SDK module version and the client storage version are both `2`. For Injective, use the node’s REST URL and the client ID from each connection.
 
 ```sh
+curl -fsS "$INJECTIVE_REST/cosmos/upgrade/v1beta1/module_versions?module_name=08-cardano-probabilistic" |
+  jq -er '.module_versions[] | select(.name == "08-cardano-probabilistic") | .version'
 curl -fsS "$INJECTIVE_REST/ibc/core/client/v1/client_states/$CLIENT_ID" |
   jq -er '.client_state.storage_version'
 ```
 
-If the version is missing or unknown, stop and check the deployed binary. For a compatible version `3` upgrade, keep the existing ID and stores.
+Rehearse on a copy of the host database at one height. Record the client status, latest height, checkpoint reference and outstanding packets. Measure upgrade time and memory with the full retained history. The migration checks the stored checkpoints and their pages before committing either store. Resolve any missing or inconsistent records before proceeding.
 
-If you need to preserve a version `2` route, postpone the upgrade until a migration has been implemented and tested. Changing the version field or using substitute-client recovery cannot convert the snapshots.
+Wire `WithGenesisStores` as shown for [v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#integration) or [v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#integration). Keep the existing mounts. Only a first installation needs `StoreUpgrades.Added`. The app module registers the migration and declares `ConsensusVersion() = 3`. Have the scheduled SDK upgrade handler call `ModuleManager.RunMigrations` with the persisted version map and return its result. Setting the version to `3` by hand skips the migration.
 
-For a disposable version `2` deployment, return outstanding vouchers over the old route. Wait for acknowledgements or timeout refunds before stopping the relayer. Escrow and voucher denominations do not carry over.
+Pause relaying for the upgrade and deploy the matching Gateway and Hermes. Repeat both queries after restart and confirm version `3`. Compare the recorded state and resume relaying on the same route. Restart unfinished observation uploads. A pending bootstrap keeps its original import plan. An unfinished substitute recovery requires fresh governance approval.
 
-Deploy the matching host binary, Gateway and Hermes in a fresh test environment. [Create a new client](#new-client) and confirm `storage_version = 3`, `bootstrap_pending = false` and status `Active`. Open a new connection and transfer channel. Point the relayer at the new IDs and verify a small round trip before resuming transfers.
+The migration leaves pre-snapshot clients with version `0` unsupported and unchanged. Use a fresh test database if you ran the earlier experimental version `3` build at `6df655416ffe`. That build used a different checkpoint hash context and cannot run the version `2` migration.
 
 ## Substitute-Client Recovery
 

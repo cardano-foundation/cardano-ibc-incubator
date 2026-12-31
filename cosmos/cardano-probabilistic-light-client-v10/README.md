@@ -41,8 +41,8 @@ The ibc-go v10 adapter and shared core are both targeting `v1.0.0`, which requir
 
 ```sh
 GOWORK=off go get \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@6df655416ffe \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@6df655416ffe
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@f543e507f5ae \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@f543e507f5ae
 ```
 
 Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses.
@@ -85,7 +85,7 @@ The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateC
 
 ## Upgrading the host binary
 
-This binary rejects storage version `2` clients. Follow the [migration instructions](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) to create a fresh client, connection and channel. There is no in-place migration.
+To [migrate version 2 clients in place](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3), keep both stores mounted and wire `WithGenesisStores` as above. Call `ModuleManager.RunMigrations` with the persisted module versions in the host upgrade handler. The adapter registers the step from `2` to `3`. Simply restarting with the new binary leaves the clients unusable.
 
 For a compatible version `3` restart, retain the existing client ID and mounted stores. Keep the genesis export and import handlers so a restored chain retains its authenticated snapshots and IBC client metadata.
 
