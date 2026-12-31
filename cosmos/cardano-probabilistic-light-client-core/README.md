@@ -22,9 +22,7 @@ Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` 
 
 ## Upgrade an existing client
 
-A host running storage version `3` rejects version `2` clients. The new page layout changes checkpoint roots. Changing `storage_version` alone cannot convert the snapshots. Keeping the old client ID and route would require a separately implemented and tested migration. Neither `MsgUpgradeClient` nor substitute-client recovery provides one.
-
-Before retiring a test route, return outstanding vouchers over that route and wait for all acknowledgements or timeout refunds. Deploy the matching host binary, Gateway and Hermes. [Create a fresh client](#create-a-client) and open a new connection and channel. The old channel's escrow and voucher denominations do not carry over.
+Version `3` rejects older clients. Follow the [migration instructions](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) before replacing a version `2` test deployment with a fresh client, connection and channel.
 
 For a compatible restart within version `3`, keep the client ID and both the IBC and snapshot stores. [Test the two binaries](../../tests/light-client-partner/) before scheduling a [host upgrade](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
 

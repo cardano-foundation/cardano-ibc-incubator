@@ -551,11 +551,30 @@ A Cosmos partner needs a new binary when its Go light client or a linked depende
 
 Even **without a hard fork**, a `cardano-node` release can start using a valid encoding the client cannot read, expose a disagreement with a corrected ledger rule or produce a block above a fixed limit. The [advertised version change from `11.1` to `11.3`](../tests/cardano-hard-fork/README.md) needed no upgrade. If only delivery fails, fix the provider, Gateway or relayer.
 
-Storage version `3` changes the checkpoint roots. Follow the [fresh-client rollout](../cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client) for version `2` or older clients. This release includes no migration.
-
 For compatible upgrades, test the [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) with both binaries and packets in flight. Preserve the `08-cardano-probabilistic-N` store, type URLs, keys, historical states and authenticated snapshots. Define the activation height and apply any required migration.
 
 A compatible upgrade keeps client, connection and channel IDs, Aiken scripts and voucher denominations. Creating a new client leaves existing connections bound to the old ID. The Go client rejects `MsgUpgradeClient` because it has no authenticated commitment authorizing state replacement.
+
+### Migration from storage version 2 to 3
+
+**There is no in-place migration.** Version `3` changes checkpoint roots and rejects version `2` clients. The Cosmos SDK module's `ConsensusVersion()` stays at `2`.
+
+For a first installation, follow the [v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#integration) or [v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#integration) instructions. Add the shared store only once.
+
+Before upgrading Injective, check each Cardano client using the current node's REST URL and the client ID from the connection.
+
+```sh
+curl -fsS "$INJECTIVE_REST/ibc/core/client/v1/client_states/$CLIENT_ID" |
+  jq -er '.client_state.storage_version'
+```
+
+If the version is missing or unknown, stop and check the deployed binary. For a compatible version `3` upgrade, keep the existing ID and stores.
+
+If you need to preserve a version `2` route, postpone the upgrade until a migration has been implemented and tested. Changing the version field or using substitute-client recovery cannot convert the snapshots.
+
+For a disposable version `2` deployment, return outstanding vouchers over the old route. Wait for acknowledgements or timeout refunds before stopping the relayer. Escrow and voucher denominations do not carry over.
+
+Deploy the matching host binary, Gateway and Hermes in a fresh test environment. [Create a new client](#new-client) and confirm `storage_version = 3`, `bootstrap_pending = false` and status `Active`. Open a new connection and transfer channel. Point the relayer at the new IDs and verify a small round trip before resuming transfers.
 
 ## Substitute-Client Recovery
 
