@@ -31,11 +31,11 @@ async function reserveCacheSlot(directory: string): Promise<void> {
   if (retained >= 64) throw new Error('Client initialization cache is full of unexpired checkpoints');
 }
 
-function validate(plan: PreparedClient): PreparedClient {
+function validate(plan: PreparedClient, version = CARDANO_CLIENT_STORAGE_VERSION): PreparedClient {
   const client = ClientState.decode(Buffer.from(plan.client_state, 'base64'));
   const consensus = ConsensusState.decode(Buffer.from(plan.consensus_state, 'base64'));
   if (
-    client.storage_version !== CARDANO_CLIENT_STORAGE_VERSION ||
+    client.storage_version !== version ||
     !client.bootstrap_pending ||
     client.verification_generation !== 1n ||
     client.checkpoint_reference.length !== 32 ||
@@ -54,7 +54,12 @@ function validate(plan: PreparedClient): PreparedClient {
   plan.imports.forEach((encoded, index) => {
     const chunk = ProbabilisticHeader.decode(Buffer.from(encoded, 'base64')).observation_chunk;
     const last = index === plan.imports.length - 1;
-    if (!chunk || chunk.sequence !== index + 1 || chunk.operation !== (last ? 11 : 10) || (last && !chunk.objects.length))
+    if (
+      !chunk ||
+      chunk.sequence !== index + 1 ||
+      chunk.operation !== (last ? 11 : 10) ||
+      (last && !chunk.objects.length)
+    )
       throw new Error('Invalid client initialization import sequence');
   });
   return plan;
@@ -91,47 +96,107 @@ export async function encodeInitialClient(
   });
 }
 
-// Retain the selected point across Gateway and Hermes restarts. This is an
-// automatically managed cache, not an operator-supplied initialization file.
-export async function initialClientPlan(
-  identity: string,
-  build: () => Promise<PreparedClient>,
-): Promise<PreparedClient> {
-  const directory = join(
-    process.env.CONSENSUS_HISTORY_CACHE_DIR || resolve('.cache/consensus-history'),
-    'client-initialization',
-    `v${CARDANO_CLIENT_STORAGE_VERSION}`,
-  );
-  const key = createHash('sha256')
+function cacheKey(directory: string, identity: string): string {
+  return createHash('sha256')
     .update(directory + identity)
     .digest('hex');
-  if (plans.has(key)) return plans.get(key)!;
-  const pending = (async () => {
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    const path = join(directory, `${key}.json`);
-    try {
-      if ((await stat(path)).size > maxPlanBytes) throw new Error('Initial client cache exceeds its bound');
-      return validate(JSON.parse(await readFile(path, 'utf8')));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-    const plan = validate(await build());
-    const publish = cacheWrites.then(async () => {
-      await reserveCacheSlot(directory);
-      const temporary = `${path}.${randomUUID()}.tmp`;
-      await writeFile(temporary, JSON.stringify(plan), { mode: 0o600, flag: 'wx' });
-      await rename(temporary, path);
-    });
-    cacheWrites = publish.catch(() => {});
-    await publish;
-    return plan;
-  })();
+}
+
+// Share a single disk read or preparation across concurrent relayers.
+async function remember(key: string, load: () => Promise<PreparedClient>): Promise<PreparedClient> {
+  const existing = plans.get(key);
+  if (existing) return existing;
+  const pending = load();
   if (plans.size >= 4) plans.delete(plans.keys().next().value!);
   plans.set(key, pending);
   try {
     return await pending;
   } catch (error) {
-    plans.delete(key);
+    if (plans.get(key) === pending) plans.delete(key);
     throw error;
   }
+}
+
+async function cachedPlan(directory: string, key: string, version: number): Promise<PreparedClient | undefined> {
+  try {
+    return await remember(key, async () => {
+      const path = join(directory, `${key}.json`);
+      if ((await stat(path)).size > maxPlanBytes) throw new Error('Initial client cache exceeds its bound');
+      return validate(JSON.parse(await readFile(path, 'utf8')), version);
+    });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  }
+}
+
+// Match bootstrapStepCommitment in the Go client, including the commitment
+// to the remaining imports. Two plans can start at the same Cardano height.
+function matchesImport(plan: PreparedClient, sequence: number, commitment: Uint8Array): boolean {
+  if (sequence < 1 || sequence > plan.imports.length) return false;
+  const client = ClientState.decode(Buffer.from(plan.client_state, 'base64'));
+  const chunk = ProbabilisticHeader.decode(Buffer.from(plan.imports[sequence - 1], 'base64')).observation_chunk!;
+  const fields = Buffer.alloc(12);
+  fields.writeUInt32BE(chunk.sequence);
+  fields.writeUInt32BE(chunk.operation, 4);
+  fields.writeUInt32BE(chunk.objects.length, 8);
+  return createHash('sha256')
+    .update('cardano-ibc.initialization-step/v2\0')
+    .update(client.checkpoint_reference)
+    .update(fields)
+    .update(chunk.objects)
+    .update(chunk.evidence_digest)
+    .digest()
+    .equals(commitment);
+}
+
+// Retain the selected point across Gateway and Hermes restarts. A migrated
+// client still requires the exact sequence committed before the upgrade.
+export async function initialClientPlan(
+  identity: string,
+  build: () => Promise<PreparedClient>,
+  sequence = 0,
+  commitment?: Uint8Array,
+): Promise<PreparedClient> {
+  const root = join(
+    process.env.CONSENSUS_HISTORY_CACHE_DIR || resolve('.cache/consensus-history'),
+    'client-initialization',
+  );
+  const directory = join(root, `v${CARDANO_CLIENT_STORAGE_VERSION}`);
+  const key = cacheKey(directory, identity);
+  const current = await cachedPlan(directory, key, CARDANO_CLIENT_STORAGE_VERSION);
+  if (current && (!commitment?.length || matchesImport(current, sequence, commitment))) return current;
+
+  if (commitment?.length) {
+    // Version 2 used the unversioned directory. Never use it for creation.
+    const prior = await cachedPlan(root, cacheKey(root, identity), 2);
+    if (prior && matchesImport(prior, sequence, commitment)) {
+      const client = ClientState.decode(Buffer.from(prior.client_state, 'base64'));
+      // Mirror the SDK migration in the response. Leave the original file,
+      // checkpoint, import bytes and Mithril certificate untouched.
+      client.storage_version = CARDANO_CLIENT_STORAGE_VERSION;
+      return { ...prior, client_state: Buffer.from(ClientState.encode(client).finish()).toString('base64') };
+    }
+  }
+
+  const plan =
+    current ??
+    (await remember(key, async () => {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const path = join(directory, `${key}.json`);
+      const plan = validate(await build());
+      const publish = cacheWrites.then(async () => {
+        await reserveCacheSlot(directory);
+        const temporary = `${path}.${randomUUID()}.tmp`;
+        await writeFile(temporary, JSON.stringify(plan), { mode: 0o600, flag: 'wx' });
+        await rename(temporary, path);
+      });
+      cacheWrites = publish.catch(() => {});
+      await publish;
+      return plan;
+    }));
+  if (commitment?.length && !matchesImport(plan, sequence, commitment)) {
+    throw new Error('No matching bootstrap import. Restore the original Gateway initialization cache.');
+  }
+  return plan;
 }

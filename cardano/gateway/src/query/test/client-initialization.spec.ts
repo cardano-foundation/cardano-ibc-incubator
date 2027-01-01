@@ -2,7 +2,7 @@ import { ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { encodeCanonical } from 'cbor';
 import { bech32 } from 'bech32';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -350,11 +350,75 @@ it('does not query ledger context before this instance has a HostState UTxO', as
   expect(history.findInitialPoolRegistryAtBlock).not.toHaveBeenCalled();
 });
 
+function planIdentity(client: ClientState) {
+  return `${client.chain_id}:${Buffer.from(client.host_state_nft_policy_id).toString('hex')}.${Buffer.from(client.host_state_nft_token_name).toString('hex')}:${client.latest_checkpoint_block_hash}:${client.trusting_period!.seconds}:${client.max_clock_drift!.seconds}:${client.randomness_stabilisation_window_slots}`;
+}
+
+it('selects the committed import when a migrated and a fresh client share a height', async () => {
+  const { service, block } = await setup('Preview', 655);
+  await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
+  const generated = join(directory, 'client-initialization', 'v3');
+  const prior = JSON.parse(readFileSync(join(generated, readdirSync(generated)[0]), 'utf8'));
+  const client = ClientState.decode(Buffer.from(prior.client_state, 'base64'));
+  client.storage_version = 2;
+  prior.client_state = Buffer.from(ClientState.encode(client).finish()).toString('base64');
+
+  // Recreate the version 2 disk layout on a new mount with no process cache.
+  rmSync(directory, { recursive: true });
+  directory = mkdtempSync(join(tmpdir(), 'migrated-gateway-'));
+  process.env.CONSENSUS_HISTORY_CACHE_DIR = directory;
+  const root = join(directory, 'client-initialization');
+  mkdirSync(root);
+  const key = createHash('sha256').update(root + planIdentity(client)).digest('hex');
+  const path = join(root, `${key}.json`);
+  const original = JSON.stringify(prior);
+  writeFileSync(path, original);
+
+  const { service: gateway, history } = await setup('Preview', 13);
+  const request = (sequence: number, commitment: Uint8Array) => QueryNewClientRequest.decode(
+    QueryNewClientRequest.encode(QueryNewClientRequest.fromPartial({
+      height: BigInt(block.height), initialization_sequence: sequence, initialization_commitment: commitment,
+    })).finish(),
+  );
+  const next = (plan: typeof prior, sequence: number) =>
+    ProbabilisticHeader.decode(Buffer.from(plan.imports[sequence - 2], 'base64')).observation_chunk!.evidence_digest;
+  const resumed = await gateway.queryNewClient(request(2, next(prior, 2)));
+  const migrated = ClientState.decode(resumed.client_state!.value);
+  expect(migrated.storage_version).toBe(3);
+  expect(migrated.checkpoint_reference).toEqual(client.checkpoint_reference);
+  expect(Buffer.from(resumed.initialization_message!.value).toString('base64')).toBe(prior.imports[1]);
+  expect(history.findEpochContextAtBlock).not.toHaveBeenCalled();
+
+  const fresh = await gateway.queryNewClient(QueryNewClientRequest.fromPartial({ height: BigInt(block.height) }));
+  expect(ClientState.decode(fresh.client_state!.value).checkpoint_reference).not.toEqual(client.checkpoint_reference);
+  const currentDir = join(root, 'v3');
+  const current = JSON.parse(readFileSync(join(currentDir, readdirSync(currentDir)[0]), 'utf8'));
+  const currentStep = await gateway.queryNewClient(request(2, next(current, 2)));
+  expect(Buffer.from(currentStep.initialization_message!.value).toString('base64')).toBe(current.imports[1]);
+  const final = await gateway.queryNewClient(request(prior.imports.length, next(prior, prior.imports.length)));
+  expect(Buffer.from(final.initialization_message!.value).toString('base64')).toBe(prior.imports.at(-1));
+  expect(readFileSync(path, 'utf8')).toBe(original);
+  await expect(gateway.queryNewClient(request(0, next(prior, 2)))).rejects.toThrow('initialization commitment');
+  await expect(gateway.queryNewClient(request(2, new Uint8Array(31)))).rejects.toThrow('initialization commitment');
+  await expect(gateway.queryNewClient(request(2, next(prior, 3)))).rejects.toThrow('No matching bootstrap import');
+
+  // After losing the old cache, never send a different plan to the pending client.
+  rmSync(path);
+  await jest.isolateModulesAsync(async () => {
+    const { initialClientPlan } = await import('../services/client-initialization');
+    const build = jest.fn();
+    await expect(initialClientPlan(planIdentity(client), build, 2, next(prior, 2))).rejects.toThrow(
+      'Restore the original Gateway initialization cache',
+    );
+    expect(build).not.toHaveBeenCalled();
+  });
+});
+
 it('reloads the initial point from disk after the Gateway process loses its memory cache', async () => {
   const { service } = await setup();
   const response = await service.queryNewClient(QueryNewClientRequest.fromPartial({ height: 0n }));
   const client = ClientState.decode(response.client_state!.value);
-  const identity = `${client.chain_id}:${Buffer.from(client.host_state_nft_policy_id).toString('hex')}.${Buffer.from(client.host_state_nft_token_name).toString('hex')}:${client.latest_checkpoint_block_hash}:${client.trusting_period!.seconds}:${client.max_clock_drift!.seconds}:${client.randomness_stabilisation_window_slots}`;
+  const identity = planIdentity(client);
   await jest.isolateModulesAsync(async () => {
     const { initialClientPlan } = await import('../services/client-initialization');
     const rebuild = jest.fn().mockRejectedValue(new Error('The old node point has been pruned'));

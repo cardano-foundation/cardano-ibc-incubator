@@ -710,6 +710,9 @@ export class QueryService {
     const sequence = request.initialization_sequence ?? 0;
     if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > 4096)
       throw new GrpcInvalidArgumentException('Invalid client initialization sequence');
+    const commitment = request.initialization_commitment;
+    if (commitment?.length && (commitment.length !== 32 || !sequence || !height))
+      throw new GrpcInvalidArgumentException('An initialization commitment requires 32 bytes, a height and an import sequence');
     const deployment = this.configService.get('deployment');
     const identity = `${cardanoChainId}:${deployment.hostStateNFT.policyId}.${deployment.hostStateNFT.name}:${anchorBlock.hash}:${this.configService.get<number>('cardanoClientTrustingPeriodSeconds') ?? 172_800}:${this.configService.get<number>('cardanoClientMaxClockDriftSeconds') ?? 10}:${this.configService.get<string>('cardanoRandomnessStabilisationWindowSlots')}`;
     const plan = await initialClientPlan(identity, async () => {
@@ -893,7 +896,7 @@ export class QueryService {
       };
 
       return encodeInitialClient(clientStateProbabilistic, consensusStateProbabilistic, mithrilEndpoint);
-    });
+    }, sequence, commitment);
     if (sequence > plan.imports.length)
       throw new GrpcInvalidArgumentException('Initialization sequence exceeds the prepared imports');
     return {
