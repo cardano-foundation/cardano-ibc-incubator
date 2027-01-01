@@ -1,8 +1,6 @@
 # Caribic
 
-Local chain capacity is pinned to dated public-network snapshots. See
-[Caribic network limits](../docs/caribic-network-limits.md) for the exact
-values, modeled networks, and clean-state requirement.
+The [local network limits](#local-network-limits) come from dated public network snapshots.
 
 `caribic` is a local CLI used to bootstrap, run, and validate the Cardano <-> IBC bridge demo environment in this repo. For those familiar with Hermes, caribic cli also wraps that interface with equivalent commands that allow manual interaction with the relayer. The expected workflow is that keys would be addded to hermes via caribic, i.e, either you can enter via I/O when prompted, or refer to a mnemonic file as prompted, but there is no need to manually configure hermes. 
 
@@ -32,6 +30,20 @@ Use `caribic devkit status` to inspect the network and `caribic devkit test` to 
 Set port overrides in `chains/cardano/devkit/.env` using [`.env.example`](../chains/cardano/devkit/.env.example). Exported endpoints and reports live in `.caribic/devkit/`.
 
 Local pairing currently supports Cosmos `v8-classic`. Other profiles need clock integration. Full IBC round-trip validation is still pending.
+
+### Local network limits
+
+Caribic pins local capacity to public network snapshots. Generate fresh chain state when changing profiles. Reusing a genesis can retain old limits. The [Cardano profile](../chains/cardano/config/protocol-parameters.json) uses protocol 11 with a 16,384-byte transaction limit, 16,500,000 memory units and 10 billion steps. Builders still need the active network parameters on public chains.
+
+The August 2026 Injective snapshot allows 150 million gas per block and 75 million per transaction. Hermes uses the lower limit. The classic Cosmos profiles run a single `simd` validator even though the configured maximum is 45. The cheqd profile allows 125 validators and 30 million gas per block. Hermes caps transactions at one million bytes for these profiles.
+
+### Hermes signing
+
+`caribic start` generates the [Hermes configuration](config/hermes-config.example.toml). **Check the derived address before funding it.** Hermes uses SLIP-0010 Ed25519. A CIP-1852 wallet can derive a different address from the same mnemonic.
+
+Use absolute paths. Obtain the deployment manifest independently of the Gateway. Pin it with `bridge_manifest_path` and refresh the managed snapshot after activation with `caribic stop relayer` and `caribic start relayer` for the selected network. Hermes checks the Gateway’s proposed transaction against the manifest and resolves inputs through `signing_utxo_kupo_url`. It evaluates script transactions and submits signed transactions through `signing_ogmios_url`. Set `max_wallet_lovelace_top_up` to bound the wallet’s additional contribution. Use [TLS for remote Gateways](../cardano/gateway/README.md#securing-the-hermes-grpc-connection).
+
+Enable `mode.packets.enabled` and check the Cardano `packet_filter`. The default `packet_executor_concurrency = 4` permits four channels to progress independently. Each channel has at most one batch in flight with up to two sends. Higher concurrency needs separate fee and collateral inputs. Hermes reconciles uncertain submissions before retrying. It never sponsors voucher registration.
 
 ### `caribic check`
 
@@ -261,7 +273,7 @@ ordinary update and membership proof before that timeout exercises
 non-membership over the original route. The test never fabricates misbehaviour
 merely to make an active client recoverable. The [recovery scenario](../chains/cosmos/scripts/run_light_client_recovery.sh) also compares the Cardano escrow output before and after recovery.
 
-This destructive local test temporarily restarts the Gateway and takes over Hermes packet delivery. See the [recovery rules](../docs/probabilistic-light-client.md#substitute-client-recovery) and [operator runbook](../docs/probabilistic-client-recovery.md).
+This destructive local test temporarily restarts the Gateway and takes over Hermes packet delivery. See the [recovery procedure](../cosmos/cardano-probabilistic-light-client-core/README.md#recover-a-client).
 
 Let the command finish so it can restore the Gateway configuration and restart
 Hermes. If the process is forcibly interrupted, restore
@@ -385,7 +397,7 @@ Every deployment requires an explicit `MIGRATION_GOVERNANCE_FILE`. It creates th
 
 To replace the deployer, use `caribic deployer nominate-deployer --manifest <bridge-manifest.json> --successor <payment-key-hash> --signers <governor-key-hashes> --expires-at <milliseconds> --out <approval.json>`. The governance quorum signs the exported body. Set the operational Ogmios/Kupo environment and use `--wallet-address` for unsigned export, or `MIGRATION_EXECUTOR_SK` with `--submit` for a locally signed transaction. `--submit` does not collect signatures from other governors.
 
-After the on-chain activation delay, run `caribic deployer graduate-deployer --manifest <bridge-manifest.json> --submit` with a funded executor. Neither the deployer nor the governors need to sign this execution. `caribic deployer inspect --manifest <bridge-manifest.json>` shows the approval and its time bounds. Governance can cancel a pending approval with `caribic deployer cancel`. See [deployer graduation](../docs/state-preserving-redeployment.md#deployer-graduation) for authority and compatibility rules.
+After the on-chain activation delay, run `caribic deployer graduate-deployer --manifest <bridge-manifest.json> --submit` with a funded executor. Neither the deployer nor the governors need to sign this execution. `caribic deployer inspect --manifest <bridge-manifest.json>` shows the approval and its time bounds. Governance can cancel a pending approval with `caribic deployer cancel`. The [handover](../docs/engineering-overview.md#cardano-contracts) keeps the custody addresses and existing claims in place. The new deployer gains no governance votes.
 
 This starts postgres and the Yaci history services, deploys the IBC validators to preprod (artifacts exported to `manifests/preprod/`), starts the Gateway (gRPC on 5001), Hermes daemon, and IBC Transfer dApp, and injects the `injective-888` chain block (public sentry endpoints) into `~/.hermes/config.toml`. Verify with:
 
@@ -484,19 +496,19 @@ Channels and denom traces are discovered at runtime through the planner and the 
 
 This guidance applies to the planned `v1.0.0` releases of the Cardano light client core and both ibc-go adapters. To test it before tags are published, build the destination application with the adapter and core from the same reviewed revision. Follow the [ibc-go v8 installation instructions](../cosmos/cardano-probabilistic-light-client-v8/README.md#test-v100) or the [ibc-go v10 installation instructions](../cosmos/cardano-probabilistic-light-client-v10/README.md#test-v100).
 
-Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. Existing deployments also need a coordinated destination-chain binary upgrade. Both adapters follow the same [existing-client upgrade procedure](../cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client).
+Build Caribic, Gateway and Hermes from the matching checkout, including its pinned `relayer` submodule. If the destination chain uses storage version `2`, coordinate the [host migration to version 3](../cosmos/cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client) before resuming relaying on the existing route.
 
 The Hermes daemon automatically advances verified Cardano checkpoints before the client expires. Keep `mode.clients.enabled = true` and `mode.clients.refresh = true` in the Hermes configuration. The [tracked configuration](config/hermes-config.example.toml) already enables both. The old twenty-minute `hermes update client` shell loop is no longer required. Older application and relayer versions do not gain this behavior from a configuration change alone.
 
-Client expiry uses `latest_checkpoint_timestamp`, the authenticated Cardano block time of the latest committed checkpoint. A rootless checkpoint advances verified history without requiring a HostState transaction or creating a new IBC proof root. An old HostState transaction therefore does not by itself expire the client. Checkpoint maintenance uses bounded observation transactions rather than one transaction containing the entire update gap. See the [checkpoint rules](../docs/probabilistic-light-client.md#header).
+Client expiry uses `latest_checkpoint_timestamp`, the authenticated Cardano block time of the latest committed checkpoint. A rootless checkpoint advances verified history without requiring a HostState transaction or creating a new IBC proof root. An old HostState transaction therefore does not by itself expire the client. Checkpoint maintenance uses bounded observation transactions rather than one transaction containing the entire update gap. See the [checkpoint rules](../cosmos/cardano-probabilistic-light-client-core/README.md#create-a-client).
 
 Fresh packet-proof heights also do not require a new HostState transaction. Ordinary observations authenticate the intervening Cardano block bodies and carry forward HostState and packet-lane state to a settled anchor. They can publish a proof-bearing consensus state even when that anchor has no HostState write. Packet-lane changes are tracked separately from HostState writes.
 
-The tracked profile leaves automatic HostState heartbeats disabled. Local route setup and transfer commands wait for Gateway proof readiness directly. Existing configurations that contain `host_state_heartbeat_interval` still opt in to the worker. Remove that setting and restart Hermes to disable it. The manual `hermes tx host-state-heartbeat --chain cardano-devnet` command remains available for operational use and follows the deployed [heartbeat rules](../docs/probabilistic-light-client.md#permissionless-hoststate-heartbeats).
+The tracked profile leaves automatic HostState heartbeats disabled. Local route setup and transfer commands wait for Gateway proof readiness directly. Existing configurations that contain `host_state_heartbeat_interval` still opt in to the worker. Remove that setting and restart Hermes to disable it. The manual `hermes tx host-state-heartbeat --chain cardano-devnet` command remains available for operational use once per epoch from its midpoint. The transaction must fit inside that epoch with a validity interval of at most two minutes. A heartbeat preserves the root and cannot replace client refreshes.
 
 Gateway defaults to and requires at least a 48-hour trusting period in probabilistic mode. Keep the daemon and its Gateway and history services running with funded signing accounts. Laptop sleep or stopped services interrupt maintenance and do not extend the Cardano trusting period. Monitor the committed client status and `latest_checkpoint_timestamp` to confirm renewal. Uploading evidence or proposing an epoch table alone does not renew it.
 
-After downtime, run `caribic start --network preprod` and wait until `/health/ready` reports `ready`. Check both clients' status before changing the route. If both remain active, reuse the existing clients, connection and channel while Hermes resumes maintenance. If the Injective-side Cardano client has expired or frozen, ordinary updates cannot revive it. A compatible active substitute can recover the same client ID through governance while preserving the route, escrow and voucher denominations. Follow the [recovery runbook](../docs/probabilistic-client-recovery.md). Create a replacement route only when compatible recovery is unavailable. A stale HostState transaction alone is not a reason to rebuild it.
+After downtime, run `caribic start --network preprod` and wait until `/health/ready` reports `ready`. Check both clients' status before changing the route. If both remain active, reuse the existing clients, connection and channel while Hermes resumes maintenance. If the Injective-side Cardano client has expired or frozen, ordinary updates cannot revive it. A compatible active substitute can recover the same client ID through governance while preserving the route, escrow and voucher denominations. Follow the [recovery runbook](../cosmos/cardano-probabilistic-light-client-core/README.md#recover-a-client). Create a replacement route only when compatible recovery is unavailable. A stale HostState transaction alone is not a reason to rebuild it.
 
 ### Troubleshooting
 
@@ -507,4 +519,4 @@ After downtime, run `caribic start --network preprod` and wait until `/health/re
 - Hermes errors like `unknown header type: /ibc.lightclients.probabilistic.v1.ProbabilisticHeader` mean the compiled relayer binary is older than the `relayer/` submodule checkout — rebuild it with `cd relayer && cargo build --release --bin hermes`. (Hermes reports errors on stdout, so caribic may show such failures with an empty message.)
 - If client creation on Injective fails with an unsupported client type, re-check the `allowed_clients` query at the top of this section.
 
-If a rollover stays pending, check whether the relayer submitted the Mithril certificate for the incoming epoch. Waiting longer cannot certify its stake table. [Epoch certification](../docs/probabilistic-light-client.md#epoch-certification)
+If a rollover stays pending, check whether the relayer submitted the Mithril certificate for the incoming epoch. Waiting longer cannot certify its stake table. See [Mithril certificate availability](../RISKS_AND_LIMITATIONS.md#dependence-on-mithril-stake-certificates).

@@ -3,8 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
-const { execFileSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { ownedRuntimeProviders } = require('./owned-runtime-providers.cjs');
 const { authenticateBlock } = require('./authenticate-migration-block.cjs');
 const root = path.resolve(__dirname, '../../..');
 const req = createRequire(path.join(root, 'cardano/gateway/package.json'));
@@ -13,40 +12,28 @@ const CML = req('@dcspark/cardano-multiplatform-lib-nodejs');
 const { MiniProtocalsService } = req('./dist/shared/modules/mini-protocals/mini-protocals.service.js');
 
 async function main() {
-  const [runtimeArg, txHash, outputArg, depthArg = '0'] = process.argv.slice(2);
+  const [runtimeArg, txHash, outputArg, depthArg = '0', artifactsArg = runtimeArg] = process.argv.slice(2);
   const requiredDepth = Number(depthArg);
   if (!Number.isInteger(requiredDepth) || requiredDepth < 0 || requiredDepth > 2160)
     throw new Error('Confirmation depth must be an integer from 0 to 2160');
   if (!runtimeArg || !/^[0-9a-f]{64}$/.test(txHash || '') || !outputArg) {
-    throw new Error('Usage: node scripts/ci/aiken-contract-migration/measure-migration-transaction.cjs OWNED_RUNTIME TX_HASH NEW_REPORT_JSON [DESCENDANT_DEPTH]');
+    throw new Error('Usage: node scripts/ci/aiken-contract-migration/measure-migration-transaction.cjs OWNED_RUNTIME TX_HASH NEW_REPORT_JSON [DESCENDANT_DEPTH] [ARTIFACTS_DIR]');
   }
   const runtime = fs.realpathSync(runtimeArg);
+  const artifacts = fs.realpathSync(artifactsArg);
   const output = path.resolve(outputArg);
-  if (!runtime.startsWith(path.join(root, '.deployment-smoke') + path.sep) ||
+  if (!artifacts.startsWith(path.join(root, '.deployment-smoke') + path.sep) ||
       !output.startsWith(path.join(root, '.deployment-smoke') + path.sep)) {
     throw new Error('Explicit disposable runtime and output artifact required');
   }
-  const rawGenesis = fs.readFileSync(path.join(runtime, 'runtime/genesis-shelley.json'));
-  const genesis = JSON.parse(rawGenesis);
-  if (genesis.networkMagic !== 42) throw new Error('Only owned magic-42 rehearsal data is supported');
-  const result = JSON.parse(fs.readFileSync(path.join(runtime, 'result.json')));
-  const portsFile = path.join(runtime, 'benchmark-ports.json');
-  const ports = fs.existsSync(portsFile) ? JSON.parse(fs.readFileSync(portsFile)) : {};
-  const historyDbPort = ports.DEVKIT_HISTORY_DB_PORT ?? 27432;
-  const historyPort = ports.DEVKIT_HISTORY_PORT ?? 29083;
-  const nodePort = ports.DEVKIT_NODE_PORT ?? 23001;
-  if (result.networkRuntime !== runtime || !/^cardano-deployment-test-[a-z0-9]+$/.test(result.project))
-    throw new Error('Runtime/project provenance differs from deployment result');
-  const compose = ['compose', '-p', result.project, '-f', path.join(runtime, 'compose.json')];
-  const docker = args => execFileSync('docker', [...compose, ...args]);
-  if (!docker(['exec', '-T', 'devkit', 'cat', '/clusters/nodes/default/node/genesis/shelley-genesis.json']).equals(rawGenesis))
-    throw new Error('Actual provider genesis differs from selected fixture');
-  for (const [service, internal, external] of [['history-db', '5432', historyDbPort], ['history', '8080', historyPort], ['devkit', '3001', nodePort]]) {
-    if (docker(['port', service, internal]).toString().trim() !== `127.0.0.1:${external}`)
-      throw new Error('History endpoint is not owned by selected runtime');
-  }
-  const limits = JSON.parse(fs.readFileSync(path.join(runtime, 'protocol-parameters.json')));
-  const db = new Client({ host: '127.0.0.1', port: historyDbPort, database: 'yaci_store', user: 'yaci', password: 'devkit' });
+  const providers = ownedRuntimeProviders(runtime);
+  // A deployment on a restored network keeps its parameters alongside its manifest.
+  const deployment = JSON.parse(fs.readFileSync(path.join(artifacts, 'result.json')));
+  if (deployment.networkRuntime !== runtime || (artifacts !== runtime && deployment.artifacts !== artifacts))
+    throw new Error('Deployment artifacts do not belong to the selected runtime');
+  const limits = JSON.parse(fs.readFileSync(path.join(artifacts, 'protocol-parameters.json')));
+  const db = new Client({ host: '127.0.0.1', port: Number(providers.historyDb.split(':')[1]),
+    database: 'yaci_store', user: 'yaci', password: 'devkit' });
   await db.connect();
   try {
     const query = `SELECT t.tx_index, t.block, t.block_hash, b.slot
@@ -68,8 +55,8 @@ async function main() {
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
     const witnessConfig = {
-      yaciStoreEndpoint: `http://127.0.0.1:${historyPort}`,
-      cardanoChainHost: '127.0.0.1', cardanoChainPort: nodePort, cardanoChainNetworkMagic: 42,
+      yaciStoreEndpoint: `http://${providers.history}`,
+      cardanoChainHost: '127.0.0.1', cardanoChainPort: Number(providers.node.split(':')[1]), cardanoChainNetworkMagic: 42,
     };
     const fetcher = new MiniProtocalsService({}, { get: key => witnessConfig[key] }, console);
     const bytes = await fetcher.fetchBlockCbor({ hash: inclusion.block_hash, slotNo: BigInt(inclusion.slot) });
@@ -153,7 +140,7 @@ async function main() {
       }
     }
     const report = {
-      genesisSha256: createHash('sha256').update(rawGenesis).digest('hex'),
+      genesisSha256: providers.genesisSha256,
       minted,
       signingKeyHashes,
       bootstrapWitnessCount: witnesses.bootstrap_witnesses()?.len() ?? 0,

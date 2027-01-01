@@ -96,7 +96,8 @@ if (action === "fund") {
         amount,
         receiver: "cosmos1rnr5jrt4exl0samwj0yegv99jeskl0hsge5zwt",
         memo: "unsent-through-channel-migration",
-        timeoutTimestamp: BigInt(timestamp + 5 * 86400000) * 1000000n,
+        // Stay within the one-day send limit even if the channel reopens immediately.
+        timeoutTimestamp: BigInt(timestamp + 12 * 60 * 60 * 1000) * 1000000n,
       });
       return await (await builder.validFrom(timing.validFrom).validTo(
         timing.validTo,

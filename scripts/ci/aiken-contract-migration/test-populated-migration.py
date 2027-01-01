@@ -47,13 +47,17 @@ def rehearsal_governance(value):
     return value
 
 
-def preflight_gateway_ports(ports=(8800, 5501)):
+def preflight_gateway_ports(ports=(8800, 5501), wait_seconds=0):
+    deadline = time.monotonic() + wait_seconds
     for port in ports:
-        try:
-            with socket.create_connection(('127.0.0.1', port), timeout=1):
-                raise RuntimeError(f'Gateway port {port} is occupied; stop that rehearsal process explicitly before handover')
-        except ConnectionRefusedError:
-            pass
+        while True:
+            try:
+                socket.create_connection(('127.0.0.1', port), timeout=1).close()
+            except ConnectionRefusedError:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f'Gateway port {port} is occupied. Stop that rehearsal process explicitly before handover')
+            time.sleep(0.5)
 
 
 def read_gateway_readiness(url='http://127.0.0.1:8800/health/ready'):
@@ -71,6 +75,15 @@ def read_gateway_readiness(url='http://127.0.0.1:8800/health/ready'):
             return {'httpStatus': response.status, 'body': json.loads(raw)}
     except (OSError, ValueError) as error:
         return {'error': str(error)}
+
+
+def gateway_proof_ready(body, minimum_height=None):
+    if body.get('status') != 'ready':
+        return False
+    if minimum_height is None:
+        return True
+    height = body.get('proofHeight')
+    return isinstance(height, str) and height.isdecimal() and int(height) >= minimum_height
 
 
 def verify_bootstrap_heartbeat(output):
@@ -220,6 +233,9 @@ def main():
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=15)
+        if name == 'gateway':
+            # The wrapper can exit before its Node child releases both listeners.
+            preflight_gateway_ports(wait_seconds=20)
 
     def start(name, command, env=None):
         stop(name)
@@ -232,7 +248,7 @@ def main():
         stop('gateway')
         stop('history')
 
-    def wait_http(ready):
+    def wait_http(ready, minimum_height=None):
         deadline = time.monotonic() + (_clock.proof_readiness_timeout(genesis) if ready else 600)
         evidence = run_dir / ('gateway-readiness-' + uuid.uuid4().hex + '.log')
         last = None
@@ -247,12 +263,13 @@ def main():
                     print(json.dumps({'step': 'gateway-readiness', 'observation': observation, 'log': str(evidence)}), flush=True)
                     last = observation
                 status, body = observation.get('httpStatus'), observation.get('body')
-                if status == 200 and isinstance(body, dict) and (not ready or body.get('status') == 'ready'):
+                if status == 200 and isinstance(body, dict) and (not ready or gateway_proof_ready(body, minimum_height)):
                     return
                 if not ready and status == 503 and isinstance(body, dict):
                     return
                 time.sleep(2)
-        raise RuntimeError(f'Gateway did not reach the required readiness; last observation: {last}; evidence: {evidence}')
+        requirement = f'proof height {minimum_height}' if minimum_height is not None else 'required readiness'
+        raise RuntimeError(f'Gateway did not reach {requirement}. Last observation: {last}. Evidence: {evidence}')
 
     def history(manifest):
         run('init-history', runtime_command('init-history', manifest))
@@ -304,6 +321,10 @@ def main():
 
     def installed(generation):
         return source if generation == 1 else artifacts / f'manifest-v{generation}.json'
+
+    def remeasure(transaction, report):
+        run('recheck-handover-transaction', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/measure-migration-transaction.cjs'),
+            str(runtime), transaction, str(report), '0', str(artifacts)])
 
     def ensure_active(generation):
         manifest = installed(generation)
@@ -458,6 +479,17 @@ def main():
             elif stage.startswith('settle-'):
                 generation = int(stage[-1])
                 manifest = ensure_active(generation)
+                # The current HostState root can be proof-ready before the registry
+                # activation is stable. Recheck its inclusion even on a resumed run.
+                after = json.loads((artifacts / f'population-after-v{generation}.json').read_text())
+                receipt = json.loads((artifacts / f'v{generation}-handover/result.json').read_text())
+                activation_tx = handover_transactions(receipt, generation, manifest)[-1]
+                if activation_tx != after['registryUtxo']['txHash']:
+                    raise RuntimeError('Activation transaction differs from the installed registry output')
+                report = run_dir / f'v{generation}-activation.measurement.json'
+                remeasure(activation_tx, report)
+                activation_block = int(json.loads(report.read_text())['inclusion']['block'])
+                wait_http(ready=True, minimum_height=activation_block)
                 traffic(stage)
                 capture(manifest, f'population-settled-v{generation}')
                 balances(manifest, f'population-settled-v{generation}', 'settled' if generation == 2 else 'settled-v3', generation)
@@ -486,8 +518,7 @@ def main():
                     reports = []
                     for transaction in handover_transactions(receipt, generation, installed(generation)):
                         report = run_dir / f'v{generation}-{transaction}.measurement.json'
-                        run('recheck-handover-transaction', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/measure-migration-transaction.cjs'),
-                            str(runtime), transaction, str(report)])
+                        remeasure(transaction, report)
                         reports.append(str(report))
                     # Recompute accounting from canonically remeasured bodies,
                     # bound to this handover's approved and activated snapshots.

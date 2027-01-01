@@ -12,9 +12,11 @@
   <a href="#architecture"><img src="https://img.shields.io/badge/Docs-Architecture-6b7280.svg" alt="Docs: Architecture" /></a>
 </p>
 
-This is a work-in-progress implementation of IBC v1 for Cardano. It implements a Cardano-native realization of IBC protocol semantics for interoperability between Cardano and the Cosmos ecosystem. The bridge implements ICS-02 (clients), ICS-03 (connections), ICS-04 (channels and packets), ICS-20 (fungible token transfer), and the proof/path model of ICS-23 and ICS-24, while adapting Cardano to the IBC client model through the experimental `08-cardano-probabilistic` light client. The current light client has explicit observer and settlement-heuristic trust assumptions; it is not equivalent to a Tendermint light client or BFT finality.
+Cardano IBC Incubator adapts [IBC v1](https://github.com/cosmos/ibc) to Cardano’s eUTXO model so Cardano and Cosmos chains can exchange packets and transfer tokens.
 
-The implementation adheres to the [inter-blockchain communication protocol](https://github.com/cosmos/ibc) standards.
+On Cardano, each connection and channel has its own transaction output. A token transfer spends and replaces a separate output that tracks packet state. On Cosmos chains, a custom [probabilistic light client](#trust-model--security-considerations) verifies proofs of Cardano’s IBC state.
+
+**[The Engineering Behind Cardano IBC](docs/engineering-overview.md)**
 
 > [!CAUTION]
 > *Disclaimer*
@@ -32,35 +34,42 @@ The implementation adheres to the [inter-blockchain communication protocol](http
 | Local devnet stack | Active | `caribic` provisions five Cardano producers through Yaci DevKit |
 | Core IBC semantics | Active | Implements clients, connections, channels, packets, acknowledgements, and timeouts |
 | ICS-20 transfer path | Local: `v8-classic` | Other local profiles need shared clock integration |
-| Historical query backend | Active | Uses `Yaci Store + Bridge Projection` rather than a generic `db-sync` query surface |
+| Historical query backend | Active | The Gateway rebuilds proofs from Yaci Store transaction history |
 | Public network integrations | Pre-production | Select paths exist for public testnets and external Cardano services, but the operating model is still evolving |
 | Local Mithril | Active | The local network runs a Mithril aggregator and two signers, which certify the stake that local clients bootstrap from |
 | Production deployment | Not recommended | This repository should be treated as pre-production software |
 
 ## Trust Model & Security Considerations
 
+The [two light clients](docs/engineering-overview.md#verifying-two-different-settlement-models) verify different evidence. Cardano checks signatures from Cosmos validators. Cosmos runs `08-cardano-probabilistic` to decide when it can act on a proof from Cardano.
 
-There are currently protocol-level constraints that prevent IBC-style state proofs of Cardano, for example UTxO inclusion proofs. A valuable conversation on that topic can be found here: [CIP-0165 (Canonical Ledger State)](https://github.com/cardano-foundation/CIPs/pull/1083).
+The Cardano client starts from a trusted checkpoint and Mithril verification key. It checks consecutive blocks from the supplied history and uses Mithril certificates to authenticate each epoch’s stake distribution. It depends on observers to supply canonical history. If Cardano rolls back a block after Cosmos has acted on it, IBC cannot reverse the effects on Cosmos.
 
-The Cardano-native approach uses a bespoke Single Token Thread (STT) architecture alongside the `08-cardano-probabilistic` light client to attain an analogous IBC state machine in Cardano semantics. The STT architecture over the IBC host state keyspace functions as an authenticated mutex for IBC host state mutation, where each authenticated mutation is tied to a corresponding merkle root of IBC state, while the probabilistic light client authenticates accepted Cardano history through configured settlement heuristics. This model is documented more deeply at [Probabilistic Light Client Design](docs/probabilistic-light-client.md).
-
-A Cardano state root is only accepted once enough independent stake has built blocks on top of the block that carries it. The client needs at least 24 descendant blocks, at least 5 qualifying pools, and at least 5.11% of stake from those pools, and pools registered too recently do not count toward the last two.
+The client waits for at least 24 descendant blocks. At least five [qualifying pools](RISKS_AND_LIMITATIONS.md#how-the-cardano-light-client-decides-settlement) must produce blocks in that window and together account for at least 5.11% of active stake after credit limits.
 
 ![Blocks stacking on an anchor block while depth, pool, and stake thresholds fill](docs/assets/mechanics/finality-thresholds.gif)
 
-24 blocks is a minimum, not a guarantee. If most blocks come from a few large pools, or from pools registered too recently to count, depth can reach 24 before enough independent pools and stake have taken part. In this run the root is only accepted at block 30.
+If the first 24 blocks come from too few qualifying pools, the client keeps waiting. In this example the last threshold is met at block 30.
 
 ![The same thresholds taking 30 blocks to fill because most blocks come from a few large pools and newly registered pools](docs/assets/mechanics/finality-thresholds-slow.gif)
 
-The verifier checks the structure and internal consistency of submitted block witnesses, but canonical block history and epoch context currently come from configured observer data. Safety therefore depends on those data sources, tuned acceptance parameters, and an honest observer or relayer surfacing conflicting context; this is an explicit trust assumption of the current pre-production design.
-
-The light client itself never makes a network call. The Gateway gathers everything it needs from named sources, Hermes carries it inside `MsgUpdateClient`, and the Go module verifies block hashes, pool signatures, VRF proofs, and leader eligibility from the submitted bytes alone. The epoch context (stake distribution and epoch nonce) is the part it takes on trust. The animation shows exactly what the Gateway and Hermes ask each service for, first to build a light-client header and then to build, check, and submit a Cardano transaction.
+The Gateway gathers block evidence and Hermes submits it to the [Go light client](cosmos/cardano-probabilistic-light-client-core/README.md). The client verifies block hashes, signatures and leader eligibility without making network calls.
 
 ![Hermes, the Gateway, and the Cardano data services, showing the exact call made to each service and the header or transaction field it fills](docs/assets/mechanics/gateway-data-sources.gif)
 
-Mithril certifies the stake distributions of the probabilistic client.
+A [Cardano state proof](RISKS_AND_LIMITATIONS.md#what-a-cardano-state-proof-establishes) establishes what happened on the observed fork. [CIP-0165](https://github.com/cardano-foundation/CIPs/pull/1083) discusses committing to ledger state on Cardano.
 
-See [Cardano protocol assumptions](docs/cardano-protocol-assumptions.md) for the values the bridge reads from the ledger and the changes that require an upgrade or redeployment.
+See [ledger changes](docs/engineering-overview.md#ledger-changes) for how protocol updates affect existing transfers.
+
+### Repositories to review for an audit
+
+Start with the deployed versions of this repository's [Cardano validators](cardano/onchain), [Gateway](cardano/gateway) and [light client](cosmos/cardano-probabilistic-light-client-core). Review how the Cosmos chain integrates the client with [`ibc-go`](https://github.com/lfdt-ibc/ibc-go).
+
+| Area | What to review |
+| --- | --- |
+| Verification | The light client checks Cardano blocks with [gOuroboros](https://github.com/blinklabs-io/gouroboros) and verifies [Mithril](https://github.com/IntersectMBO/mithril) stake certificates with [`gnark-crypto`](https://github.com/Consensys-Incorporated/gnark-crypto) or [`blst`](https://github.com/supranational/blst). |
+| Transactions | The Gateway builds transactions with [Lucid Evolution](https://github.com/Anastasia-Labs/lucid-evolution). [Hermes](https://github.com/cardano-foundation/hermes-relayer) decodes them with [Pallas](https://github.com/txpipe/pallas) and checks them before signing. |
+| Cardano data | [Yaci Store](https://github.com/bloxbean/yaci-store) supplies chain history. [Kupo](https://github.com/CardanoSolutions/kupo) tracks unspent outputs. [Ogmios](https://github.com/CardanoSolutions/ogmios) handles node queries and transaction submission. On public networks the Gateway also uses the [Blockfrost API](https://github.com/blockfrost/openapi) for epoch and pool history. |
 
 ## Architecture
 
@@ -70,37 +79,19 @@ Gateway reads chain history directly through Yaci Store's native REST API. Yaci 
 
 ![Yaci Store exposing REST while its database stays private, with Gateway reading history directly through REST](docs/assets/mechanics/yaci-store.gif)
 
-All of the bridge's IBC state lives in one Merkle tree whose root sits in the HostState datum. Cardano validators check every update to that root, the light client carries it to Cosmos in an authenticated header, and each record is then proven against it with an ICS-23 membership proof. No step relies on trusting the Gateway or Hermes.
+The `HostState` output holds the Merkle root for clients, connections and channels. Cardano validators check each update to that root. ICS-20 packet commitments, receipts and acknowledgements have [separate roots](docs/engineering-overview.md#implementing-ibc-within-eutxo). The light client follows both kinds of outputs so Cosmos can verify a proof against the right root at the requested height.
 
-The tree still uses a 64-bit route from `sha256(key)`. Distinct keys with the same route share a collision bucket containing their full key hashes and value hashes in sorted order. An update proves the complete old bucket and changes only its own record. Membership and absence proofs carry the same bucket. Empty positions and positions with one record retain their previous hashes and ordinary 64-step proofs.
+The `HostState` tree uses a 64-bit route from `sha256(key)`. Distinct keys with the same route share a collision bucket containing their full key hashes and value hashes in sorted order. An update proves the complete old bucket and changes only its own record. Membership and absence proofs carry the same bucket. Empty positions and positions with one record retain their previous hashes and ordinary 64-step proofs.
 
 A bucket witness adds `1 + 64m` bytes for `m` records before the usual 64 siblings. There is no fixed record-count limit in the bucket format. Cardano transaction and execution limits still bound an individual update. Route collisions no longer prevent records from coexisting. For `n` uniformly hashed keys the expected number of colliding route pairs is `n(n-1) / 2^65`. That is about `2.7e-8` at one million keys and `0.027` at one billion keys. These route collisions are handled by buckets. Distinguishing keys still assumes that SHA-256 full key hashes do not collide. Collision witnesses require both the Cardano validators and the Cosmos proof verifiers to support this format before they are used.
 
 ![A root update enforced by the HostState validator, authenticated by the light client, and used to prove a single record](docs/assets/mechanics/ibc-state-root.gif)
 
-See the [architecture diagrams](docs/README.md#architecture-diagrams) and the [light-client partner guide](docs/README.md#cardano-light-client-on-cosmos).
+See the [Gateway escrow flow](cardano/gateway/README.md#sendpacket-escrow-flow) and the [Cosmos integration guide](cosmos/cardano-probabilistic-light-client-core/README.md).
 
 ### Relayer Implementation (Hermes)
 
-This project uses a [fork of the Hermes IBC relayer](https://github.com/cardano-foundation/hermes-relayer) with native Cardano support, maintained by the Cardano Foundation and included as a Git submodule. `caribic start` automatically [configures Hermes](docs/hermes.md) for the selected network.
-
-## Architecture & Design Decisions
-
-### Transaction Signing Architecture
-
-The Hermes relayer implements Cardano transaction validation and signing using [Pallas](https://github.com/txpipe/pallas), a pure Rust library for Cardano primitives. The architecture separates transaction construction from authorization and signing:
-
-- **Gateway (NestJS/TypeScript)** builds unsigned transactions using [Lucid Evolution](https://github.com/Anastasia-Labs/lucid-evolution) and handles all Cardano-specific domain logic (UTxO querying, fee calculation, and proof/header preparation)
-- **Hermes Relayer (Rust)** derives the expected effect from the IBC message, decodes exactly one Gateway transaction, and checks it against the operator-pinned bridge manifest and configured fee, collateral, transaction-size, validity-interval, total protocol-output value, network, signer, input, output, mint, and reference-script policy before producing a signature
-- **Cardano validators** remain the final authority for protocol state transitions; Hermes's policy prevents its fee key from authorizing an unrelated or materially broader transaction assembled by a compromised Gateway
-
-This separation provides:
-- Clean boundaries between chain-specific logic (Gateway) and generic IBC relaying (Hermes)
-- Native integration with Hermes's keyring system following the same pattern as Cosmos SDK chains
-- A local authorization boundary between the network-facing transaction builder and the funded signing key
-- Easier testing and maintenance of validation and cryptographic signing separate from transaction construction
-
-The Cardano chain implementation in Hermes (`relayer/crates/relayer/src/chain/cardano/`) follows the same architectural patterns as other supported chains, ensuring consistent behavior across the IBC ecosystem.
+This project uses a [fork of the Hermes IBC relayer](https://github.com/cardano-foundation/hermes-relayer) with native Cardano support, maintained by the Cardano Foundation and included as a Git submodule. `caribic start` automatically [configures Hermes](caribic/README.md#hermes-signing) for the selected network.
 
 ## Getting Started
 

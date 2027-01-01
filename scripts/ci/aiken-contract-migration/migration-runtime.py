@@ -63,6 +63,8 @@ def main():
         env.update({'COSMOS_GENESIS_TIME': (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=args.clock_offset_seconds - 30)).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'COSMOS_CHAIN_ID': 'migration-462-1', 'COSMOS_MONIKER': 'migration-rehearsal',
             'MIGRATION_REHEARSAL_CLOCK_OFFSET_SECONDS': str(args.clock_offset_seconds),
+            # Leave time for Cardano proofs and relayer restarts during a channel upgrade.
+            'COSMOS_CHANNEL_UPGRADE_TIMEOUT_NS': str(24 * 3600 * 1_000_000_000),
             'COSMOS_GOV_VOTING_PERIOD': '172800s'})
         # Reusing a home must retain its actual genesis; a changed clock only
         # affects future block production, never rewrites committed state.

@@ -31,6 +31,9 @@ func verificationScope(cs *ClientState) ([32]byte, error) {
 	if err != nil {
 		return [32]byte{}, err
 	}
+	// Version 3 packs new stake and credit tables more densely. The page
+	// encoding and network binding are unchanged. Keep all existing object
+	// references valid, including receipts and historical proof heights.
 	return sha256.Sum256(append([]byte("cardano-ibc.verification-context/v2\x00"), raw...)), nil
 }
 func orderedSnapshotChanges(changes []SnapshotChange) ([]SnapshotChange, error) {

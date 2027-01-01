@@ -83,7 +83,13 @@ sequenceDiagram
 Related diagrams:
 
 - [System architecture](../../README.md#architecture)
-- [Voucher trace registry and worked example](../../docs/cardano-trace-registry.md#worked-example)
+- [Voucher registration](../../docs/engineering-overview.md#voucher-registration)
+
+### Registering a voucher
+
+Before sending ATOM to Cardano, open **Register asset** in the transfer app or post `full_denom` and `signer` to `/api/cardano/vouchers/register`. The SDK exposes `isVoucherRegistered(fullDenom)` and `buildVoucherRegistration(fullDenom, signer)`. Check the channel, fee and locked ADA before signing. If another registration spends the same bucket first, check the registration again before rebuilding.
+
+For `transfer/channel-7/uatom`, the token name starts with the fungible asset label `0014df10` followed by the 28-byte BLAKE2b hash of the trace. Replace the label with `000643b0` under the same policy to find the reference NFT. Verify its script address, quantity and datum and recompute the hash. The Cosmos `ibc/` denomination uses SHA-256 of the full trace.
 
 ### Packet settlement and escrow consolidation
 

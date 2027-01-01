@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"time"
@@ -29,26 +30,27 @@ func RestoreSnapshotGenesis(store, ibc storetypes.KVStore, raw []byte, cdc State
 	if err != nil {
 		return err
 	}
-	if err := g.checkIBCClients(ibc, cdc, now); err != nil {
+	checks := newSnapshotChecks(&g)
+	if err := forEachCardanoClient(ibc, func(path []byte) error {
+		return checks.checkClient(prefix.NewStore(ibc, path), cdc, now)
+	}); err != nil {
 		return err
 	}
 	g.write(store)
 	return nil
 }
 
-func (g *snapshotGenesis) checkIBCClients(ibc storetypes.KVStore, cdc StateCodec, now time.Time) (err error) {
+func forEachCardanoClient(ibc storetypes.KVStore, visit func([]byte) error) (err error) {
 	const clients = "clients/" + ModuleName + "-"
 	it := storetypes.KVStorePrefixIterator(ibc, []byte(clients))
 	defer func() { err = errors.Join(err, it.Close()) }()
-	checked := make(map[int]snapshotChildDepth)
 	for ; it.Valid(); it.Next() {
 		id, suffix, ok := bytes.Cut(it.Key()[len(clients):], []byte("/"))
 		if !ok || !bytes.Equal(suffix, []byte("clientState")) {
 			continue
 		}
 		path := clients + string(id) + "/"
-		private := prefix.NewStore(ibc, []byte(path))
-		if err := g.checkClient(private, cdc, now, checked); err != nil {
+		if err := visit([]byte(path)); err != nil {
 			return fmt.Errorf("%s-%s: %w", ModuleName, id, err)
 		}
 	}
@@ -60,37 +62,66 @@ func (g *snapshotGenesis) checkIBCClients(ibc storetypes.KVStore, cdc StateCodec
 	return nil
 }
 
-func (g *snapshotGenesis) checkClient(private storetypes.KVStore, cdc StateCodec, now time.Time, checked map[int]snapshotChildDepth) error {
+// Genesis import and an in-place store upgrade both verify the reachable
+// checkpoint graph. Shared pages are checked once per scope and record kind.
+type snapshotChecks struct {
+	snapshotReader
+	checked map[string]snapshotChildDepth
+}
+
+func newSnapshotChecks(store snapshotReader) *snapshotChecks {
+	return &snapshotChecks{store, make(map[string]snapshotChildDepth)}
+}
+
+func (g *snapshotChecks) checkClient(private storetypes.KVStore, cdc StateCodec, now time.Time) error {
 	cs, ok := GetClientState(private, cdc)
 	if !ok || !bytes.Equal(private.Get([]byte("clientState")), g.Get(namespaceKey(cs.StorageNamespace))) {
-		return errors.New("snapshot genesis is missing the matching client namespace")
+		return errors.New("missing the matching client namespace")
 	}
-	consensus, found := GetConsensusState(private, cdc, cs.LatestHeight)
-	if !found || consensus.VerificationGeneration != cs.VerificationGeneration {
+	return g.checkReferences(private, cdc, cs, now)
+}
+
+func (g *snapshotChecks) checkReferences(private storetypes.KVStore, cdc StateCodec, cs *ClientState, now time.Time) error {
+	generation := private.Get(generationKey())
+	consensus, err := cdc.DecodeConsensus(private.Get(consensusStateKey(cs.LatestHeight)))
+	if err != nil || consensus == nil || consensus.ValidateBasic() != nil ||
+		len(generation) != 8 || binary.BigEndian.Uint64(generation) != cs.VerificationGeneration ||
+		consensus.VerificationGeneration != cs.VerificationGeneration {
 		return errors.New("latest client consensus record is missing")
-	}
-	if cs.BootstrapPending {
-		// Retirement deliberately removes the progress of an expired import.
-		if !cs.IsExpired(cs.LatestCheckpointTimestamp, now) && g.Get(bootstrapProgressKey(cs)) == nil {
-			return errors.New("snapshot genesis is missing pending bootstrap progress")
-		}
-		return nil
 	}
 	scope, err := verificationScope(cs)
 	if err != nil {
 		return err
 	}
+	if cs.BootstrapPending {
+		// Retirement deliberately removes the progress of an expired import.
+		raw := g.Get(bootstrapProgressKey(cs))
+		if raw == nil && cs.IsExpired(cs.LatestCheckpointTimestamp, now) {
+			return nil
+		}
+		if len(raw) == 0 || len(raw) > maxSessionBytes {
+			return errors.New("missing pending bootstrap progress")
+		}
+		var progress bootstrapProgress
+		if err := decodeBoundedRecord(raw, &progress); err != nil {
+			return err
+		}
+		if err := cs.checkBootstrapManifest(scope, progress.Manifest, consensus); err != nil {
+			return err
+		}
+		return g.checkPage(&SnapshotMap{scope: scope, kind: snapshotBootstrapFrontier}, progress.Frontier, 0)
+	}
 	current, err := cs.readCurrentCheckpoint(g, scope)
 	if err != nil {
 		return err
 	}
-	if err := g.checkCheckpoint(current, checked); err != nil {
+	if err := g.checkCheckpoint(current); err != nil {
 		return err
 	}
-	return g.checkConsensus(private, cdc, scope, cs, checked)
+	return g.checkConsensus(private, cdc, scope, cs)
 }
 
-func (g *snapshotGenesis) checkConsensus(private storetypes.KVStore, cdc StateCodec, scope [32]byte, cs *ClientState, checked map[int]snapshotChildDepth) (err error) {
+func (g *snapshotChecks) checkConsensus(private storetypes.KVStore, cdc StateCodec, scope [32]byte, cs *ClientState) (err error) {
 	const prefix = "consensusStates/"
 	latest := consensusStateKey(cs.LatestHeight)
 	foundLatest := false
@@ -122,7 +153,7 @@ func (g *snapshotGenesis) checkConsensus(private storetypes.KVStore, cdc StateCo
 			!bytes.Equal(consensus.IbcStateRoot, cp.HostRoot[:]) {
 			return errors.New("consensus packet reference disagrees with its checkpoint")
 		}
-		if err := g.checkCheckpoint(cp, checked); err != nil {
+		if err := g.checkCheckpoint(cp); err != nil {
 			return err
 		}
 	}
@@ -130,12 +161,12 @@ func (g *snapshotGenesis) checkConsensus(private storetypes.KVStore, cdc StateCo
 		return status
 	}
 	if !foundLatest {
-		return errors.New("IBC genesis scan omitted the latest consensus state")
+		return errors.New("IBC scan omitted the latest consensus state")
 	}
 	return nil
 }
 
-func (g *snapshotGenesis) checkCheckpoint(cp *verificationCheckpoint, checked map[int]snapshotChildDepth) error {
+func (g *snapshotChecks) checkCheckpoint(cp *verificationCheckpoint) error {
 	packet, err := loadPacketCheckpoint(g, cp.Scope, cp.PacketReference)
 	if err != nil {
 		return err
@@ -145,7 +176,7 @@ func (g *snapshotGenesis) checkCheckpoint(cp *verificationCheckpoint, checked ma
 	}
 	for _, item := range checkpointRoots(cp, packet) {
 		tree := SnapshotMap{scope: cp.Scope, kind: item.Kind}
-		if err := g.checkPage(&tree, item.Root, 0, checked); err != nil {
+		if err := g.checkPage(&tree, item.Root, 0); err != nil {
 			return err
 		}
 	}
@@ -157,16 +188,13 @@ type snapshotChildDepth struct {
 	depth int
 }
 
-func (g *snapshotGenesis) checkPage(tree *SnapshotMap, root SnapshotRoot, depth int, checked map[int]snapshotChildDepth) error {
+func (g *snapshotChecks) checkPage(tree *SnapshotMap, root SnapshotRoot, depth int) error {
 	if root == (SnapshotRoot{}) {
 		return nil
 	}
-	i, found := g.index[string(tree.key(root.Hash))]
-	if !found {
-		return errors.New("snapshot genesis is missing a referenced page")
-	}
+	key := string(tree.key(root.Hash))
 	expected := snapshotChildDepth{root.Rows, depth}
-	if seen, ok := checked[i]; ok {
+	if seen, ok := g.checked[key]; ok {
 		if seen != expected {
 			return errors.New("inconsistent snapshot page reference")
 		}
@@ -174,18 +202,18 @@ func (g *snapshotGenesis) checkPage(tree *SnapshotMap, root SnapshotRoot, depth 
 	}
 	page, err := tree.readPage(g, root.Hash)
 	if err != nil {
-		return err
+		return fmt.Errorf("missing or invalid referenced page: %w", err)
 	}
 	if page.Rows != root.Rows || int(page.Depth) != depth {
 		return errors.New("snapshot reference count or depth disagrees with its page")
 	}
 	if page.Children != nil {
 		for _, child := range page.Children {
-			if err := g.checkPage(tree, SnapshotRoot(child), depth+1, checked); err != nil {
+			if err := g.checkPage(tree, SnapshotRoot(child), depth+1); err != nil {
 				return err
 			}
 		}
 	}
-	checked[i] = expected
+	g.checked[key] = expected
 	return nil
 }

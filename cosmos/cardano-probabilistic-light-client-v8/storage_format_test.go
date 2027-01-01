@@ -26,7 +26,7 @@ func TestOnlySnapshotStorageCanCreateAClient(t *testing.T) {
 	require.LessOrEqual(t, initial.Size(), state.MaxConsensusBytes)
 	require.Equal(t, state.StorageVersion, NewClientState("cardano", NewHeight(0, 1), 1, 1, 1, nil).StorageVersion)
 	signer := sdk.AccAddress(bytes.Repeat([]byte{9}, 20)).String()
-	for _, version := range []uint32{0, 1, 3} {
+	for _, version := range []uint32{0, 1, 2, 4} {
 		t.Run(fmt.Sprintf("version %d", version), func(t *testing.T) {
 			invalid := fromCoreClientState(toCoreClientState(client))
 			invalid.StorageVersion = version

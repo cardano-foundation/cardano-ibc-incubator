@@ -1068,7 +1068,8 @@ def render(name: str) -> Path:
             "-i", str(tmp / "f%04d.png"), "-vf",
             "split[a][b];[a]palettegen=max_colors=128:stats_mode=full[p];"
             "[b][p]paletteuse=dither=none:diff_mode=rectangle",
-            "-loop", "0", str(out)], check=True)
+            # Skip the opening fade so the first frame already shows the diagram.
+            "-ss", "1", "-loop", "0", str(out)], check=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return out
