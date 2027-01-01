@@ -26,3 +26,12 @@ cargo run --release --manifest-path tests/mithril-reference/Cargo.toml --example
 cargo run --release --manifest-path tests/mithril-reference/Cargo.toml --example certificate_workload -- --larger \
   | gzip -n -9 > "$fixtures/benchmark-larger.jsonl.gz"
 ```
+
+The [single-certificate benchmark](../injective-probabilistic-lifecycle/README.md#single-certificates-near-the-byte-limit) generates its inputs on demand. For example, this produces a certificate with 694 contributing signers.
+
+```sh
+cargo run --release --manifest-path tests/mithril-reference/Cargo.toml --example certificate_workload \
+  -- --single 2661 956 3 9 1944
+```
+
+The arguments give the registry size, number of participants, stake per participant, seed and target number of distinct winning indices. Each nonparticipant has one unit of stake. The clerk can collect extra indices for a larger workload. The signed parameters and the Rust and Go verification thresholds stay at `k = 1944` in every case.
