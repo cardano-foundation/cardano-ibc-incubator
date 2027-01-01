@@ -137,9 +137,10 @@ func QueryVerification(ctx Context, cdc StateCodec, request *QueryVerificationRe
 			return nil, err
 		}
 		return json.Marshal(struct {
-			Sequence  uint32
-			Remaining uint64
-		}{progress.Sequence, progress.Frontier.Rows})
+			Sequence             uint32
+			Remaining            uint64
+			NextImportCommitment []byte
+		}{progress.Sequence, progress.Frontier.Rows, progress.Remaining[:]})
 	}
 	ref := request.CheckpointReference
 	if len(request.ReceiptId) != 0 {
