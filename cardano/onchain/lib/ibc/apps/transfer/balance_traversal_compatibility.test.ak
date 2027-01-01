@@ -115,12 +115,15 @@ fn check_update(
 // Canonical maps of up to eight keys with a chosen hit or insertion position.
 test sorted_updates_match_reference(
   inputs via fuzz.tuple8(
-    fuzz.int_between(0, 8),
+    fuzz.either(fuzz.int_between(0, 8), fuzz.one_of([0, 7, 8])),
     fuzz.int_between(0, 8),
     fuzz.bool(),
     fuzz.bool(),
     fuzz.int_between(-10000, 10000),
-    fuzz.int_between(1, 10000),
+    fuzz.either(
+      fuzz.int_between(1, 10000),
+      fuzz.one_of([1, max_mint, 9_223_372_036_854_775_808, max_balance]),
+    ),
     fuzz.int_between(0, 2),
     fuzz.bool(),
   ),
@@ -208,6 +211,19 @@ test sorted_updates_match_reference(
     Some(final_amount)
   }
   let actual = check_update(transaction.placeholder, old, op, target, expected)
+  when count is {
+    0 -> fuzz.label(@"fuzz.unit.transfer.balance_update.empty")
+    7 -> fuzz.label(@"fuzz.unit.transfer.balance_update.nearly_full")
+    8 -> fuzz.label(@"fuzz.unit.transfer.balance_update.full")
+    _ -> fuzz.label(@"fuzz.unit.transfer.balance_update.partial")
+  }
+  if amount == max_mint {
+    fuzz.label(@"fuzz.unit.transfer.balance_update.mint_limit")
+  } else if amount > max_mint {
+    fuzz.label(@"fuzz.unit.transfer.balance_update.above_mint_limit")
+  } else {
+    fuzz.label(@"fuzz.unit.transfer.balance_update.below_mint_limit")
+  }
   if present {
     fuzz.label(@"fuzz.unit.transfer.balance_update.existing_key")
   } else {
