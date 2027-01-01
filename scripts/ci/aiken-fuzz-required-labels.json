@@ -66,7 +66,7 @@
     "fuzz.unit.native_value.encoding_and_quantities",
     "fuzz.unit.native_value.exact_assets"
   ],
-  "minIterations": 100,
+  "minIterations": 500,
   "distributions": {
     "prop_funds_native_send_amount": {
       "fuzz.contract.funds.amount.small": 2000,
