@@ -2348,10 +2348,11 @@ for (const firstSeen of [false, true]) {
       f.deployment.scripts.push(witness);
     }
     const timeout = BigInt(f.emulator.now() + 3_600_000) * 1_000_000n;
+    const amount = (1n << 63n) - 1n;
     const payload = fromText(
       JSON.stringify({
         denom: "uatom",
-        amount: "1000",
+        amount: amount.toString(),
         sender: "cosmos1sender",
         receiver,
         memo: "",
@@ -2461,7 +2462,7 @@ for (const firstSeen of [false, true]) {
         (sum, u) => sum + (u.assets[unit] ?? 0n),
         0n,
       ),
-      1000n,
+      amount,
     );
     // Authenticated full-channel accounting is test pre-state. The receive,
     // burn and refund below execute the compiled validators.
@@ -2487,7 +2488,7 @@ for (const firstSeen of [false, true]) {
     }
     assertEquals(occupiedSlots, 128);
     const admission = await buildTransferIntent(wallet, f.deployment, {
-      amount: 1000n,
+      amount,
       assetUnit: unit,
       fullDenom,
       receiver: "cosmos1receiver",
@@ -2645,14 +2646,14 @@ for (const firstSeen of [false, true]) {
       (refundedLane.fields[11] as Map<string, bigint>).get(
         await sha256(fromText(fullDenom)),
       ),
-      1000n,
+      amount,
     );
     assertEquals(
       (await wallet.wallet().getUtxos()).reduce(
         (sum, u) => sum + (u.assets[unit] ?? 0n),
         0n,
       ),
-      1000n,
+      amount,
     );
   });
 }
