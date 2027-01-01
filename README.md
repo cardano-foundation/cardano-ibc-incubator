@@ -62,6 +62,16 @@ Mithril certifies the stake distributions of the probabilistic client.
 
 See [Cardano protocol assumptions](docs/cardano-protocol-assumptions.md) for the values the bridge reads from the ledger and the changes that require an upgrade or redeployment.
 
+### Repositories to review for an audit
+
+Start with the deployed versions of this repository's [Cardano validators](cardano/onchain), [Gateway](cardano/gateway) and [light client](cosmos/cardano-probabilistic-light-client-core). Review how the Cosmos chain integrates the client with [`ibc-go`](https://github.com/lfdt-ibc/ibc-go).
+
+| Area | What to review |
+| --- | --- |
+| Verification | The light client checks Cardano blocks with [gOuroboros](https://github.com/blinklabs-io/gouroboros) and verifies [Mithril](https://github.com/IntersectMBO/mithril) stake certificates with [`gnark-crypto`](https://github.com/Consensys-Incorporated/gnark-crypto) or [`blst`](https://github.com/supranational/blst). |
+| Transactions | The Gateway builds transactions with [Lucid Evolution](https://github.com/Anastasia-Labs/lucid-evolution). [Hermes](https://github.com/cardano-foundation/hermes-relayer) decodes them with [Pallas](https://github.com/txpipe/pallas) and checks them before signing. |
+| Cardano data | [Yaci Store](https://github.com/bloxbean/yaci-store) supplies chain history. [Kupo](https://github.com/CardanoSolutions/kupo) tracks unspent outputs. [Ogmios](https://github.com/CardanoSolutions/ogmios) handles node queries and transaction submission. On public networks the Gateway also uses the [Blockfrost API](https://github.com/blockfrost/openapi) for epoch and pool history. |
+
 ## Architecture
 
 ![Architecture: users, Hermes and the Cosmos chain on top, the Cardano Gateway and Cardano data services in the middle, and the Cardano chain with its on-chain validators at the bottom](docs/assets/mechanics/architecture.png)
