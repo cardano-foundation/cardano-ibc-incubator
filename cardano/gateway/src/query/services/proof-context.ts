@@ -12,7 +12,12 @@ import {
   ibcTreeCacheIdForRoot,
   IbcTreeCacheService,
 } from '../../shared/services/ibc-tree-cache.service';
-import { IbcTreeStateStore, StaleIbcTreeStateError, type IbcTreeSnapshot } from '../../shared/helpers/ibc-state-root';
+import {
+  IbcTreeStateStore,
+  StaleIbcTreeStateError,
+  type IbcTreeHostStateRef,
+  type IbcTreeSnapshot,
+} from '../../shared/helpers/ibc-state-root';
 
 type ProofContextDeps = {
   logger: Logger;
@@ -21,6 +26,7 @@ type ProofContextDeps = {
   context: string;
   maxAttempts?: number;
   delayMs?: number;
+  liveHostState?: IbcTreeHostStateRef;
   targetSnapshot?: Pick<IbcTreeSnapshot, 'root' | 'hostState'>;
 };
 
@@ -189,12 +195,14 @@ async function resolveStabilityAcceptedProofHeightForCurrentRoot({
   context,
   maxAttempts = 10,
   delayMs = 1500,
+  liveHostState,
   targetSnapshot,
 }: ProofContextDeps): Promise<{
   proofHeight: bigint;
   anchorBlockHash: string;
 }> {
-  const liveHostStateUtxo = targetSnapshot?.hostState ?? (await lucidService.findUtxoAtHostStateNFT(0n));
+  const liveHostStateUtxo =
+    targetSnapshot?.hostState ?? liveHostState ?? (await lucidService.findUtxoAtHostStateNFT(0n));
 
   let lastStabilityError: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {

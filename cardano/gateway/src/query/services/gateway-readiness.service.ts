@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { finalize, firstValueFrom, from, Observable, shareReplay, timeout } from 'rxjs';
+import type { IbcTreeHostStateRef } from '../../shared/helpers/ibc-state-root';
 import { LucidService } from '../../shared/modules/lucid/lucid.service';
 import { HISTORY_SERVICE, HistoryService } from './history.service';
 import { resolveProofHeightForCurrentRoot } from './proof-context';
@@ -35,51 +37,72 @@ function readinessProofTimeoutMs(): number {
   return value;
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
-  });
-
-  return Promise.race([
-    promise.finally(() => {
-      if (timeout) {
-        clearTimeout(timeout);
-      }
-    }),
-    timeoutPromise,
-  ]);
+class ProofCheckPending extends Error {
+  constructor(readonly reason: 'proof_check_timeout' | 'waiting_for_stability', message: string) {
+    super(message);
+  }
 }
 
 @Injectable()
 export class GatewayReadinessService {
   private readonly logger = new Logger(GatewayReadinessService.name);
   private readonly proofCheckTimeoutMs = readinessProofTimeoutMs();
+  private proofCheck?: { hostStateRef: string; height: Observable<bigint> };
 
   constructor(
     private readonly lucidService: LucidService,
     @Inject(HISTORY_SERVICE) private readonly historyService: HistoryService,
   ) {}
 
+  private waitForProof(liveHostState: IbcTreeHostStateRef): Promise<bigint> {
+    const hostStateRef = `${liveHostState.txHash}#${liveHostState.outputIndex}`;
+    if (!this.proofCheck) {
+      const proof = resolveProofHeightForCurrentRoot({
+        logger: this.logger,
+        lucidService: this.lucidService,
+        historyService: this.historyService,
+        liveHostState,
+        context: 'health/ready',
+        maxAttempts: 1,
+        delayMs: 0,
+      });
+      // Keep the check alive even if all probes time out. Only its completion or failure frees the slot.
+      const height = from(proof).pipe(
+        finalize(() => {
+          this.proofCheck = undefined;
+        }),
+        shareReplay({ bufferSize: 1, refCount: false }),
+      );
+      this.proofCheck = { hostStateRef, height };
+    }
+
+    if (this.proofCheck.hostStateRef !== hostStateRef) {
+      throw new ProofCheckPending('waiting_for_stability', 'HostState changed during the pending readiness check');
+    }
+
+    return firstValueFrom(
+      this.proofCheck.height.pipe(
+        timeout({
+          first: this.proofCheckTimeoutMs,
+          with: () => {
+            throw new ProofCheckPending(
+              'proof_check_timeout',
+              `Gateway proof readiness check timed out after ${this.proofCheckTimeoutMs}ms`,
+            );
+          },
+        }),
+      ),
+    );
+  }
+
   async getReadinessStatus(): Promise<GatewayReadinessStatus> {
     let liveHostStateTxHash: string | null = null;
 
     try {
       const liveHostStateUtxo = await this.lucidService.findUtxoAtHostStateNFT(0n);
-      liveHostStateTxHash = liveHostStateUtxo?.txHash ?? null;
+      liveHostStateTxHash = liveHostStateUtxo.txHash;
 
-      const proofHeight = await withTimeout(
-        resolveProofHeightForCurrentRoot({
-          logger: this.logger,
-          lucidService: this.lucidService,
-          historyService: this.historyService,
-          context: 'health/ready',
-          maxAttempts: 1,
-          delayMs: 0,
-        }),
-        this.proofCheckTimeoutMs,
-        `Gateway proof readiness check timed out after ${this.proofCheckTimeoutMs}ms`,
-      );
+      const proofHeight = await this.waitForProof(liveHostStateUtxo);
       const history = await this.buildHistoryReadinessStatus(liveHostStateTxHash, true);
 
       return {
@@ -92,15 +115,15 @@ export class GatewayReadinessService {
       };
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
-      const proofCheckTimedOut = cause.includes('Gateway proof readiness check timed out');
-      const history = await this.buildHistoryReadinessStatus(liveHostStateTxHash, false, proofCheckTimedOut);
+      const pending = error instanceof ProofCheckPending ? error : undefined;
+      const history = await this.buildHistoryReadinessStatus(liveHostStateTxHash, false, pending);
       return {
         status: 'not_ready',
-        reason: proofCheckTimedOut ? 'proof_check_timeout' : history.reason,
+        reason: pending?.reason ?? history.reason,
         liveHostStateTxHash,
         proofHeight: null,
         detail:
-          proofCheckTimedOut || history.reason === 'history_status_unknown'
+          pending || history.reason === 'history_status_unknown'
             ? `${cause}; ${history.message}`
             : history.message,
         cause,
@@ -112,7 +135,7 @@ export class GatewayReadinessService {
   private async buildHistoryReadinessStatus(
     liveHostStateTxHash: string | null,
     proofReady: boolean,
-    proofCheckTimedOut = false,
+    pending?: ProofCheckPending,
   ): Promise<GatewayHistoryReadinessStatus> {
     const requiredDescendantDepth = getStabilityPolicy().threshold_depth.toString();
     const baseStatus = {
@@ -180,13 +203,16 @@ export class GatewayReadinessService {
         };
       }
 
-      if (proofCheckTimedOut) {
+      if (pending) {
         return {
           ...withHostStateTx,
-          reason: 'proof_check_timeout',
+          reason: pending.reason,
           message:
             `Yaci has indexed the current HostState tx at block ${liveHostStateTxBlock} with ` +
-            `${indexedDescendantDepth} descendant block(s). Proof readiness did not finish in time, so stability is unconfirmed.`,
+            `${indexedDescendantDepth} descendant block(s). ` +
+            (pending.reason === 'proof_check_timeout'
+              ? 'Proof readiness did not finish in time, so stability is unconfirmed.'
+              : 'The previous HostState check is still running, so stability is unconfirmed.'),
         };
       }
 

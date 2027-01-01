@@ -105,9 +105,15 @@ describe('proof-context stability acceptance', () => {
       });
     }
     try {
-      const result = resolveProofHeightForCurrentRoot({ ...deps, context: 'health/ready', maxAttempts: 1 });
+      const result = resolveProofHeightForCurrentRoot({
+        ...deps,
+        context: 'health/ready',
+        liveHostState: { txHash: 'live-host-state', outputIndex: 0 },
+        maxAttempts: 1,
+      });
       if (rollback !== 'none') await expect(result).rejects.toThrow('Canonical');
       else await expect(result).resolves.toBe(200n);
+      expect(deps.mocks.lucidService.findUtxoAtHostStateNFT).not.toHaveBeenCalled();
       expect(evidence).toHaveBeenCalledTimes(1);
       expect(deps.mocks.historyService.findBlockByHeight).toHaveBeenCalledWith(200n);
     } finally {

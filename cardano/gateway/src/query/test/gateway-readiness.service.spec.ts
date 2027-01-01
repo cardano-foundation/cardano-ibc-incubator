@@ -115,7 +115,7 @@ describe('GatewayReadinessService', () => {
   });
 
   function indexedHost() {
-    lucidServiceMock.findUtxoAtHostStateNFT.mockResolvedValue({ txHash: 'ab'.repeat(32) });
+    lucidServiceMock.findUtxoAtHostStateNFT.mockResolvedValue({ txHash: 'ab'.repeat(32), outputIndex: 0 });
     historyServiceMock.findLatestBlock.mockResolvedValue({ height: 4249, slotNo: 987654n });
     historyServiceMock.findTransactionEvidenceByHash.mockResolvedValue({ blockNo: 1234 });
   }
@@ -134,6 +134,76 @@ describe('GatewayReadinessService', () => {
     expect(status.cause).toContain('25000ms');
     expect(status.detail).toContain('stability is unconfirmed');
     expect(status.detail).not.toContain('thresholds are not met');
+  });
+
+  it('shares a slow proof across timeouts and only starts fresh work after it settles', async () => {
+    jest.useFakeTimers();
+    indexedHost();
+    const proof = jest.mocked(resolveProofHeightForCurrentRoot);
+    proof.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(1234n), 55_000)));
+
+    for (let i = 0; i < 2; i++) {
+      const probe = service.getReadinessStatus();
+      await jest.advanceTimersByTimeAsync(25_000);
+      await expect(probe).resolves.toMatchObject({ reason: 'proof_check_timeout' });
+      expect(proof).toHaveBeenCalledTimes(1);
+    }
+
+    expect(proof).toHaveBeenCalledWith(
+      expect.objectContaining({ liveHostState: { txHash: 'ab'.repeat(32), outputIndex: 0 } }),
+    );
+    const later = service.getReadinessStatus();
+    const concurrent = service.getReadinessStatus();
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(later).resolves.toMatchObject({ status: 'ready', proofHeight: '1234' });
+    await expect(concurrent).resolves.toMatchObject({ status: 'ready', proofHeight: '1234' });
+    expect(proof).toHaveBeenCalledTimes(1);
+
+    proof.mockResolvedValueOnce(1235n);
+    await expect(service.getReadinessStatus()).resolves.toMatchObject({ proofHeight: '1235' });
+    expect(proof).toHaveBeenCalledTimes(2);
+  });
+
+  it('releases a timed-out check when the provider eventually rejects', async () => {
+    jest.useFakeTimers();
+    indexedHost();
+    const proof = jest.mocked(resolveProofHeightForCurrentRoot);
+    proof.mockImplementationOnce(
+      () => new Promise((_, reject) => setTimeout(() => reject(new Error('offline')), 30_000)),
+    );
+    const probe = service.getReadinessStatus();
+    await jest.advanceTimersByTimeAsync(25_000);
+    await expect(probe).resolves.toMatchObject({ reason: 'proof_check_timeout' });
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    proof.mockResolvedValueOnce(1235n);
+    await expect(service.getReadinessStatus()).resolves.toMatchObject({ status: 'ready', proofHeight: '1235' });
+    expect(proof).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { txHash: 'cd'.repeat(32), outputIndex: 0 },
+    { txHash: 'ab'.repeat(32), outputIndex: 1 },
+  ])('does not use a pending proof for a different HostState output %o', async (nextHost) => {
+    jest.useFakeTimers();
+    indexedHost();
+    const proof = jest.mocked(resolveProofHeightForCurrentRoot);
+    proof.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(1234n), 100)));
+    const first = service.getReadinessStatus();
+    await jest.advanceTimersByTimeAsync(0);
+
+    lucidServiceMock.findUtxoAtHostStateNFT.mockResolvedValue(nextHost);
+    const second = service.getReadinessStatus();
+    await jest.advanceTimersByTimeAsync(100);
+    await expect(first).resolves.toMatchObject({ status: 'ready', proofHeight: '1234' });
+    await expect(second).resolves.toMatchObject({
+      status: 'not_ready',
+      proofHeight: null,
+      liveHostStateTxHash: nextHost.txHash,
+      cause: expect.stringContaining('HostState changed'),
+      detail: expect.stringContaining('stability is unconfirmed'),
+    });
+    expect(proof).toHaveBeenCalledTimes(1);
   });
 
   it('allows a slow successful proof check within the configured deadline', async () => {

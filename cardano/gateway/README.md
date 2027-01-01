@@ -23,6 +23,8 @@ Unsubmitted transactions keep their changes in memory. The Gateway reclaims unus
 
 The `/health/ready` proof check defaults to 25 seconds. For slower hosted providers, set `GATEWAY_READINESS_PROOF_TIMEOUT_MS` to a positive integer up to `300000`, for example `120000` for two minutes. This bounds the proof evaluation after the live HostState lookup, not the entire HTTP request. A timeout returns HTTP 503 with reason `proof_check_timeout`. It leaves stability unconfirmed and does not mean that the stability thresholds failed. Increasing this deadline does not change proof acceptance rules.
 
+Probes for the same `HostState` output share one proof check. Each probe has its own deadline. If a probe times out, the Gateway waits for the running check to finish before starting another. Probes that see a different `HostState` output report `not_ready` in the meantime.
+
 ## Published Container Image
 
 The shared [image workflow](../../.github/workflows/publish.yaml) publishes same-repository PR images and merged `main` images to the configured private registry. Fork and Dependabot PRs build without publishing or registry credentials. Main images include a commit-specific tag and a moving `main` tag. Hermes is rebuilt when the relayer pin or its image build inputs change. Public releases still require component version tags.
