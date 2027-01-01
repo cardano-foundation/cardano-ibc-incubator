@@ -117,6 +117,50 @@
       "fuzz.contract.client.registry.registration_last": 2000,
       "fuzz.contract.client.registry.reference_first": 2000,
       "fuzz.contract.client.registry.reference_last": 2000
+    },
+    "sorted_updates_match_reference": {
+      "fuzz.unit.transfer.balance_update.empty": 800,
+      "fuzz.unit.transfer.balance_update.nearly_full": 800,
+      "fuzz.unit.transfer.balance_update.full": 800,
+      "fuzz.unit.transfer.balance_update.existing_key": 1500,
+      "fuzz.unit.transfer.balance_update.new_key": 1500,
+      "fuzz.unit.transfer.balance_update.mint_limit": 500,
+      "fuzz.unit.transfer.balance_update.above_mint_limit": 1000
+    },
+    "batch_sends_conserve_balances_across_lanes": {
+      "fuzz.unit.transfer.send.single": 1000,
+      "fuzz.unit.transfer.send.max_batch": 800,
+      "fuzz.unit.transfer.send.shared_lane": 1500,
+      "fuzz.unit.transfer.send.distinct_lanes": 1500,
+      "fuzz.unit.transfer.send.burn": 2000,
+      "fuzz.unit.transfer.send.escrow": 2000
+    },
+    "settlements_restore_only_refunded_packets": {
+      "fuzz.model.transfer.settle.ack": 1500,
+      "fuzz.model.transfer.settle.reject": 700,
+      "fuzz.model.transfer.settle.timeout": 700,
+      "fuzz.model.transfer.settle.close": 700,
+      "fuzz.model.transfer.settle.forward": 2000,
+      "fuzz.model.transfer.settle.reverse": 2000,
+      "fuzz.model.transfer.settle.released_zero": 1000,
+      "fuzz.model.transfer.settle.refunded": 2000
+    },
+    "lane_spend_requires_exact_settlement_balance": {
+      "fuzz.contract.transfer.lane.ack": 2000,
+      "fuzz.contract.transfer.lane.timeout": 2000
+    },
+    "prop_model_channel_open_close_preserves_state": {
+      "fuzz.model.channel.open_ack": 2000,
+      "fuzz.model.channel.open_confirm": 2000,
+      "fuzz.model.channel.close_init": 2000,
+      "fuzz.model.channel.close_confirm": 2000,
+      "fuzz.model.channel.idle": 1500,
+      "fuzz.model.channel.outstanding": 1500,
+      "fuzz.model.channel.acknowledged": 1500
+    },
+    "prop_client_update_accepts_non_adjacent": {
+      "fuzz.unit.client.update.short_gap": 2000,
+      "fuzz.unit.client.update.long_gap": 2000
     }
   }
 }
