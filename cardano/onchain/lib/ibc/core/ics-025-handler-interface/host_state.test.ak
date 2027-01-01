@@ -180,15 +180,16 @@ test sequence_transitions_preserve_protected_fields(seed via fuzz.int()) {
   let old = fixture(seed)
   // Root and time can change independently of these field checks. The spending
   // validator separately verifies the root against the operation's witnesses.
-  let updated = HostStateDatum {
-    ..old,
-    state: HostState {
-      ..old.state,
-      version: old.state.version + 1,
-      ibc_state_root: "new root",
-      last_update_time: seed + 100,
-    },
-  }
+  let updated =
+    HostStateDatum {
+      ..old,
+      state: HostState {
+        ..old.state,
+        version: old.state.version + 1,
+        ibc_state_root: "new root",
+        last_update_time: seed + 100,
+      },
+    }
   and {
     rejects_protected_field_changes(old, updated, validate_update_only_root),
     rejects_protected_field_changes(
@@ -222,14 +223,15 @@ fn shutting_down(datum: HostStateDatum, at: Int) -> HostStateDatum {
 test shutdown_permits_root_updates_but_no_creation(seed via fuzz.int()) {
   fuzz.label(@"fuzz.unit.host.state.shutdown")
   let old = fixture(seed)
-  let updated = HostStateDatum {
-    ..old,
-    state: HostState {
-      ..old.state,
-      version: old.state.version + 1,
-      ibc_state_root: "new root",
-    },
-  }
+  let updated =
+    HostStateDatum {
+      ..old,
+      state: HostState {
+        ..old.state,
+        version: old.state.version + 1,
+        ibc_state_root: "new root",
+      },
+    }
   let client = created_client(updated)
   let connection = created_connection(updated)
   let channel = created_channel(updated)

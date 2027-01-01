@@ -303,13 +303,14 @@ test prop_client_update_rejects_wrong_consensus_state(
       ConsensusState { ..state, root: merkle.new_merkle_root(mock_app_hash) },
     ],
     fn(changed) {
-      let invalid = ClientDatum {
-        ..output,
-        state: ClientDatumState {
-          ..output.state,
-          consensus_states: [Pair(key, changed)],
-        },
-      }
+      let invalid =
+        ClientDatum {
+          ..output,
+          state: ClientDatumState {
+            ..output.state,
+            consensus_states: [Pair(key, changed)],
+          },
+        }
       !client_datum.update_state(input, invalid, block, 0)
     },
   )

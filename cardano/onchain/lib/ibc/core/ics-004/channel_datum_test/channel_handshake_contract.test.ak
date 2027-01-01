@@ -188,43 +188,46 @@ fn before_close(opened: ChannelDatum, traffic: Int) -> ChannelDatum {
   } else {
     let state = opened.state
     let sequence = state.next_sequence_send
-    let packet = Packet {
-      sequence,
-      source_port: opened.port_id,
-      source_channel: "channel-0",
-      destination_port: state.channel.counterparty.port_id,
-      destination_channel: state.channel.counterparty.channel_id,
-      data: "payload",
-      timeout_height: height_mod.new_height(0, 10),
-      timeout_timestamp: 0,
-    }
+    let packet =
+      Packet {
+        sequence,
+        source_port: opened.port_id,
+        source_channel: "channel-0",
+        destination_port: state.channel.counterparty.port_id,
+        destination_channel: state.channel.counterparty.channel_id,
+        data: "payload",
+        timeout_height: height_mod.new_height(0, 10),
+        timeout_timestamp: 0,
+      }
     let commitment = packet.commit_packet(packet)
-    let sent = ChannelDatum {
-      ..opened,
-      state: ChannelDatumState {
-        ..state,
-        next_sequence_send: sequence + 1,
-        packet_commitment: [Pair(sequence, commitment)],
-      },
-    }
+    let sent =
+      ChannelDatum {
+        ..opened,
+        state: ChannelDatumState {
+          ..state,
+          next_sequence_send: sequence + 1,
+          packet_commitment: [Pair(sequence, commitment)],
+        },
+      }
     expect
       channel_datum_mod.validate_send_packet(opened, sent, packet, commitment)
     if traffic == 1 {
       fuzz.label(@"fuzz.model.channel.outstanding")
       sent
     } else {
-      let settled = ChannelDatum {
-        ..sent,
-        state: ChannelDatumState {
-          ..sent.state,
-          packet_commitment: [],
-          next_sequence_ack: if state.channel.ordering == Ordered {
-            sequence + 1
-          } else {
-            state.next_sequence_ack
+      let settled =
+        ChannelDatum {
+          ..sent,
+          state: ChannelDatumState {
+            ..sent.state,
+            packet_commitment: [],
+            next_sequence_ack: if state.channel.ordering == Ordered {
+              sequence + 1
+            } else {
+              state.next_sequence_ack
+            },
           },
-        },
-      }
+        }
       expect
         channel_datum_mod.validate_acknowledge_packet(sent, settled, packet)
       fuzz.label(@"fuzz.model.channel.acknowledged")
@@ -243,35 +246,40 @@ test prop_model_channel_open_close_preserves_state(
 ) {
   let (initial, ack, confirm, traffic) = sample
   // An ordered channel with no outgoing commitments is caught up on acks.
-  let start = if initial.ordering == Ordered {
-    HandshakeCase { ..initial, next_ack: initial.next_send }
-  } else {
-    initial
-  }
-  let (old, opened) = if ack {
-    open_ack_datums(start)
-  } else {
-    open_confirm_datums(start)
-  }
-  let open = if ack {
-    channel_datum_mod.validate_chan_open_ack
-  } else {
-    channel_datum_mod.validate_chan_open_confirm
-  }
+  let start =
+    if initial.ordering == Ordered {
+      HandshakeCase { ..initial, next_ack: initial.next_send }
+    } else {
+      initial
+    }
+  let (old, opened) =
+    if ack {
+      open_ack_datums(start)
+    } else {
+      open_confirm_datums(start)
+    }
+  let open =
+    if ack {
+      channel_datum_mod.validate_chan_open_ack
+    } else {
+      channel_datum_mod.validate_chan_open_confirm
+    }
   expect preserves_sequences(open, old, opened)
   let current = before_close(opened, traffic)
-  let closed = ChannelDatum {
-    ..current,
-    state: ChannelDatumState {
-      ..current.state,
-      channel: Channel { ..current.state.channel, state: Closed },
-    },
-  }
-  let close = if confirm {
-    channel_datum_mod.validate_chan_close_confirm
-  } else {
-    channel_datum_mod.validate_chan_close_init
-  }
+  let closed =
+    ChannelDatum {
+      ..current,
+      state: ChannelDatumState {
+        ..current.state,
+        channel: Channel { ..current.state.channel, state: Closed },
+      },
+    }
+  let close =
+    if confirm {
+      channel_datum_mod.validate_chan_close_confirm
+    } else {
+      channel_datum_mod.validate_chan_close_init
+    }
   // The validators are called repeatedly for the negative controls. Count
   // the chosen route once per history.
   if ack {
