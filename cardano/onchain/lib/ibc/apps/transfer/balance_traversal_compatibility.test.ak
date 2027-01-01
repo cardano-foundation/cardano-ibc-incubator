@@ -57,33 +57,36 @@ fn balances(
   initial: Option<Int>,
 ) -> Pairs<ByteArray, Int> {
   let present = initial != None
-  let lower_count = position % (
-    count + if present {
-      0
-    } else {
-      1
-    }
-  )
-  let lower = list.map(
-    list.range(1, lower_count),
-    fn(i) { Pair(builtin.integer_to_bytearray(True, 32, i), 100) },
-  )
-  let upper = list.map(
-    list.range(
-      1,
-      count - lower_count - if present {
-        1
-      } else {
+  let lower_count =
+    position % (
+      count + if present {
         0
+      } else {
+        1
+      }
+    )
+  let lower =
+    list.map(
+      list.range(1, lower_count),
+      fn(i) { Pair(builtin.integer_to_bytearray(True, 32, i), 100) },
+    )
+  let upper =
+    list.map(
+      list.range(
+        1,
+        count - lower_count - if present {
+          1
+        } else {
+          0
+        },
+      ),
+      fn(i) {
+        Pair(
+          builtin.cons_bytearray(255, builtin.integer_to_bytearray(True, 31, i)),
+          -100,
+        )
       },
-    ),
-    fn(i) {
-      Pair(
-        builtin.cons_bytearray(255, builtin.integer_to_bytearray(True, 31, i)),
-        -100,
-      )
-    },
-  )
+    )
   when initial is {
     Some(value) -> list.concat(lower, [Pair(target, value), ..upper])
     None -> list.concat(lower, upper)
@@ -109,10 +112,11 @@ fn check_update(
     )
   let keys = pairs.keys(actual)
   expect keys == list.sort(list.unique(keys), bytearray.compare)
-  let fits = when expected is {
-    None -> True
-    Some(n) -> n >= -max_balance && n <= max_balance
-  }
+  let fits =
+    when expected is {
+      None -> True
+      Some(n) -> n >= -max_balance && n <= max_balance
+    }
   expect
     packet_balances.within_capacity(actual) == (
       list.length(keys) <= 8 && fits
@@ -136,88 +140,95 @@ test sorted_updates_match_reference(
     fuzz.bool(),
   ),
 ) {
-  let
-      (
-        count,
-        position,
-        requested_present,
-        returning,
-        old_amount,
-        amount,
-        outstanding,
-        cancel,
-      )
-    = inputs
-  let denom = if returning {
-    "transfer/channel-7/coin"
-  } else {
-    "coin"
-  }
-  let target = crypto.sha2_256(
-    if returning {
-      "coin"
-    } else {
-      "transfer/channel-0/coin"
-    },
-  )
-  let present = requested_present && count > 0
-  let delta = if returning {
-    -amount
-  } else if amount > max_mint {
-    0
-  } else {
-    amount
-  }
-  let value = if cancel && delta != 0 {
-    -delta
-  } else if old_amount == 0 {
-    1
-  } else {
-    old_amount
-  }
-  let entries = balances(
+  let (
     count,
     position,
-    target,
-    if present {
-      Some(value)
+    requested_present,
+    returning,
+    old_amount,
+    amount,
+    outstanding,
+    cancel,
+  ) = inputs
+  let denom =
+    if returning {
+      "transfer/channel-7/coin"
     } else {
+      "coin"
+    }
+  let target =
+    crypto.sha2_256(
+      if returning {
+        "coin"
+      } else {
+        "transfer/channel-0/coin"
+      },
+    )
+  let present = requested_present && count > 0
+  let delta =
+    if returning {
+      -amount
+    } else if amount > max_mint {
+      0
+    } else {
+      amount
+    }
+  let value =
+    if cancel && delta != 0 {
+      -delta
+    } else if old_amount == 0 {
+      1
+    } else {
+      old_amount
+    }
+  let entries =
+    balances(
+      count,
+      position,
+      target,
+      if present {
+        Some(value)
+      } else {
+        None
+      },
+    )
+  let old =
+    PacketLaneDatum {
+      ..lane,
+      balances: entries,
+      commitments: when outstanding is {
+        0 -> []
+        1 -> [Pair(1, #"ab")]
+        _ -> [Pair(1, #"ab"), Pair(17, #"ab")]
+      },
+    }
+  let op =
+    Receive {
+      packet,
+      data: FungibleTokenPacketData {
+        denom,
+        amount: builtin.encode_utf8(int.to_string(amount)),
+        sender: "alice",
+        receiver: "bob",
+        memo: #"",
+      },
+      proof_height: height,
+      proof_index: 0,
+      lane: LaneInputUpdate { input_ref: ref, updates: [] },
+      liquidity_refs: [],
+    }
+  let final_amount =
+    if present {
+      value + delta
+    } else {
+      delta
+    }
+  let expected =
+    if final_amount == 0 && ( !present || outstanding == 0 ) {
       None
-    },
-  )
-  let old = PacketLaneDatum {
-    ..lane,
-    balances: entries,
-    commitments: when outstanding is {
-      0 -> []
-      1 -> [Pair(1, #"ab")]
-      _ -> [Pair(1, #"ab"), Pair(17, #"ab")]
-    },
-  }
-  let op = Receive {
-    packet,
-    data: FungibleTokenPacketData {
-      denom,
-      amount: builtin.encode_utf8(int.to_string(amount)),
-      sender: "alice",
-      receiver: "bob",
-      memo: #"",
-    },
-    proof_height: height,
-    proof_index: 0,
-    lane: LaneInputUpdate { input_ref: ref, updates: [] },
-    liquidity_refs: [],
-  }
-  let final_amount = if present {
-    value + delta
-  } else {
-    delta
-  }
-  let expected = if final_amount == 0 && ( !present || outstanding == 0 ) {
-    None
-  } else {
-    Some(final_amount)
-  }
+    } else {
+      Some(final_amount)
+    }
   let actual = check_update(transaction.placeholder, old, op, target, expected)
   when count is {
     0 -> fuzz.label(@"fuzz.unit.transfer.balance_update.empty")
@@ -258,13 +269,14 @@ type Outgoing {
 }
 
 fn outgoing(sequence: Int, denom: ByteArray, amount: Int) -> Outgoing {
-  let data = FungibleTokenPacketData {
-    denom,
-    amount: builtin.encode_utf8(int.to_string(amount)),
-    sender: "alice",
-    receiver: "bob",
-    memo: "",
-  }
+  let data =
+    FungibleTokenPacketData {
+      denom,
+      amount: builtin.encode_utf8(int.to_string(amount)),
+      sender: "alice",
+      receiver: "bob",
+      memo: "",
+    }
   Outgoing {
     amount,
     data,
@@ -281,27 +293,29 @@ fn outgoing(sequence: Int, denom: ByteArray, amount: Int) -> Outgoing {
 // These are the inputs read by balance_after. Lane witnesses and payment
 // authorization are checked separately by the batch and spending validators.
 fn send_batch(sent: List<Outgoing>) -> (Transaction, BatchOperation) {
-  let inputs = list.indexed_map(
-    sent,
-    fn(i, item) {
-      let intent = TransferIntent {
-        port_id: "transfer",
-        channel_id: "channel-0",
-        owner: "alice",
-        data: item.data,
-        timeout_timestamp: item.packet.timeout_timestamp,
-      }
-      Input {
-        output_reference: OutputReference { ..ref, output_index: i + 1 },
-        output: Output {
-          address: address.from_verification_key(""),
-          value: assets.zero,
-          datum: InlineDatum(intent),
-          reference_script: None,
-        },
-      }
-    },
-  )
+  let inputs =
+    list.indexed_map(
+      sent,
+      fn(i, item) {
+        let intent =
+          TransferIntent {
+            port_id: "transfer",
+            channel_id: "channel-0",
+            owner: "alice",
+            data: item.data,
+            timeout_timestamp: item.packet.timeout_timestamp,
+          }
+        Input {
+          output_reference: OutputReference { ..ref, output_index: i + 1 },
+          output: Output {
+            address: address.from_verification_key(""),
+            value: assets.zero,
+            datum: InlineDatum(intent),
+            reference_script: None,
+          },
+        }
+      },
+    )
   (
     Transaction { ..transaction.placeholder, inputs },
     SendBatch {
@@ -327,61 +341,61 @@ test batch_sends_conserve_balances_across_lanes(
   ),
 ) {
   let (first, count, voucher, size, amounts) = sample
-  let denom = if voucher {
-    "transfer/channel-0/coin"
-  } else {
-    "coin"
-  }
-  let sign = if voucher {
-    -1
-  } else {
-    1
-  }
+  let denom =
+    if voucher {
+      "transfer/channel-0/coin"
+    } else {
+      "coin"
+    }
+  let sign =
+    if voucher {
+      -1
+    } else {
+      1
+    }
   let key = crypto.sha2_256(denom)
-  let sent = list.indexed_map(
-    amounts,
-    fn(i, n) { outgoing(first + i, denom, n) },
-  )
+  let sent =
+    list.indexed_map(amounts, fn(i, n) { outgoing(first + i, denom, n) })
   let (tx, batch) = send_batch(sent)
-  let lane_for = fn(item: Outgoing) {
-    packet_lanes.packet_lane(
-      "transfer",
-      "channel-0",
-      item.packet.sequence,
-      count,
-    )
-  }
-  let touched = list.unique(list.map(sent, lane_for))
-  let change = list.foldl(
-    touched,
-    0,
-    fn(index, sum) {
-      let local = list.filter(sent, fn(item) { lane_for(item) == index })
-      let initial = if size == 8 {
-        Some(100)
-      } else {
-        None
-      }
-      let old = PacketLaneDatum {
-        ..packet_lane_datum.empty("transfer", "channel-0", index, count),
-        balances: balances(size, first, key, initial),
-      }
-      let before = if size == 8 {
-        100
-      } else {
-        0
-      }
-      let next = check_update(
-        tx,
-        old,
-        batch,
-        key,
-        Some(before + sign * total(local)),
+  let lane_for =
+    fn(item: Outgoing) {
+      packet_lanes.packet_lane(
+        "transfer",
+        "channel-0",
+        item.packet.sequence,
+        count,
       )
-      expect Some(after) = pairs.get_first(next, key)
-      sum + after - before
-    },
-  )
+    }
+  let touched = list.unique(list.map(sent, lane_for))
+  let change =
+    list.foldl(
+      touched,
+      0,
+      fn(index, sum) {
+        let local = list.filter(sent, fn(item) { lane_for(item) == index })
+        let initial =
+          if size == 8 {
+            Some(100)
+          } else {
+            None
+          }
+        let old =
+          PacketLaneDatum {
+            ..packet_lane_datum.empty("transfer", "channel-0", index, count),
+            balances: balances(size, first, key, initial),
+          }
+        let before =
+          if size == 8 {
+            100
+          } else {
+            0
+          }
+        let next =
+          check_update(tx, old, batch, key, Some(before + sign * total(local)))
+        expect Some(after) = pairs.get_first(next, key)
+        sum + after - before
+      },
+    )
   when list.length(sent) is {
     1 -> fuzz.label(@"fuzz.unit.transfer.send.single")
     5 -> fuzz.label(@"fuzz.unit.transfer.send.max_batch")
@@ -464,53 +478,62 @@ test settlements_restore_only_refunded_packets(
   ),
 ) {
   let (mode, voucher, reverse, choices) = sample
-  let denom = if voucher {
-    "transfer/channel-0/coin"
-  } else {
-    "coin"
-  }
+  let denom =
+    if voucher {
+      "transfer/channel-0/coin"
+    } else {
+      "coin"
+    }
   let key = crypto.sha2_256(denom)
-  let sign = if voucher {
-    -1
-  } else {
-    1
-  }
-  let sent = list.indexed_map(
-    choices,
-    fn(i, choice) { outgoing(i + 1, denom, choice.1st) },
-  )
+  let sign =
+    if voucher {
+      -1
+    } else {
+      1
+    }
+  let sent =
+    list.indexed_map(
+      choices,
+      fn(i, choice) { outgoing(i + 1, denom, choice.1st) },
+    )
   let (tx, batch) = send_batch(sent)
   let starting = -sign * total(sent)
-  let old = PacketLaneDatum {
-    ..packet_lane_datum.empty("transfer", "channel-0", 0, 1),
-    balances: balances(8, 4, key, Some(starting)),
-  }
-  let reserved = PacketLaneDatum {
-    ..old,
-    balances: check_update(tx, old, batch, key, Some(0)),
-    commitments: list.map(
-      sent,
-      fn(item) { Pair(item.packet.sequence, packet.commit_packet(item.packet)) },
-    ),
-  }
+  let old =
+    PacketLaneDatum {
+      ..packet_lane_datum.empty("transfer", "channel-0", 0, 1),
+      balances: balances(8, 4, key, Some(starting)),
+    }
+  let reserved =
+    PacketLaneDatum {
+      ..old,
+      balances: check_update(tx, old, batch, key, Some(0)),
+      commitments: list.map(
+        sent,
+        fn(item) {
+          Pair(item.packet.sequence, packet.commit_packet(item.packet))
+        },
+      ),
+    }
   // Explicitly sample all acknowledgements so reaching the final release
   // doesn't depend on drawing a run of up to five successes.
-  let outcomes = list.map(
-    choices,
-    fn(choice) {
-      if mode == 0 {
-        Accepted
-      } else {
-        choice.2nd
-      }
-    },
-  )
+  let outcomes =
+    list.map(
+      choices,
+      fn(choice) {
+        if mode == 0 {
+          Accepted
+        } else {
+          choice.2nd
+        }
+      },
+    )
   let steps = list.zip(sent, outcomes)
-  let steps = if reverse {
-    list.reverse(steps)
-  } else {
-    steps
-  }
+  let steps =
+    if reverse {
+      list.reverse(steps)
+    } else {
+      steps
+    }
   expect [(_, first), ..] = steps
   when first is {
     Accepted -> fuzz.label(@"fuzz.model.transfer.settle.ack")
@@ -518,51 +541,54 @@ test settlements_restore_only_refunded_packets(
     TimedOut -> fuzz.label(@"fuzz.model.transfer.settle.timeout")
     Closed -> fuzz.label(@"fuzz.model.transfer.settle.close")
   }
-  let (final, _) = list.foldl(
-    steps,
-    (reserved, 0),
-    fn(step, state) {
-      let (item, result) = step
-      let (prior, refunds) = state
-      let remaining = pairs.delete_first(
-        prior.commitments,
-        item.packet.sequence,
-      )
-      let refunded = if result == Accepted {
-        refunds
-      } else {
-        refunds + item.amount
-      }
-      let expected = if refunded == 0 && remaining == [] {
-        None
-      } else {
-        Some(-sign * refunded)
-      }
-      let next = check_update(
-        transaction.placeholder,
-        prior,
-        settlement(item, result),
-        key,
-        expected,
-      )
-      (
-        PacketLaneDatum { ..prior, balances: next, commitments: remaining },
-        refunded,
-      )
-    },
-  )
-  let delivered = list.foldl(
-    steps,
-    0,
-    fn(step, sum) {
-      let (item, result) = step
-      if result == Accepted {
-        sum + item.amount
-      } else {
-        sum
-      }
-    },
-  )
+  let (final, _) =
+    list.foldl(
+      steps,
+      (reserved, 0),
+      fn(step, state) {
+        let (item, result) = step
+        let (prior, refunds) = state
+        let remaining =
+          pairs.delete_first(prior.commitments, item.packet.sequence)
+        let refunded =
+          if result == Accepted {
+            refunds
+          } else {
+            refunds + item.amount
+          }
+        let expected =
+          if refunded == 0 && remaining == [] {
+            None
+          } else {
+            Some(-sign * refunded)
+          }
+        let next =
+          check_update(
+            transaction.placeholder,
+            prior,
+            settlement(item, result),
+            key,
+            expected,
+          )
+        (
+          PacketLaneDatum { ..prior, balances: next, commitments: remaining },
+          refunded,
+        )
+      },
+    )
+  let delivered =
+    list.foldl(
+      steps,
+      0,
+      fn(step, sum) {
+        let (item, result) = step
+        if result == Accepted {
+          sum + item.amount
+        } else {
+          sum
+        }
+      },
+    )
   if reverse {
     fuzz.label(@"fuzz.model.transfer.settle.reverse")
   } else {
