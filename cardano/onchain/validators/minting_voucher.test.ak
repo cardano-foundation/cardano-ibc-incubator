@@ -1079,12 +1079,22 @@ test test_mint_voucher_cannot_also_register() {
 }
 
 test test_burn_voucher() {
+  check_burn_voucher(100)
+}
+
+test voucher_return_accepts_maximum_refundable_amount() {
+  check_burn_voucher(packet_batch.max_voucher_mint)
+}
+
+test voucher_return_rejects_amount_above_refund_limit() fail {
+  check_burn_voucher(packet_batch.max_voucher_mint + 1)
+}
+
+fn check_burn_voucher(transfer_amount: Int) -> Bool {
   let mock_data = prepare_mock_data()
 
   let packet_source_port = "port-99"
   let packet_source_channel = "channel-99"
-
-  let transfer_amount = 100
 
   let source_prefix =
     transfer_coin.get_denom_prefix(packet_source_port, packet_source_channel)

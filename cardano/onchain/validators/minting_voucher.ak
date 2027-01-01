@@ -58,7 +58,8 @@ validator mint_voucher(
                     burns
                   } else {
                     expect Some(amount) = int.from_utf8(intent.data.amount)
-                    expect amount > 0
+                    // Each packet must fit a positive mint if refunded separately.
+                    expect amount > 0 && amount <= packet_batch.max_voucher_mint
                     let name =
                       voucher_asset_name.voucher_user_token_name(
                         intent.data.denom,
