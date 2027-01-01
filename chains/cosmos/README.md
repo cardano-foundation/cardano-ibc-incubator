@@ -70,10 +70,9 @@ JSON escapes, so it is normally the tighter bound. This is a codec bound, not
 a claim that every complete receive transaction fits the Cardano limits. The
 v10 budget fixture takes the struct-order late-match path after ibc-rs, while the
 v8 fixture takes the sorted-order late-match path after Cardano. These two cases
-therefore bound all four accepted profiles. For the first receipt of a voucher
-the transaction must also prove that its hash is absent from the Cardano
-[registration set](../../docs/cardano-trace-registry.md). The budget model
-includes a dense 64-level proof. Repeated receives use a reference NFT.
+therefore bound all four accepted profiles. A separate [voucher registration](../../docs/engineering-overview.md#voucher-registration)
+proves absence in the registration set. Its budget model includes a dense
+64-level proof. Receives use the resulting reference NFT.
 
 The pinned upstream fixtures and their generator live in
 [`tests/ics20-json-vectors`](../../tests/ics20-json-vectors). They call the
@@ -210,9 +209,8 @@ rest of the v2 route flow.
 The test creates and expires a real short-lived subject client, keeps a
 compatible substitute active at a strictly newer Cardano checkpoint, passes a
 recovery proposal, and continues over the subject's original connection and
-channel. It does not fabricate a freeze. The full sequence and the separate
-Injective operator procedure are documented in the
-[probabilistic-client recovery runbook](../../docs/probabilistic-client-recovery.md).
+channel. It does not fabricate a freeze. See the [local test procedure](../../caribic/README.md#focused-probabilistic-client-recovery-test)
+and the [Injective recovery procedure](../../cosmos/cardano-probabilistic-light-client-core/README.md#recover-a-client).
 
 ## Classic profile smoke test
 

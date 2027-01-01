@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-New clients use [snapshot storage version 3](../../docs/probabilistic-light-client.md#snapshot-storage). Observations use bounded transactions.
+New clients use snapshot storage version `3`. The [engineering overview](../../docs/engineering-overview.md#verifying-two-different-settlement-models) explains how Cosmos verifies Cardano state and when it can act on a proof.
 
 To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
@@ -8,7 +8,7 @@ See [light client tests](../../tests/light-client/) for standalone tests, shared
 
 ## Build the Mithril verifier
 
-Hosts using `blst` must build with `CGO_ENABLED=1`. See the [Mithril verifier build requirements](../../docs/probabilistic-light-client.md#mithril-certified-stake).
+Hosts using `blst` must build with `CGO_ENABLED=1`.
 
 For distributed amd64 binaries built with `blst`, set `CGO_CFLAGS="-O2 -D__BLST_PORTABLE__"` and `GOAMD64=v1` in the host build. Avoid CPU-specific compiler flags such as `-march=native`. The host build controls the C compiler flags for `blst`.
 
@@ -18,15 +18,35 @@ On Linux with Go, a C compiler and `qemu-user`, run `bash scripts/ci/check-blst-
 
 Once the adapter and its store are active on the host chain, use the ordinary Hermes client creation command. Gateway's bundled `prepare-client` builds the initial records and bounded imports from the configured Cardano node and history providers. The operator trusts those sources for the initial checkpoint, which must be at or after the creation of the bridge instance's HostState UTxO. Hermes submits and resumes the imports automatically. Keep the Gateway initialization cache volume across restarts.
 
-Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` and `latest_checkpoint_timestamp` at the checkpoint. A consensus timestamp cannot supply a missing checkpoint cursor. The full collections are inputs to preparation. Only the bounded records belong in `ClientState` and `ConsensusState`. For the creation messages and bootstrap sequence, see [client initialization](../../docs/probabilistic-light-client.md#new-client).
+Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` and `latest_checkpoint_timestamp` at the checkpoint. A consensus timestamp cannot supply a missing checkpoint cursor. The full collections are inputs to preparation. Only the bounded records belong in `ClientState` and `ConsensusState`. The snapshot store keeps the underlying pages.
+
+`MsgCreateClient` commits to an ordered import plan. Each transaction imports the next eight pages or the final remainder. The last transaction must verify the Mithril certificate against the imported stake distribution. Simulate it on the host with the relayer’s gas limit including the stake-root calculation and store writes. A client can report `Active` while `bootstrap_pending` still blocks proofs.
+
+Keep `CONSENSUS_HISTORY_CACHE_DIR` across restarts. To resume, run `hermes update client --host-chain "$COSMOS_CHAIN" --client "$CLIENT_ID"`. If the committed plan is lost and the original ledger point is unavailable, replace the unfinished client before opening a connection.
+
+After bootstrap a rootless checkpoint can advance verified history and renew the trusting period without publishing a proof height. Only an accepted consensus state can support packet proofs. Each new epoch requires a certified stake table. Missing certificates block progress. The [settlement rules](../../RISKS_AND_LIMITATIONS.md#how-the-cardano-light-client-decides-settlement) apply to descendants of the block being proved.
 
 ## Upgrade an existing client
 
-Run the [SDK migration from storage version 2 to 3](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) during the host upgrade. It preserves the client ID, route and retained proof history. The new binary rejects unmigrated clients.
+Before a [storage migration from version `2` to `3`](state/migration.go), check the SDK module version and each client’s `storage_version`. Rehearse on a copy of the host database. Record the client status, proof height, checkpoint reference and pending packets.
 
-For a compatible restart within version `3`, keep the client ID and both the IBC and snapshot stores. [Test the two binaries](../../tests/light-client-partner/) before scheduling a [host upgrade](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
+Pause relaying. Keep both stores mounted and wire `WithGenesisStores` as shown for [v8](../cardano-probabilistic-light-client-v8/README.md#integration) or [v10](../cardano-probabilistic-light-client-v10/README.md#integration). In the scheduled upgrade handler call `ModuleManager.RunMigrations` with the persisted version map. Manually setting the version skips the migration. The new binary rejects unmigrated clients.
+
+After restart check both versions are `3` and compare the saved state before resuming. Keep the Gateway cache for unfinished bootstrap imports. Restart interrupted observation uploads. A pending recovery needs fresh governance approval. Migration cannot renew trust or unfreeze a client.
+
+For a compatible restart within version `3`, keep the client ID and both the IBC and snapshot stores. [Test the two binaries](../../tests/light-client-partner/) before scheduling a [host upgrade](../../docs/engineering-overview.md#ledger-changes).
 
 Verification sessions expire using host block time. Restart an upload if a halt outlasts its remaining session lifetime. The client does not keep a host-wide observation clock.
+
+## Recover a client
+
+An expired or frozen client can keep its ID and route through governance recovery. Pause relay on that route and record both ends, packet commitments, sequence counters, voucher balances and escrow. Confirm that the deployed binary supports recovery. Keep a separate active substitute up to date during voting.
+
+Both clients must have finished bootstrap. Check [deployment, timing and consensus compatibility](state/verification_recovery.go). The substitute must have a newer certified checkpoint and proof height. Review the trusting period the original client will inherit. On Injective, check the proposal syntax with `injectived tx ibc client recover-client --help`. Governance asks the host IBC authority to execute `MsgRecoverClient` with the original client ID followed by the substitute ID.
+
+Execution pins the substitute checkpoint. If the result is `probabilistic_recovery_pending`, a funded signer can submit `MsgContinueClient` with the original `client_id` and `operation = 12`. Each call checks up to 32 retained certificate counters. Confirm each transaction before continuing. Stop on `probabilistic_recovery_activated`. An expired checkpoint, invalid substitute or regressing counter requires fresh authorization.
+
+Verify the original client is active at the approved checkpoint. Reconcile the route, balances and pending packets. Check an ordinary update, a transfer and a timeout refund using fresh proofs after the connection delays. Resume automatic relay only after reconciliation. The [local recovery test](../../caribic/README.md#focused-probabilistic-client-recovery-test) exercises this procedure on disposable chains.
 
 ## Core implementation
 
@@ -42,7 +62,7 @@ The existing adapter protobufs remain the wire contract. Run `node scripts/ci/ge
 
 Run `go test ./...` and `go vet ./...` in the core and both adapters. Core regressions cover native verification, immutable pages, receipt conflicts, expiry, recovery and session progress. Adapter tests cover actual IBC creation, signed admission and execution, proof paths, cleanup and authorized recovery. They reject every unsupported storage version. Full trusted checkpoint collections are preparation data only. They cannot be installed as public client or consensus records.
 
-Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. A certificate that contradicts a previously accepted table freezes that client. [Mithril verification rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
+Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. A certificate that contradicts a previously accepted table freezes that client. See [Mithril stake verification](state/mithril_stake.go).
 
 ### Go module releases
 
@@ -80,10 +100,10 @@ Commitment values use the shared `commitmentcodec` package. It preserves the
 historical eight-field Tendermint client format and the release's nine-field
 format. The v8 and v10 adapters supply their protobuf fields and use the
 same decoding and comparison rules. See the
-[commitment codec specification](../../docs/cardano-commitment-codec.md) before
+[commitment encodings](../../docs/engineering-overview.md#commitment-encodings) before
 changing a wire type.
 
-Block updates authenticate the header and body commitment before decoding transactions. Every [block opening](../../docs/probabilistic-light-client.md) supplies all transaction bodies and invalid indices. Only blocks with valid pool registrations or retirements disclose witness sets. Packing, scanning and decoding charge the bytes actually carried by the witness.
+Block updates authenticate the header and body commitment before decoding transactions. Every [block opening](../../scripts/benchmarks/cardano-block-openings/README.md) supplies all transaction bodies and invalid indices. Only blocks with valid pool registrations or retirements disclose witness sets. Packing, scanning and decoding charge the bytes actually carried by the witness.
 Packet snapshot reads sort keys for deterministic gas charges. Coordinate activation with the host chain.
 
 On an Apple M5, one 87.6 KB synthetic block allocated 50.8 MB during decoding. [Run the CBOR benchmark](../../scripts/benchmarks/cardano-cbor/run.py) to reproduce the measurements.
@@ -94,6 +114,6 @@ Earlier Go verifiers carried each signer's index into the next signer's BLS weig
 
 Mithril verifies signer membership and the aggregate BLS signature before evaluating lottery wins. Coordinate activation with the host chain.
 
-Mithril charges the host gas meter for [verification work](mithril/crypto/gas.go) and reuses results within one message execution. Standalone certificate verification defaults to 36 million gas per call. With mainnet parameters a valid 250-signer fixture used 23,262,241 core gas and a valid 504-signer fixture used 38,843,017. Both fit the 880,000-byte update limit. See the [certificate workload measurements](../../tests/injective-probabilistic-lifecycle/README.md#mithril-certificate-workloads) for host charges and the conservative upper bound. [Partner gas guidance](../../docs/probabilistic-light-client.md#mithril-verification-gas) covers certificate updates and bootstrap completion.
+Mithril charges the host gas meter for [verification work](mithril/crypto/gas.go) and reuses results within one message execution. Standalone certificate verification defaults to 36 million gas per call. With mainnet parameters a valid 250-signer fixture used 23,262,241 core gas and a valid 504-signer fixture used 38,843,017. Both fit the 880,000-byte update limit. See the [certificate workload measurements](../../tests/injective-probabilistic-lifecycle/README.md#mithril-certificate-workloads) for host charges and the conservative upper bound. The Gateway’s offline preparation defaults to 50 million gas per pass. Simulate the full transaction on the intended host. During bootstrap the certificate shares the 880,000-byte budget with all other completion fields.
 
 Run `go test ./mithril/... -run '^$' -bench 'Mithril|LotteryCost' -benchmem` from this module to measure verification time and gas. One pass over each of the three mainnet fixtures cost 11.19 to 11.73 million gas. For comparison with the SDK's default signature prices, run `go test . -run '^$' -bench MithrilGasReference -benchmem` from the v8 adapter.

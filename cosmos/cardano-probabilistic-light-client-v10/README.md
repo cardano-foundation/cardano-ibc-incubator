@@ -85,7 +85,7 @@ The IBC client allowlist must include `08-cardano-probabilistic` for `MsgCreateC
 
 ## Upgrading the host binary
 
-To [migrate version 2 clients in place](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3), keep both stores mounted and wire `WithGenesisStores` as above. Call `ModuleManager.RunMigrations` with the persisted module versions in the host upgrade handler. The adapter registers the step from `2` to `3`. Simply restarting with the new binary leaves the clients unusable.
+To [migrate version 2 clients in place](../cardano-probabilistic-light-client-core/README.md#upgrade-an-existing-client), keep both stores mounted and wire `WithGenesisStores` as above. Call `ModuleManager.RunMigrations` with the persisted module versions in the host upgrade handler. The adapter registers the step from `2` to `3`. Simply restarting with the new binary leaves the clients unusable.
 
 For a compatible version `3` restart, retain the existing client ID and mounted stores. Keep the genesis export and import handlers so a restored chain retains its authenticated snapshots and IBC client metadata.
 

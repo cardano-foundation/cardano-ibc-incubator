@@ -30,7 +30,7 @@ Run the [upgrade runner](rehearse_host_upgrade.py) with the matching old binary 
 
 For the populated scenario, pause relaying and client updates while the host changes binaries. The runner pins queries to a height on the old binary. It repeats them at the upgrade height and again after the candidate commits another block. It compares the active client's state, consensus state at the latest IBC proof height, route, packet commitment and next send sequence. The latest checkpoint can be newer than the proof height. This check assumes the proposal leaves the public state format unchanged.
 
-The [upgrade invariants](../../docs/INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) also cover settlement. Run the local vote and transfer test from the repository root. It uses ibc-go's test application and simulated Cardano proofs.
+The [upgrade invariants](../../docs/engineering-overview.md#ledger-changes) also cover settlement. Run the local vote and transfer test from the repository root. It uses ibc-go's test application and simulated Cardano proofs.
 
 ```sh
 python3 scripts/test-light-client.py --rehearsal v8 -mod=readonly -run '^TestHostSoftwareUpgradeInFlight$' -count=1 .
