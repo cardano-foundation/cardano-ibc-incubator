@@ -1,3 +1,4 @@
+use aiken/collection/list
 use aiken/fuzz
 use ibc/auth.{AuthToken}
 use ibc/client/ics_007_tendermint_client/height as height_mod
@@ -8,6 +9,7 @@ use ibc/core/ics_004/types/channel.{Channel} as channel_mod
 use ibc/core/ics_004/types/counterparty.{ChannelCounterparty}
 use ibc/core/ics_004/types/keys as channel_keys
 use ibc/core/ics_004/types/order.{Order, Ordered, Unordered}
+use ibc/core/ics_004/types/packet.{Packet}
 use ibc/core/ics_004/types/state.{Closed, Init, Open, TryOpen}
 use ibc/testing/fuzz_dsl
 use ibc/utils/int as int_utils
@@ -138,48 +140,6 @@ fn close_datums(sample: HandshakeCase) -> (ChannelDatum, ChannelDatum) {
   (input_datum, output_datum)
 }
 
-type ChannelLifecycleModel {
-  ChannelLifecycleModel { channel: ChannelDatum }
-}
-
-fn channel_model_from(channel: ChannelDatum) -> ChannelLifecycleModel {
-  ChannelLifecycleModel { channel }
-}
-
-fn model_open_ack(
-  model: ChannelLifecycleModel,
-  counterparty_channel_id: ByteArray,
-) -> ChannelLifecycleModel {
-  ChannelLifecycleModel {
-    channel: ChannelDatum {
-      ..model.channel,
-      state: ChannelDatumState {
-        ..model.channel.state,
-        channel: Channel {
-          ..model.channel.state.channel,
-          state: Open,
-          counterparty: ChannelCounterparty {
-            ..model.channel.state.channel.counterparty,
-            channel_id: counterparty_channel_id,
-          },
-        },
-      },
-    },
-  }
-}
-
-fn model_close(model: ChannelLifecycleModel) -> ChannelLifecycleModel {
-  ChannelLifecycleModel {
-    channel: ChannelDatum {
-      ..model.channel,
-      state: ChannelDatumState {
-        ..model.channel.state,
-        channel: Channel { ..model.channel.state.channel, state: Closed },
-      },
-    },
-  }
-}
-
 test prop_chan_open_ack_accepts_valid_transition(sample via handshake_case()) {
   fuzz.label(@"fuzz.unit.chan.open_ack.valid")
 
@@ -193,38 +153,148 @@ test prop_chan_open_ack_accepts_valid_transition(sample via handshake_case()) {
     |> fuzz_dsl.assert_valid
 }
 
-test prop_model_channel_open_close_preserves_state(sample via handshake_case()) {
-  fuzz.label(@"fuzz.model.channel.open_close_preserves_state")
-
-  let initial_model = channel_datum(Init, "", sample) |> channel_model_from
-  let opened_model = model_open_ack(initial_model, sample.remote_channel_id)
-  let closed_model = model_close(opened_model)
-
+fn preserves_sequences(
+  validate: fn(ChannelDatum, ChannelDatum) -> Bool,
+  old: ChannelDatum,
+  new: ChannelDatum,
+) -> Bool {
+  let state = new.state
   and {
-    fuzz_dsl.valid_check(
-      "chan",
-      "model_open_ack",
-      "channel_datum.validate_chan_open_ack",
-      channel_datum_mod.validate_chan_open_ack(
-        initial_model.channel,
-        opened_model.channel,
-      ),
-    )
-      |> fuzz_dsl.assert_valid,
-    fuzz_dsl.valid_check(
-      "chan",
-      "model_close",
-      "channel_datum.validate_chan_close_init",
-      channel_datum_mod.validate_chan_close_init(
-        opened_model.channel,
-        closed_model.channel,
-      ),
-    )
-      |> fuzz_dsl.assert_valid,
-    closed_model.channel.state.channel.state == Closed,
-    closed_model.channel.state.next_sequence_send == sample.next_send,
-    closed_model.channel.state.next_sequence_recv == sample.next_recv,
-    closed_model.channel.state.next_sequence_ack == sample.next_ack,
+    validate(old, new),
+    list.all(
+      [
+        ChannelDatumState {
+          ..state,
+          next_sequence_send: state.next_sequence_send + 1,
+        },
+        ChannelDatumState {
+          ..state,
+          next_sequence_recv: state.next_sequence_recv + 1,
+        },
+        ChannelDatumState {
+          ..state,
+          next_sequence_ack: state.next_sequence_ack + 1,
+        },
+      ],
+      fn(changed) { !validate(old, ChannelDatum { ..new, state: changed }) },
+    ),
+  }
+}
+
+fn before_close(opened: ChannelDatum, traffic: Int) -> ChannelDatum {
+  if traffic == 0 {
+    fuzz.label(@"fuzz.model.channel.idle")
+    opened
+  } else {
+    let state = opened.state
+    let sequence = state.next_sequence_send
+    let packet = Packet {
+      sequence,
+      source_port: opened.port_id,
+      source_channel: "channel-0",
+      destination_port: state.channel.counterparty.port_id,
+      destination_channel: state.channel.counterparty.channel_id,
+      data: "payload",
+      timeout_height: height_mod.new_height(0, 10),
+      timeout_timestamp: 0,
+    }
+    let commitment = packet.commit_packet(packet)
+    let sent = ChannelDatum {
+      ..opened,
+      state: ChannelDatumState {
+        ..state,
+        next_sequence_send: sequence + 1,
+        packet_commitment: [Pair(sequence, commitment)],
+      },
+    }
+    expect
+      channel_datum_mod.validate_send_packet(opened, sent, packet, commitment)
+    if traffic == 1 {
+      fuzz.label(@"fuzz.model.channel.outstanding")
+      sent
+    } else {
+      let settled = ChannelDatum {
+        ..sent,
+        state: ChannelDatumState {
+          ..sent.state,
+          packet_commitment: [],
+          next_sequence_ack: if state.channel.ordering == Ordered {
+            sequence + 1
+          } else {
+            state.next_sequence_ack
+          },
+        },
+      }
+      expect
+        channel_datum_mod.validate_acknowledge_packet(sent, settled, packet)
+      fuzz.label(@"fuzz.model.channel.acknowledged")
+      settled
+    }
+  }
+}
+
+test prop_model_channel_open_close_preserves_state(
+  sample via fuzz.tuple4(
+    handshake_case(),
+    fuzz.bool(),
+    fuzz.bool(),
+    fuzz.int_between(0, 2),
+  ),
+) {
+  let (initial, ack, confirm, traffic) = sample
+  // An ordered channel with no outgoing commitments is caught up on acks.
+  let start = if initial.ordering == Ordered {
+    HandshakeCase { ..initial, next_ack: initial.next_send }
+  } else {
+    initial
+  }
+  let (old, opened) = if ack {
+    open_ack_datums(start)
+  } else {
+    open_confirm_datums(start)
+  }
+  let open = if ack {
+    channel_datum_mod.validate_chan_open_ack
+  } else {
+    channel_datum_mod.validate_chan_open_confirm
+  }
+  expect preserves_sequences(open, old, opened)
+  let current = before_close(opened, traffic)
+  let closed = ChannelDatum {
+    ..current,
+    state: ChannelDatumState {
+      ..current.state,
+      channel: Channel { ..current.state.channel, state: Closed },
+    },
+  }
+  let close = if confirm {
+    channel_datum_mod.validate_chan_close_confirm
+  } else {
+    channel_datum_mod.validate_chan_close_init
+  }
+  // The validators are called repeatedly for the negative controls. Count
+  // the chosen route once per history.
+  if ack {
+    fuzz.label(@"fuzz.model.channel.open_ack")
+  } else {
+    fuzz.label(@"fuzz.model.channel.open_confirm")
+  }
+  if confirm {
+    fuzz.label(@"fuzz.model.channel.close_confirm")
+  } else {
+    fuzz.label(@"fuzz.model.channel.close_init")
+  }
+  fuzz.label(@"fuzz.model.channel.open_close_preserves_state")
+  and {
+    preserves_sequences(close, current, closed),
+    !close(current, current),
+    traffic != 1 || !close(
+      current,
+      ChannelDatum {
+        ..closed,
+        state: ChannelDatumState { ..closed.state, packet_commitment: [] },
+      },
+    ),
   }
 }
 
@@ -284,6 +354,7 @@ test prop_chan_close_rejects_packet_sequence_change(sample via handshake_case())
         next_sequence_send: output_datum.state.next_sequence_send + 1,
       },
     }
+  expect channel_datum_mod.validate_chan_close_init(input_datum, output_datum)
   fuzz_dsl.mutated_check(
     "chan",
     "close_init",
