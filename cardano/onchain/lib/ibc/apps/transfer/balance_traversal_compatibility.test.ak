@@ -12,7 +12,8 @@ use cardano/transaction.{
 }
 use ibc/apps/transfer/packet_accounting as accounting
 use ibc/apps/transfer/packet_batch.{
-  BatchOperation, LaneInputUpdate, Receive, SendBatch, TransferIntent,
+  Acknowledge, BatchOperation, LaneInputUpdate, Receive, Reject, SendBatch,
+  Timeout, TimeoutOnClose, TransferIntent,
 }
 use ibc/apps/transfer/types/fungible_token_packet_data.{FungibleTokenPacketData}
 use ibc/client/ics_007_tendermint_client/height.{Height}
@@ -397,4 +398,180 @@ test batch_sends_conserve_balances_across_lanes(
     fuzz.label(@"fuzz.unit.transfer.send.escrow")
   }
   change == sign * total(sent)
+}
+
+type Outcome {
+  Accepted
+  Rejected
+  TimedOut
+  Closed
+}
+
+fn settlement(item: Outgoing, outcome: Outcome) -> BatchOperation {
+  let lane = LaneInputUpdate { input_ref: ref, updates: [] }
+  let Outgoing { packet, data, .. } = item
+  when outcome is {
+    Accepted ->
+      Acknowledge { packet, proof_height: height, proof_index: 0, lane }
+    Rejected ->
+      Reject {
+        packet,
+        data,
+        err: "rejected",
+        proof_height: height,
+        proof_index: 0,
+        lane,
+        liquidity_refs: [],
+      }
+    TimedOut ->
+      Timeout {
+        packet,
+        data,
+        proof_height: height,
+        proof_index: 0,
+        lane,
+        liquidity_refs: [],
+      }
+    Closed ->
+      TimeoutOnClose {
+        packet,
+        data,
+        proof_height: height,
+        proof_index: 0,
+        lane,
+        liquidity_refs: [],
+        proof_close_index: 1,
+        counterparty_upgrade_sequence: 0,
+      }
+  }
+}
+
+// A send batch cancels one balance in a full lane. While any commitment
+// remains the zero still occupies its slot. Only failed sends restore value.
+test settlements_restore_only_refunded_packets(
+  sample via fuzz.tuple4(
+    fuzz.int_between(0, 3),
+    fuzz.bool(),
+    fuzz.bool(),
+    fuzz.list_between(
+      fuzz.tuple(
+        fuzz.int_between(1, 1000000),
+        fuzz.one_of([Accepted, Rejected, TimedOut, Closed]),
+      ),
+      2,
+      5,
+    ),
+  ),
+) {
+  let (mode, voucher, reverse, choices) = sample
+  let denom = if voucher {
+    "transfer/channel-0/coin"
+  } else {
+    "coin"
+  }
+  let key = crypto.sha2_256(denom)
+  let sign = if voucher {
+    -1
+  } else {
+    1
+  }
+  let sent = list.indexed_map(
+    choices,
+    fn(i, choice) { outgoing(i + 1, denom, choice.1st) },
+  )
+  let (tx, batch) = send_batch(sent)
+  let starting = -sign * total(sent)
+  let old = PacketLaneDatum {
+    ..packet_lane_datum.empty("transfer", "channel-0", 0, 1),
+    balances: balances(8, 4, key, Some(starting)),
+  }
+  let reserved = PacketLaneDatum {
+    ..old,
+    balances: check_update(tx, old, batch, key, Some(0)),
+    commitments: list.map(
+      sent,
+      fn(item) { Pair(item.packet.sequence, packet.commit_packet(item.packet)) },
+    ),
+  }
+  // Explicitly sample all acknowledgements so reaching the final release
+  // doesn't depend on drawing a run of up to five successes.
+  let outcomes = list.map(
+    choices,
+    fn(choice) {
+      if mode == 0 {
+        Accepted
+      } else {
+        choice.2nd
+      }
+    },
+  )
+  let steps = list.zip(sent, outcomes)
+  let steps = if reverse {
+    list.reverse(steps)
+  } else {
+    steps
+  }
+  expect [(_, first), ..] = steps
+  when first is {
+    Accepted -> fuzz.label(@"fuzz.model.transfer.settle.ack")
+    Rejected -> fuzz.label(@"fuzz.model.transfer.settle.reject")
+    TimedOut -> fuzz.label(@"fuzz.model.transfer.settle.timeout")
+    Closed -> fuzz.label(@"fuzz.model.transfer.settle.close")
+  }
+  let (final, _) = list.foldl(
+    steps,
+    (reserved, 0),
+    fn(step, state) {
+      let (item, result) = step
+      let (prior, refunds) = state
+      let remaining = pairs.delete_first(
+        prior.commitments,
+        item.packet.sequence,
+      )
+      let refunded = if result == Accepted {
+        refunds
+      } else {
+        refunds + item.amount
+      }
+      let expected = if refunded == 0 && remaining == [] {
+        None
+      } else {
+        Some(-sign * refunded)
+      }
+      let next = check_update(
+        transaction.placeholder,
+        prior,
+        settlement(item, result),
+        key,
+        expected,
+      )
+      (
+        PacketLaneDatum { ..prior, balances: next, commitments: remaining },
+        refunded,
+      )
+    },
+  )
+  let delivered = list.foldl(
+    steps,
+    0,
+    fn(step, sum) {
+      let (item, result) = step
+      if result == Accepted {
+        sum + item.amount
+      } else {
+        sum
+      }
+    },
+  )
+  if reverse {
+    fuzz.label(@"fuzz.model.transfer.settle.reverse")
+  } else {
+    fuzz.label(@"fuzz.model.transfer.settle.forward")
+  }
+  if delivered == total(sent) {
+    fuzz.label(@"fuzz.model.transfer.settle.released_zero")
+  } else {
+    fuzz.label(@"fuzz.model.transfer.settle.refunded")
+  }
+  packet_balances.get(final.balances, key) == starting + sign * delivered
 }
