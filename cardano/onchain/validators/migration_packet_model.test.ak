@@ -566,51 +566,54 @@ fn retained_claims() -> Model {
   list.foldl([0, 5, 3, 8, 4], initial(), fn(c, m) { packet_step(m, c) })
 }
 
-fn corrupted_handover(choice: Int) -> Bool {
+// Activation must not spend a channel. These examples all exercise that
+// isolation rule. They do not claim four separate field checks by the registry.
+test migration_packet_handover_accepts_untouched_claims() {
   let model = retained_claims()
   let datum = projection(model)
-  // Positive control uses exactly the same registry, object and transaction.
-  expect channel_handover(model, datum)
-  let mutated =
-    ChannelDatum {
-      ..datum,
-      state: when choice is {
-        0 -> {
-          fuzz.label(@"fuzz.model.migration.reject-commitment-omission")
-          ChannelDatumState { ..datum.state, packet_commitment: [] }
-        }
-        1 -> {
-          fuzz.label(@"fuzz.model.migration.reject-receipt-omission")
-          ChannelDatumState { ..datum.state, packet_receipt: [] }
-        }
-        2 -> {
-          fuzz.label(@"fuzz.model.migration.reject-acknowledgement-omission")
-          ChannelDatumState { ..datum.state, packet_acknowledgement: [] }
-        }
-        _ -> {
-          fuzz.label(@"fuzz.model.migration.reject-proof-floor-mutation")
-          ChannelDatumState {
-            ..datum.state,
-            minimum_receive_proof_height: Height {
-              revision_number: 0,
-              revision_height: model.floor + 1,
-            },
-          }
-        }
-      },
-    }
-  expect mutated != datum
-  channel_handover(model, mutated)
+  and {
+    datum.state.packet_commitment != [],
+    datum.state.packet_receipt != [],
+    datum.state.packet_acknowledgement != [],
+    channel_handover(model, datum),
+  }
 }
 
-test prop_migration_packet_handover_rejects_claim_mutation(
-  choice via fuzz.int_between(0, 3),
-) fail {
-  corrupted_handover(choice)
+fn rewrite_claim(change: fn(ChannelDatumState) -> ChannelDatumState) -> Bool {
+  let model = retained_claims()
+  let datum = projection(model)
+  channel_handover(model, ChannelDatum { ..datum, state: change(datum.state) })
 }
 
 test migration_packet_handover_rejects_commitment_omission() fail {
-  corrupted_handover(0)
+  rewrite_claim(
+    fn(state) { ChannelDatumState { ..state, packet_commitment: [] } },
+  )
+}
+
+test migration_packet_handover_rejects_receipt_omission() fail {
+  rewrite_claim(fn(state) { ChannelDatumState { ..state, packet_receipt: [] } })
+}
+
+test migration_packet_handover_rejects_acknowledgement_omission() fail {
+  rewrite_claim(
+    fn(state) { ChannelDatumState { ..state, packet_acknowledgement: [] } },
+  )
+}
+
+test migration_packet_handover_rejects_changed_proof_floor() fail {
+  rewrite_claim(
+    fn(state) {
+      let floor = state.minimum_receive_proof_height
+      ChannelDatumState {
+        ..state,
+        minimum_receive_proof_height: Height {
+          ..floor,
+          revision_height: floor.revision_height + 1,
+        },
+      }
+    },
+  )
 }
 
 test migration_packet_receive_preserves_prune_floor() {
