@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"math/big"
 	"testing"
 	"time"
@@ -227,7 +228,18 @@ func TestMigratePendingBootstrap(t *testing.T) {
 	require.Equal(t, cursor, shared.Get(key))
 	migrated, ok := GetClientState(upgraded, cdc)
 	require.True(t, ok)
-	for _, step := range steps[1:] {
+	for i, step := range steps[1:] {
+		raw, err := QueryVerification(ctx, cdc, &QueryVerificationRequest{
+			Namespace: migrated.StorageNamespace, Generation: migrated.VerificationGeneration, Kind: uint32(QueryBootstrapProgress),
+		})
+		require.NoError(t, err)
+		var progress struct {
+			Sequence             uint32
+			NextImportCommitment []byte
+		}
+		require.NoError(t, json.Unmarshal(raw, &progress))
+		require.Equal(t, uint32(i+1), progress.Sequence)
+		require.Equal(t, steps[i].ObservationChunk.EvidenceDigest, progress.NextImportCommitment)
 		runObservationStep(t, ctx, cdc, upgraded, migrated, step)
 	}
 	require.False(t, migrated.BootstrapPending)
