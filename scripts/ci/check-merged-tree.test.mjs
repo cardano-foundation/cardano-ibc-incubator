@@ -67,9 +67,10 @@ test('a rebase can reuse the verified PR merge tree across paginated jobs', asyn
   record.steps.find(step => step.name === 'Passed hermes').conclusion = 'skipped';
   assert.deepEqual(await reusableChecks(options), groups.filter(group => group !== 'hermes'));
   const summary = readFileSync(options.summaryPath, 'utf8');
-  assert.ok(summary.includes('https://github.com/org/project/actions/runs/42'));
-  assert.ok(summary.includes(tree));
-  assert.ok(!summary.includes('hermes'));
+  assert.equal(summary,
+    'Reused common, validators, fuzz, offchain, migration, funds from ' +
+    '[PR #27 CI](https://github.com/org/project/actions/runs/42) ' +
+    `for the same Git tree \`${tree}\`.\n`);
 });
 
 test('only regular main pushes in CI look for prior runs', async () => {
