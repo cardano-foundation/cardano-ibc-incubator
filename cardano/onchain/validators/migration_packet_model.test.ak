@@ -543,15 +543,19 @@ fn run(
 
 test prop_migration_packet_event_log_model(
   history via fuzz.tuple4(
-    fuzz.list_between(fuzz.int_between(0, 999), 0, 12),
-    fuzz.list_between(fuzz.int_between(0, 999), 0, 12),
+    fuzz.list_between(fuzz.int_between(0, 999), 16, 24),
+    fuzz.int_between(0, 16),
     fuzz.bool(),
     fuzz.bool(),
   ),
 ) {
-  let (before, between, first_timeout, second_timeout) = history
+  // Preserve the previous 16 to 24 steps, with fresh choices on both sides
+  // of the first handover instead of replaying the prefix backwards.
+  let (choices, split, first_timeout, second_timeout) = history
+  let before = list.take(choices, split)
+  let between = list.drop(choices, split)
   let result = run(before, between, first_timeout, second_timeout)
-  if list.length(before) <= 6 {
+  if list.length(before) < 8 {
     fuzz.label(@"fuzz.model.migration.early_handover")
   } else {
     fuzz.label(@"fuzz.model.migration.late_handover")
