@@ -106,7 +106,7 @@ def main():
         if report.exists():
             report = evidence / f'{transaction}.{uuid.uuid4().hex}.measurement.json'
         run('measure', ['node', str(ROOT / 'scripts/ci/aiken-contract-migration/measure-migration-transaction.cjs'),
-                        str(runtime), transaction, str(report)])
+                        str(runtime), transaction, str(report), '0', str(artifacts)])
         measurement = json.loads(report.read_text())
         executions = measurement['executions']
         if len(executions) != 1 or executions[0]['tag'] != 0:

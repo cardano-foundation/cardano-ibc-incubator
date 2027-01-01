@@ -343,6 +343,17 @@ class RehearsalEvidence(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 rehearsal.counterparty_needs_update(wrong, '2278')
 
+    def test_settlement_waits_for_a_proof_at_or_after_activation(self):
+        ready = {'status': 'ready', 'proofHeight': '999'}
+        self.assertTrue(rehearsal.gateway_proof_ready(ready))
+        self.assertFalse(rehearsal.gateway_proof_ready(ready, 1000))
+        self.assertFalse(rehearsal.gateway_proof_ready({'status': 'not_ready', 'proofHeight': '1001'}, 1000))
+        for height in [None, '', 'invalid', '1000.5']:
+            with self.subTest(height=height):
+                self.assertFalse(rehearsal.gateway_proof_ready({**ready, 'proofHeight': height}, 1000))
+        for height in ['1000', '1001']:
+            self.assertTrue(rehearsal.gateway_proof_ready({**ready, 'proofHeight': height}, 1000))
+
     def test_old_packet_proof_must_follow_the_selected_activation(self):
         message = {'proofHeight': '1744', 'packetMessageVerified': True, 'transactionHash': 'a' * 64, 'messageIndex': 1}
         activation = {'inclusion': {'block': '1633'}}
@@ -359,6 +370,15 @@ class RehearsalEvidence(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'occupied'):
                 rehearsal.preflight_gateway_ports([port])
         rehearsal.preflight_gateway_ports([port])
+
+    def test_gateway_shutdown_waits_for_listener_release(self):
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1', 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            with patch.object(rehearsal.time, 'sleep', side_effect=lambda _: listener.close()) as wait:
+                rehearsal.preflight_gateway_ports([port], wait_seconds=20)
+            wait.assert_called_once()
 
     def test_handover_inventory_must_identify_the_selected_successor(self):
         manifest = Path('/owned/manifest-v2.json')
