@@ -18,6 +18,7 @@ on:
       - cardano/gateway/docker-compose.yml
       - dapps/docker-compose.yml
       - cosmos/cardano-probabilistic-light-client-core/**
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:

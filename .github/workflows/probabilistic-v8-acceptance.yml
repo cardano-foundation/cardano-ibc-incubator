@@ -10,6 +10,7 @@ on:
       - 'caribic/**'
       - 'chains/cosmos/**'
       - '.github/workflows/probabilistic-v8-acceptance.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 jobs:
