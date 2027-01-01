@@ -41,8 +41,8 @@ The ibc-go v10 adapter and shared core are both targeting `v1.0.0`, which requir
 
 ```sh
 GOWORK=off go get \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@f543e507f5ae \
-  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@f543e507f5ae
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-v10@215c50ec5d99 \
+  github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-core@215c50ec5d99
 ```
 
 Pin both modules. At this revision the adapter builds inside the repository through a local `replace` directive. Go ignores that directive in a consuming application and the adapter's declared core dependency predates the verification APIs it uses.

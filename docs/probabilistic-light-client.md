@@ -279,7 +279,7 @@ Gateway collects the stake table, nonce accumulators, registrations, recent prod
 2. Hermes submits `MsgCreateClient` with a commitment to that plan. It requests one import at a time through `QueryNewClient`. The host accepts only the next committed batch of eight pages or the final remainder. Another signer can resume the import but cannot reorder or split it.
 3. The final import verifies the Mithril certificate against the imported stake table. Proofs remain unavailable while `bootstrap_pending` is true, even if the client reports `Active`.
 
-Gateway defaults to a 48-hour trusting period and enforces that minimum. Keep `CONSENSUS_HISTORY_CACHE_DIR` across Gateway restarts. The [plan cache](../cardano/gateway/src/query/services/client-initialization.ts) holds up to 64 unexpired plans. Gateway evicts expired plans. If all 64 are still live, it rejects a new checkpoint to preserve unfinished imports. Hermes reads the committed cursor and requests the next import at the same height, even if the node has since pruned that point. Pending clients created with the old import format require fresh initialization.
+Gateway defaults to a 48-hour trusting period and enforces that minimum. Keep `CONSENSUS_HISTORY_CACHE_DIR` across Gateway restarts. The [plan cache](../cardano/gateway/src/query/services/client-initialization.ts) holds up to 64 unexpired plans. Gateway evicts expired plans. If all 64 are still live, it rejects a new checkpoint to preserve unfinished imports. Hermes sends the next sequence number and its on-chain commitment to the Gateway. The commitment identifies the exact import even when two plans start at the same Cardano height. Hermes checks the returned bytes before signing.
 
 #### Replacing an unfinished client
 
@@ -574,7 +574,9 @@ Rehearse on a copy of the host database at one height. Record the client status,
 
 Wire `WithGenesisStores` as shown for [v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#integration) or [v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#integration). Keep the existing mounts. Only a first installation needs `StoreUpgrades.Added`. The app module registers the migration and declares `ConsensusVersion() = 3`. Have the scheduled SDK upgrade handler call `ModuleManager.RunMigrations` with the persisted version map and return its result. Setting the version to `3` by hand skips the migration.
 
-Pause relaying for the upgrade and deploy the matching Gateway and Hermes. Repeat both queries after restart and confirm version `3`. Compare the recorded state and resume relaying on the same route. Restart unfinished observation uploads. A pending bootstrap keeps its original import plan. An unfinished substitute recovery requires fresh governance approval.
+Pause relaying for the upgrade and deploy the matching Gateway and Hermes. Repeat both queries after restart and confirm version `3`. Compare the recorded state and resume relaying on the same route. Restart unfinished observation uploads. An unfinished substitute recovery requires fresh governance approval.
+
+If a client is still initializing, keep the original Gateway volume mounted at the same `CONSENSUS_HISTORY_CACHE_DIR` path. The upgraded Gateway can read a version `2` plan from `client-initialization/` to resume that client. New clients use `client-initialization/v3/`. If the original plan is lost and the Gateway cannot reproduce the committed imports, [replace the unfinished client](#replacing-an-unfinished-client).
 
 The migration leaves pre-snapshot clients with version `0` unsupported and unchanged. Use a fresh test database if you ran the earlier experimental version `3` build at `6df655416ffe`. That build used a different checkpoint hash context and cannot run the version `2` migration.
 
