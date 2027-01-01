@@ -21,6 +21,34 @@ const mutations = [
     };
   }),
   {
+    name: 'client-update-height', file: 'lib/ibc/client/ics-007-tendermint-client/client_datum.ak',
+    before: '      height.compare(header_height, input_state.latest_height) == Greater,',
+    after: '      True,',
+    tests: ['prop_client_update_accepts_adjacent', 'prop_client_update_rejects_historical_height'],
+    kills: ['prop_client_update_rejects_historical_height'],
+  },
+  {
+    name: 'send-lane-routing', file: 'lib/ibc/apps/transfer/packet_accounting.ak',
+    before: 'if packet.sequence % old.lane_count == old.lane {',
+    after: 'if packet.sequence % old.lane_count == old.lane || True {',
+    tests: ['batch_sends_conserve_balances_across_lanes'],
+    kills: ['batch_sends_conserve_balances_across_lanes'],
+  },
+  {
+    name: 'settlement-zero-reservation', file: 'lib/ibc/apps/transfer/packet_accounting.ak',
+    before: 'Reject { .. } -> list.length(old.commitments) > 1',
+    after: 'Reject { .. } -> list.length(old.commitments) > 0',
+    tests: ['settlements_restore_only_refunded_packets'],
+    kills: ['settlements_restore_only_refunded_packets'],
+  },
+  {
+    name: 'lane-balance-capacity', file: 'lib/ibc/core/ics-004/packet_balances.ak',
+    before: 'list.length(balances) <= max_entries',
+    after: 'list.length(balances) < max_entries',
+    tests: ['sorted_updates_match_reference'],
+    kills: ['sorted_updates_match_reference'],
+  },
+  {
     name: 'registered-client-script', file: 'lib/ibc/utils/validator_utils.ak',
     before: '    registration.spend_validator == "" || output.address.payment_credential == Script(',
     after: '    (registration.spend_validator == "" || True) || output.address.payment_credential == Script(',
