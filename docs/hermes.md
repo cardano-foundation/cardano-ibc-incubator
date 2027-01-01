@@ -41,6 +41,14 @@ If the Gateway reports `VOUCHER_UNREGISTERED`, Hermes defers that receive
 and retries it while other packets proceed. Its signing policy also rejects
 a packet transaction that would create a reference NFT.
 
+## Packet execution
+
+Set `mode.packets.enabled = true` to execute funded requests. The Cardano chain’s `packet_filter` selects eligible channels. Subscribing to events alone leaves execution disabled.
+
+By default `packet_executor_concurrency = 4` allows four channels to make progress independently. Each channel has at most one batch in flight and each send transaction includes at most two requests. Set concurrency to `1` for serial execution. Higher concurrency needs separate fee and collateral inputs. Shared wallet or initialization inputs can still cause retries.
+
+Idle and failed attempts back off for five seconds. If submission times out, Hermes retains the signed transaction and checks whether it landed before building another batch on that channel.
+
 ## Connect to a remote Gateway
 
 Hermes allows plaintext connections only on loopback. Use `https://` for a remote Gateway. If it uses a private certificate authority, set `gateway_tls_ca_file` to the CA certificate. For bearer authentication, configure `gateway_auth_token_file` in Hermes and `GRPC_AUTH_TOKEN_FILE` in the Gateway with files containing the same token. See [Securing the Hermes gRPC connection](../cardano/gateway/README.md#securing-the-hermes-grpc-connection).

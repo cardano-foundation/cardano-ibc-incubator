@@ -1,8 +1,8 @@
 # Cardano commitment codec
 
-HostState authenticates the bytes of each IBC leaf. The sparse tree hashes those
-bytes before Go compares their meaning with the value expected by ibc-go. An
-equivalent decoded value never permits a different root.
+The [proof path](engineering-overview.md#keeping-independent-implementations-consistent)
+determines which root and encoding to use. Go verifies the original leaf bytes
+against that root before comparing their meaning with the value expected by `ibc-go`.
 
 The frozen Aiken encoders live in `ibc/implementation/commitment_codec.ak`.
 Shared Go readers and comparisons live in
@@ -94,10 +94,15 @@ also has `Flushing = 5` and `FlushComplete = 6`. Ordering is `None = 0`,
 `Unordered = 1` and `Ordered = 2`. Boolean values are `False = 0` and `True = 1`.
 Their CBOR tags are 121 plus the constructor index.
 
-Packet commitments and acknowledgements encode the underlying bytes as a CBOR
-byte string. A packet receipt is the empty byte string `0x40`. Sequence leaves
-are CBOR unsigned integers. Absence is the empty leaf value, which differs from
-the nonempty encoding `0x40` of an existing receipt.
+For packet records in `HostState`, the [Aiken validator](../cardano/onchain/lib/ibc/implementation/host_state_stt.ak)
+encodes commitments and acknowledgement hashes as CBOR byte strings.
+A receipt is the CBOR encoding of an empty byte string (`0x40`).
+Sequence leaves are CBOR unsigned integers.
+
+[ICS-20 packet lanes](../cardano/onchain/lib/ibc/core/ics-004/packet_lane_datum.ak)
+commit the raw packet commitment and acknowledgement hash. A receipt is the
+single byte `0x01`. The [Gateway](../packages/cardano-ibc-tx-builder-runtime/src/packetLaneHistory.ts)
+replays those same bytes. Both trees distinguish a receipt from an absent leaf.
 
 ## Protected source records
 
@@ -176,15 +181,17 @@ Consensus fields compare exactly. Connection versions compare in record order
 and their feature arrays compare as unordered collections without changing the
 caller's value. Channel connection hops compare in order. The historical
 five-field channel omits `upgrade_sequence`, so an expected nonzero value is
-rejected. The six-field channel compares the sequence exactly. Packet bytes
-compare after CBOR decoding. `nextSequenceRecv` compares with ibc-go's eight-byte
-big-endian counter.
+rejected. The six-field channel compares the sequence exactly.
+
+For packet proofs under `HostState`, Go compares the bytes after CBOR decoding. For [lane proofs](../cosmos/cardano-probabilistic-light-client-core/packet_lanes.go)
+it compares the raw bytes. `nextSequenceRecv` compares with the eight-byte
+big-endian counter supplied by `ibc-go`.
 
 The public Go adapters support client, consensus, connection, channel, packet
-commitment, acknowledgement and `nextSequenceRecv` membership. Receipt
-membership remains unsupported because ibc-go expects `0x01`. Port registration
-and the other sequence encodings are specified and tested without introducing
-a new Cosmos membership API. Non-membership remains available for absent keys.
+commitment, acknowledgement and `nextSequenceRecv` membership. The adapters
+reject receipt membership for both trees. Unordered timeouts use receipt
+non-membership. Port registration and the other sequence encodings are
+specified and tested without introducing a new Cosmos membership API.
 Semantic checks also run when the caller supplies bytes equal to the proof's
 value. Equality cannot bypass the supported codec contract.
 
