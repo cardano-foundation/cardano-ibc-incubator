@@ -133,122 +133,116 @@ fn rejects_protected_field_changes(
   }
 }
 
+fn created_client(updated: HostStateDatum) -> HostStateDatum {
+  HostStateDatum {
+    ..updated,
+    state: HostState {
+      ..updated.state,
+      next_client_sequence: updated.state.next_client_sequence + 1,
+    },
+    control: HostStateControl {
+      ..updated.control,
+      live_clients: updated.control.live_clients + 1,
+    },
+  }
+}
+
+fn created_connection(updated: HostStateDatum) -> HostStateDatum {
+  HostStateDatum {
+    ..updated,
+    state: HostState {
+      ..updated.state,
+      next_connection_sequence: updated.state.next_connection_sequence + 1,
+    },
+    control: HostStateControl {
+      ..updated.control,
+      live_connections: updated.control.live_connections + 1,
+    },
+  }
+}
+
+fn created_channel(updated: HostStateDatum) -> HostStateDatum {
+  HostStateDatum {
+    ..updated,
+    state: HostState {
+      ..updated.state,
+      next_channel_sequence: updated.state.next_channel_sequence + 1,
+    },
+    control: HostStateControl {
+      ..updated.control,
+      live_channels: updated.control.live_channels + 1,
+    },
+  }
+}
+
 test sequence_transitions_preserve_protected_fields(seed via fuzz.int()) {
   fuzz.label(@"fuzz.unit.host.state.protected_fields")
   let old = fixture(seed)
   // Root and time can change independently of these field checks. The spending
   // validator separately verifies the root against the operation's witnesses.
-  let updated =
-    HostStateDatum {
-      ..old,
-      state: HostState {
-        ..old.state,
-        version: old.state.version + 1,
-        ibc_state_root: "new root",
-        last_update_time: seed + 100,
-      },
-    }
+  let updated = HostStateDatum {
+    ..old,
+    state: HostState {
+      ..old.state,
+      version: old.state.version + 1,
+      ibc_state_root: "new root",
+      last_update_time: seed + 100,
+    },
+  }
   and {
     rejects_protected_field_changes(old, updated, validate_update_only_root),
     rejects_protected_field_changes(
       old,
-      HostStateDatum {
-        ..updated,
-        state: HostState {
-          ..updated.state,
-          next_client_sequence: old.state.next_client_sequence + 1,
-        },
-        control: HostStateControl {
-          ..updated.control,
-          live_clients: old.control.live_clients + 1,
-        },
-      },
+      created_client(updated),
       validate_create_client,
     ),
     rejects_protected_field_changes(
       old,
-      HostStateDatum {
-        ..updated,
-        state: HostState {
-          ..updated.state,
-          next_connection_sequence: old.state.next_connection_sequence + 1,
-        },
-        control: HostStateControl {
-          ..updated.control,
-          live_connections: old.control.live_connections + 1,
-        },
-      },
+      created_connection(updated),
       validate_create_connection,
     ),
     rejects_protected_field_changes(
       old,
-      HostStateDatum {
-        ..updated,
-        state: HostState {
-          ..updated.state,
-          next_channel_sequence: old.state.next_channel_sequence + 1,
-        },
-        control: HostStateControl {
-          ..updated.control,
-          live_channels: old.control.live_channels + 1,
-        },
-      },
+      created_channel(updated),
       validate_create_channel,
     ),
+  }
+}
+
+fn shutting_down(datum: HostStateDatum, at: Int) -> HostStateDatum {
+  HostStateDatum {
+    ..datum,
+    control: HostStateControl {
+      ..datum.control,
+      shutdown: ShuttingDown { initiated_at: at, grace_period_end: at + 1 },
+    },
   }
 }
 
 test shutdown_permits_root_updates_but_no_creation(seed via fuzz.int()) {
   fuzz.label(@"fuzz.unit.host.state.shutdown")
   let old = fixture(seed)
-  let old =
-    HostStateDatum {
-      ..old,
-      control: HostStateControl {
-        ..old.control,
-        shutdown: ShuttingDown {
-          initiated_at: seed,
-          grace_period_end: seed + 1,
-        },
-      },
-    }
-  let updated =
-    HostStateDatum {
-      ..old,
-      state: HostState { ..old.state, version: old.state.version + 1 },
-    }
+  let updated = HostStateDatum {
+    ..old,
+    state: HostState {
+      ..old.state,
+      version: old.state.version + 1,
+      ibc_state_root: "new root",
+    },
+  }
+  let client = created_client(updated)
+  let connection = created_connection(updated)
+  let channel = created_channel(updated)
+  let stopped = shutting_down(old, seed)
   and {
     validate_update_only_root(old, updated),
-    !validate_create_client(
-      old,
-      HostStateDatum {
-        ..updated,
-        state: HostState {
-          ..updated.state,
-          next_client_sequence: old.state.next_client_sequence + 1,
-        },
-      },
-    ),
-    !validate_create_connection(
-      old,
-      HostStateDatum {
-        ..updated,
-        state: HostState {
-          ..updated.state,
-          next_connection_sequence: old.state.next_connection_sequence + 1,
-        },
-      },
-    ),
-    !validate_create_channel(
-      old,
-      HostStateDatum {
-        ..updated,
-        state: HostState {
-          ..updated.state,
-          next_channel_sequence: old.state.next_channel_sequence + 1,
-        },
-      },
-    ),
+    validate_update_only_root(stopped, shutting_down(updated, seed)),
+    validate_create_client(old, client),
+    !validate_create_client(stopped, shutting_down(client, seed)),
+    validate_create_connection(old, connection),
+    !validate_create_connection(stopped, shutting_down(connection, seed)),
+    validate_create_channel(old, channel),
+    !validate_create_channel(stopped, shutting_down(channel, seed)),
   }
 }
 
