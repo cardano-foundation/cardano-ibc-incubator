@@ -12,9 +12,9 @@
   <a href="#architecture"><img src="https://img.shields.io/badge/Docs-Architecture-6b7280.svg" alt="Docs: Architecture" /></a>
 </p>
 
-This is a work-in-progress implementation of IBC v1 for Cardano. It implements a Cardano-native realization of IBC protocol semantics for interoperability between Cardano and the Cosmos ecosystem. The bridge implements ICS-02 (clients), ICS-03 (connections), ICS-04 (channels and packets), ICS-20 (fungible token transfer), and the proof/path model of ICS-23 and ICS-24, while adapting Cardano to the IBC client model through the experimental `08-cardano-probabilistic` light client. The current light client has explicit observer and settlement-heuristic trust assumptions; it is not equivalent to a Tendermint light client or BFT finality.
+Cardano IBC Incubator adapts [IBC v1](https://github.com/cosmos/ibc) to Cardano’s eUTXO model so Cardano and Cosmos chains can exchange packets and transfer tokens.
 
-The implementation adheres to the [inter-blockchain communication protocol](https://github.com/cosmos/ibc) standards.
+On Cardano, each connection and channel has its own transaction output. A token transfer spends and replaces a separate output that tracks packet state. On Cosmos chains, a custom [probabilistic light client](#trust-model--security-considerations) verifies proofs of Cardano’s IBC state.
 
 > [!CAUTION]
 > *Disclaimer*
