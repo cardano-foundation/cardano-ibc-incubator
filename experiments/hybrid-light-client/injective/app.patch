@@ -1,0 +1,102 @@
+--- a/injective-chain/app/app.go
++++ b/injective-chain/app/app.go
+@@ -28,6 +28,7 @@
+ 	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
+ 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
+ 	cardanoprobabilistic "github.com/InjectiveLabs/injective-core/injective-chain/modules/cardano-probabilistic-light-client"
++	"github.com/InjectiveLabs/injective-core/injective-chain/modules/cardano-probabilistic-light-client/wasmhost"
+ 	"github.com/InjectiveLabs/metrics"
+ 	hyperlanecore "github.com/bcp-innovations/hyperlane-cosmos/x/core"
+ 	hyperlanecorekeeper "github.com/bcp-innovations/hyperlane-cosmos/x/core/keeper"
+@@ -111,6 +112,9 @@
+ 	"github.com/cosmos/ibc-go/modules/capability"
+ 	capabilitykeeper "github.com/cosmos/ibc-go/modules/capability/keeper"
+ 	capabilitytypes "github.com/cosmos/ibc-go/modules/capability/types"
++	ibcwasm "github.com/cosmos/ibc-go/modules/light-clients/08-wasm"
++	wk "github.com/cosmos/ibc-go/modules/light-clients/08-wasm/keeper"
++	wt "github.com/cosmos/ibc-go/modules/light-clients/08-wasm/types"
+ 	ica "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts"
+ 	icacontrollertypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/controller/types"
+ 	icahost "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/host"
+@@ -239,6 +243,7 @@
+ 		slashing.AppModuleBasic{},
+ 		ibc.AppModuleBasic{},
+ 		ibctm.AppModuleBasic{},
++		ibcwasm.AppModuleBasic{},
+ 		cardanoprobabilistic.AppModuleBasic{},
+ 		ica.AppModuleBasic{},
+ 		ibcfee.AppModuleBasic{},
+@@ -359,6 +364,7 @@
+ 	DowntimeDetectorKeeper *downtimedetector.Keeper
+ 
+ 	// ibc keepers
++	IBCWasmKeeper       wk.Keeper
+ 	IBCKeeper           *ibckeeper.Keeper // IBC Keeper must be a pointer in the app, so we can SetRouter on it correctly
+ 	IBCFeeKeeper        ibcfeekeeper.Keeper
+ 	ICAHostKeeper       icahostkeeper.Keeper
+@@ -474,6 +480,8 @@
+ 			Hooks: liveTracer.Hooks,
+ 		})
+ 	}
++
++	var startup admissionHeader
+ 
+ 	// use Injective's custom AnteHandler
+ 	skipAnteHandlers := cast.ToBool(appOpts.Get("SkipAnteHandlers"))
+@@ -499,7 +507,7 @@
+ 				sdk.MsgTypeURL(&evmtypes.MsgEthereumTx{}),
+ 			},
+ 		})
+-		app.SetAnteHandler(anteHandler)
++		app.SetAnteHandler(startup.wrap(anteHandler))
+ 		// Set the ante handler on the lanes.
+ 		opt := []skipbase.LaneOption{
+ 			skipbase.WithAnteHandler(app.AnteHandler()),
+@@ -546,6 +554,9 @@
+ 		if err := app.LoadLatestVersion(); err != nil {
+ 			panic(err)
+ 		}
++		if err := startup.load(app); err != nil {
++			panic(err)
++		}
+ 	}
+ 
+ 	// Applications that wish to enforce statically created ScopedKeepers should call `Seal` after creating
+@@ -587,7 +598,7 @@
+ 			// SDK keys
+ 			authtypes.StoreKey, banktypes.StoreKey, stakingtypes.StoreKey,
+ 			minttypes.StoreKey, distrtypes.StoreKey, slashingtypes.StoreKey,
+-			govtypes.StoreKey, paramstypes.StoreKey, ibcexported.StoreKey,
++			govtypes.StoreKey, paramstypes.StoreKey, ibcexported.StoreKey, wt.StoreKey,
+ 			upgradetypes.StoreKey, evidencetypes.StoreKey, ibctransfertypes.StoreKey,
+ 			capabilitytypes.StoreKey, feegrant.StoreKey, authzkeeper.StoreKey,
+ 			icahosttypes.StoreKey, ibcfeetypes.StoreKey, crisistypes.StoreKey,
+@@ -1167,6 +1178,12 @@
+ 		app.UpgradeKeeper,
+ 		app.ScopedIBCKeeper,
+ 		authority,
++	)
++
++	app.IBCWasmKeeper = wk.NewKeeperWithConfig(
++		app.codec, runtime.NewKVStoreService(app.keys[wt.StoreKey]),
++		&app.IBCKeeper.ClientKeeper, authority, wt.DefaultWasmConfig(homePath),
++		app.GRPCQueryRouter(), wk.WithQueryPlugins(&wt.QueryPlugins{Custom: wasmhost.Query}),
+ 	)
+ 
+ 	// Sets authority to x/gov module account to only expect the module account to update params
+@@ -1581,6 +1598,7 @@
+ 		ibctransfer.NewAppModule(app.TransferKeeper),
+ 		ibcfee.NewAppModule(app.IBCFeeKeeper),
+ 		ibctm.NewAppModule(),
++		ibcwasm.NewAppModule(app.IBCWasmKeeper),
+ 		cardanoprobabilistic.NewAppModule().WithStorage(app.AppCodec(), &app.IBCKeeper.ClientKeeper).WithGenesisStores(app.keys["ibc"], func() storetypes.Iterator {
+ 			return app.CommitMultiStore().GetCommitKVStore(cardanoprobabilistic.SharedStoreKey).Iterator(nil, nil)
+ 		}),
+@@ -1709,6 +1727,7 @@
+ 		govtypes.ModuleName,
+ 		minttypes.ModuleName,
+ 		ibcexported.ModuleName,
++		wt.ModuleName,
+ 		cardanoprobabilistic.ModuleName,
+ 		icatypes.ModuleName,
+ 		ibcfeetypes.ModuleName,
