@@ -75,12 +75,14 @@ try {
   cpSync(root, dir, { recursive: true, filter: path => !['build', 'plutus.json'].includes(path.slice(root.length + 1).split('/')[0]) });
   mkdirSync(join(dir, 'build'), { recursive: true });
   symlinkSync(join(root, 'build/packages'), join(dir, 'build/packages'), 'dir');
+  // Compile the unmodified suite once. Each mutant still runs in isolation.
+  const tests = [...new Set(mutations.flatMap(mutation => mutation.tests))];
+  const baseline = run(tests, 'baseline');
+  if (baseline.status !== 0 || baseline.tests.some(t => t.status !== 'pass')) throw new Error('Mutation baseline failed');
   for (const mutation of mutations) {
     const file = join(dir, mutation.file);
     const original = readFileSync(file, 'utf8');
     if (original.split(mutation.before).length !== 2) throw new Error(`Mutation anchor changed: ${mutation.name}`);
-    const baseline = run(mutation.tests, `${mutation.name}.baseline`);
-    if (baseline.status !== 0 || baseline.tests.some(t => t.status !== 'pass')) throw new Error(`Baseline failed: ${mutation.name}`);
     writeFileSync(file, original.replace(mutation.before, mutation.after));
     try {
       const mutant = run(mutation.tests, `${mutation.name}.mutant`);
