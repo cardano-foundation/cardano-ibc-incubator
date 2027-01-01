@@ -8,6 +8,18 @@ import { createHash } from 'node:crypto';
 const root = resolve('cardano/onchain');
 const output = resolve(process.argv[2] ?? 'aiken-mutations.json');
 const mutations = [
+  ...['clients', 'connections', 'channels'].map(field => {
+    const before = `        live_${field}: old.control.live_${field} + 1,
+      },
+    ),
+    old.control.shutdown |> is_active,`;
+    return {
+      name: `shutdown-create-${field}`, file: 'lib/ibc/core/ics-025-handler-interface/host_state.ak',
+      before, after: before.replace('old.control.shutdown |> is_active', 'True'),
+      tests: ['shutdown_permits_root_updates_but_no_creation'],
+      kills: ['shutdown_permits_root_updates_but_no_creation'],
+    };
+  }),
   {
     name: 'registered-client-script', file: 'lib/ibc/utils/validator_utils.ak',
     before: '    registration.spend_validator == "" || output.address.payment_credential == Script(',
