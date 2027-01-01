@@ -33,6 +33,46 @@ jobs:
     with:
       workflow: .github/workflows/ci.yml
 
+  # A green workflow can include skipped jobs. Record only groups that
+  # actually passed on GitHub's PR merge commit, including matrix results.
+  tested-tree:
+    name: Record tested tree
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.docs-update.outputs.run_jobs == 'true' && !startsWith(github.head_ref, 'docs/') }}
+    needs: [docs-update, repo-invariants, quality-ratchets, gateway, client-initialization,
+       proto-types, typescript-packages, go, mithril-verifier-builds, light-client-parity,
+       rust, hermes-relayer, aiken-changes, aiken]
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tested PR ${{ github.event.number }} at ${{ github.sha }}
+        run: echo "PR merge commit $GITHUB_SHA"
+      - name: Passed common
+        if: >-
+          always() && needs.repo-invariants.result == 'success' && needs.quality-ratchets.result == 'success' &&
+          needs.proto-types.result == 'success' && needs.typescript-packages.result == 'success' &&
+          needs.go.result == 'success' && needs.mithril-verifier-builds.result == 'success' &&
+          needs.light-client-parity.result == 'success' && needs.rust.result == 'success'
+        run: echo 'Repository, TypeScript, Go and Rust checks passed.'
+      - name: Passed hermes
+        if: ${{ always() && needs.gateway.result == 'success' && needs.client-initialization.result == 'success' && needs.hermes-relayer.result == 'success' }}
+        run: echo 'Gateway, client initialization and Hermes checks passed.'
+      - name: Passed validators
+        if: ${{ always() && needs.aiken.result == 'success' && needs.aiken-changes.outputs.aiken_changed == 'true' }}
+        run: echo 'Blueprint and transaction budgets passed.'
+      - name: Passed fuzz
+        if: ${{ always() && needs.aiken.result == 'success' && needs.aiken-changes.outputs.aiken_fuzz_changed == 'true' }}
+        run: echo 'Smoke, generated properties and mutations passed.'
+      - name: Passed offchain
+        if: ${{ always() && needs.aiken.result == 'success' && needs.aiken-changes.outputs.offchain_changed == 'true' }}
+        run: echo 'Offchain checks passed.'
+      - name: Passed migration
+        if: ${{ always() && needs.aiken.result == 'success' && needs.aiken-changes.outputs.migration_changed == 'true' }}
+        run: echo 'Migration checks passed.'
+      - name: Passed funds
+        if: ${{ always() && needs.aiken.result == 'success' && needs.aiken-changes.outputs.funds_changed == 'true' }}
+        run: echo 'Compiled funds checks passed.'
+
   populated-migration:
     if: ${{ needs.docs-update.outputs.run_jobs == 'true' && github.event_name == 'workflow_dispatch' && inputs.populated_migration }}
     needs: docs-update
@@ -67,11 +107,14 @@ jobs:
       - name: Detect Hermes changes
         id: hermes
         env:
+          REUSE_HERMES: ${{ contains(needs.docs-update.outputs.reused, 'hermes') }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           changed=true
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]] &&
+          if [[ "$REUSE_HERMES" == true ]]; then
+            changed=false
+          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]] &&
              git diff --quiet --ignore-submodules=none --no-ext-diff \
                "${PR_BASE_SHA}...${PR_HEAD_SHA}" -- \
                relayer .gitmodules .github/workflows/ci.yml \
@@ -110,6 +153,7 @@ jobs:
       - name: Detect Aiken-relevant changes
         id: detect
         env:
+          REUSED: ${{ needs.docs-update.outputs.reused }}
           EVENT_ACTION: ${{ github.event.action }}
           EVENT_AFTER_SHA: ${{ github.event.after }}
           EVENT_BEFORE_SHA: ${{ github.event.before }}
@@ -146,8 +190,15 @@ jobs:
           }
 
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            set_outputs true true true
-            echo "Running Aiken jobs for non-PR event ${{ github.event_name }}."
+            # Empty or missing evidence leaves every suite enabled. The static
+            # check is also a prerequisite for any fresh fuzz run.
+            required() {
+              if [[ ",$REUSED," == *",$1,"* ]]; then echo false; else echo true; fi
+            }
+            validators=$(required validators)
+            fuzz=$(required fuzz)
+            set_outputs "$validators" "$fuzz" true "$fuzz" \
+              "$(required offchain)" "$(required migration)" "$(required funds)"
             exit 0
           fi
 
@@ -366,7 +417,7 @@ jobs:
 
   repo-invariants:
     name: Repository Invariants
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -388,7 +439,7 @@ jobs:
 
   quality-ratchets:
     name: Quality Ratchets
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -416,7 +467,7 @@ jobs:
 
   gateway:
     name: Cardano Gateway
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'hermes') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -715,7 +766,7 @@ jobs:
 
   client-initialization:
     name: Client creation (${{ matrix.adapter }})
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'hermes') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: [docs-update, gateway]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -742,7 +793,7 @@ jobs:
 
   proto-types:
     name: Proto Types
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -769,7 +820,7 @@ jobs:
 
   typescript-packages:
     name: TypeScript Packages
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1273,6 +1324,7 @@ jobs:
     steps:
       - name: Check shard status
         env:
+          REUSE_VALIDATORS: ${{ contains(needs.docs-update.outputs.reused, 'validators') }}
           AIKEN_CHANGED: ${{ needs.aiken-changes.outputs.aiken_changed }}
           AIKEN_FILES_CHANGED: ${{ needs.aiken-changes.outputs.aiken_files_changed }}
           AIKEN_PR_CHANGED: ${{ needs.aiken-changes.outputs.aiken_pr_changed }}
@@ -1321,7 +1373,7 @@ jobs:
             : [
                 'aiken-changes',
                 ...(process.env.AIKEN_FILES_CHANGED === 'true' ? ['aiken-static'] : []),
-                'generated-artifacts',
+                ...(process.env.REUSE_VALIDATORS === 'true' ? [] : ['generated-artifacts']),
               ];
           if (process.env.AIKEN_FUZZ_CHANGED === 'true') {
             required.push('aiken-static', 'aiken-smoke', 'aiken-fuzz', 'aiken-mutations');
@@ -1469,7 +1521,7 @@ jobs:
 
   generated-artifacts:
     name: Generated Artifacts
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'validators') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: [docs-update, aiken-changes]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1547,7 +1599,7 @@ jobs:
 
   go:
     name: Go (${{ matrix.module.name }})
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1698,7 +1750,7 @@ jobs:
   # the mithril-stm reference vectors and mainnet certificates.
   mithril-verifier-builds:
     name: Mithril verifier (${{ matrix.runner }}, ${{ matrix.blst }})
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -1773,7 +1825,7 @@ jobs:
 
   light-client-parity:
     name: Light Client Parity
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1801,7 +1853,7 @@ jobs:
 
   rust:
     name: Rust
-    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
+    if: ${{ needs.docs-update.outputs.run_jobs == 'true' && !contains(needs.docs-update.outputs.reused, 'common') && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'docs/')) }}
     needs: docs-update
     runs-on: ubuntu-latest
     timeout-minutes: 30

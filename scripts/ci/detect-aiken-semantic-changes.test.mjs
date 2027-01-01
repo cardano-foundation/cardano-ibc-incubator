@@ -121,6 +121,12 @@ test('aggregate requires budgets without fuzz and rejects failed required jobs',
   const disabled = Object.fromEntries(Object.keys(suites).map((flag) => [flag, 'false']));
   const skipped = Object.fromEntries(Object.values(suites).flat().map((job) => [job, 'skipped']));
   assert.doesNotThrow(() => run(false, skipped, 'false', 'true', disabled));
+  const reused = { ...skipped, 'aiken-static': 'skipped', 'tx-budgets': 'skipped', 'generated-artifacts': 'skipped' };
+  assert.throws(() => run(false, reused, 'false', 'true', disabled));
+  const covered = { ...disabled, REUSE_VALIDATORS: 'true' };
+  assert.doesNotThrow(() => run(false, reused, 'false', 'true', covered));
+  assert.throws(() => run(true, reused, 'false', 'true', covered));
+  assert.doesNotThrow(() => run(true, { ...reused, 'aiken-static': 'success' }, 'false', 'true', covered));
   for (const [flag, jobs] of Object.entries(suites)) {
     for (const value of ['', 'invalid']) {
       assert.throws(() => run(false, skipped, 'false', 'true', { ...disabled, [flag]: value }));

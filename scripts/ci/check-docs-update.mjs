@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { reusableChecks } from './check-merged-tree.mjs';
 
 export function onlyMarkdownChanged(repo, before, after) {
   const git = (...args) => new TextDecoder('utf-8', { fatal: true }).decode(
@@ -73,16 +74,20 @@ export async function checkDocsUpdate({ eventName, event, workflow, repo = proce
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const decision = await checkDocsUpdate({
+  const options = {
     eventName: process.env.GITHUB_EVENT_NAME,
     event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')),
     workflow: process.env.WORKFLOW_PATH,
+    summaryPath: process.env.GITHUB_STEP_SUMMARY,
     api: async (path, parameters) => {
       const args = ['api', '--method', 'GET', `repos/${process.env.GITHUB_REPOSITORY}/${path}`, '--paginate', '--slurp'];
       for (const [key, value] of Object.entries(parameters)) args.push('-f', `${key}=${value}`);
-      return JSON.parse(execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+      return JSON.parse(execFileSync('gh', args, { encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 }));
     },
-  });
-  console.log(decision.reason);
-  appendFileSync(process.env.GITHUB_OUTPUT, `run_jobs=${decision.runJobs}\n`);
+  };
+  const decision = await checkDocsUpdate(options);
+  const reused = await reusableChecks(options);
+  if (options.eventName === 'pull_request') console.log(decision.reason);
+  else if (!reused.length) console.log('Scheduling all checks.');
+  appendFileSync(process.env.GITHUB_OUTPUT, `run_jobs=${decision.runJobs}\nreused=${reused.join(',')}\n`);
 }

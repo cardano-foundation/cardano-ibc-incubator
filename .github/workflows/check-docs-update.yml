@@ -9,11 +9,11 @@ on:
     outputs:
       run_jobs:
         value: ${{ jobs.check.outputs.run_jobs }}
+      reused:
+        value: ${{ jobs.check.outputs.reused }}
 
-permissions:
-  contents: read
-  actions: read
-
+# Inherit the caller's read-only token. Only CI needs pull-requests: read
+# to identify the PR associated with a push to main.
 jobs:
   check:
     name: Check documentation update
@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_jobs: ${{ steps.classify.outputs.run_jobs }}
+      reused: ${{ steps.classify.outputs.reused }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -30,7 +31,7 @@ jobs:
         with:
           node-version: 22
       - name: Test documentation gate
-        run: node --test scripts/ci/check-docs-update.test.mjs
+        run: node --test scripts/ci/check-docs-update.test.mjs scripts/ci/check-merged-tree.test.mjs
       - name: Check whether previous workflow results can be reused
         id: classify
         env:
