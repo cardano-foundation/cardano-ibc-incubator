@@ -499,14 +499,18 @@ fn migrate(model: Model) -> Model {
 
 // Identify old packets explicitly: random choices cannot accidentally satisfy
 // post-handover coverage by settling only traffic created after the handover.
-fn handover_with_old_claims(model: Model) -> Model {
+fn handover_with_old_claims(model: Model, timeout_first: Bool) -> Model {
   let pending = packet_step(packet_step(packet_step(model, 20), 25), 13)
   expect [timeout_claim, ack_claim, ..] = pending.sent
   expect [receipt, ..] = pending.received
   let moved = migrate(pending)
-  let after_ack = settle(moved, ack_claim, False)
-  let after_timeout = settle(after_ack, timeout_claim, True)
-  let after_prune = prune(after_timeout, receipt)
+  let settled =
+    if timeout_first {
+      settle(settle(moved, timeout_claim, True), ack_claim, False)
+    } else {
+      settle(settle(moved, ack_claim, False), timeout_claim, True)
+    }
+  let after_prune = prune(settled, receipt)
   expect after_prune.ack_count == model.ack_count + 1
   expect after_prune.timeout_count == model.timeout_count + 1
   expect after_prune.prune_count == model.prune_count + 1
@@ -516,26 +520,52 @@ fn handover_with_old_claims(model: Model) -> Model {
   after_prune
 }
 
-fn run(choices: List<Int>) -> Model {
+fn run(
+  before: List<Int>,
+  between: List<Int>,
+  first_timeout: Bool,
+  second_timeout: Bool,
+) -> Model {
   // Two authenticated channel moves, assuming separately tested activation.
   // Every run exercises old ack/timeout/prune transitions after both moves.
-  let prefix = list.foldl(choices, initial(), fn(c, m) { packet_step(m, c) })
+  let prefix = list.foldl(before, initial(), fn(c, m) { packet_step(m, c) })
   let middle =
     list.foldl(
-      list.reverse(choices),
-      handover_with_old_claims(prefix),
+      between,
+      handover_with_old_claims(prefix, first_timeout),
       fn(c, m) { packet_step(m, c) },
     )
-  let final = handover_with_old_claims(middle)
+  let final = handover_with_old_claims(middle, second_timeout)
   expect
     final.ack_count >= 2 && final.timeout_count >= 2 && final.prune_count >= 2
   final
 }
 
 test prop_migration_packet_event_log_model(
-  choices via fuzz.list_between(fuzz.int_between(0, 999), 8, 12),
+  history via fuzz.tuple4(
+    fuzz.list_between(fuzz.int_between(0, 999), 0, 12),
+    fuzz.list_between(fuzz.int_between(0, 999), 0, 12),
+    fuzz.bool(),
+    fuzz.bool(),
+  ),
 ) {
-  let result = run(choices)
+  let (before, between, first_timeout, second_timeout) = history
+  let result = run(before, between, first_timeout, second_timeout)
+  if list.length(before) <= 6 {
+    fuzz.label(@"fuzz.model.migration.early_handover")
+  } else {
+    fuzz.label(@"fuzz.model.migration.late_handover")
+  }
+  if first_timeout {
+    fuzz.label(@"fuzz.model.migration.timeout_first")
+  } else {
+    fuzz.label(@"fuzz.model.migration.ack_first")
+  }
+  if first_timeout != second_timeout {
+    fuzz.label(@"fuzz.model.migration.changed_order")
+  } else {
+    fuzz.label(@"fuzz.model.migration.same_order")
+  }
   // Labels count completed histories, never repeated operations within one
   // history. The fixed handovers guarantee these scenarios; they do not attest
   // to random generator diversity. Each count follows accepted datum/kernel
@@ -559,7 +589,8 @@ test prop_migration_packet_event_log_model(
 }
 
 test migration_packet_event_log_regression_462() {
-  run([462, 611, 737, 408, 631, 614, 629, 632, 10, 998]).generation == 3
+  let choices = [462, 611, 737, 408, 631, 614, 629, 632, 10, 998]
+  run(choices, list.reverse(choices), False, False).generation == 3
 }
 
 fn retained_claims() -> Model {

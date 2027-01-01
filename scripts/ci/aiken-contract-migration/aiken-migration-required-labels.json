@@ -11,5 +11,15 @@
     "fuzz.model.migration.old-timeout-after-handover",
     "fuzz.model.migration.old-receipt-pruned-after-handover",
     "fuzz.model.migration.authenticated-channel-handover"
-  ]
+  ],
+  "distributions": {
+    "prop_migration_packet_event_log_model": {
+      "fuzz.model.migration.early_handover": 1500,
+      "fuzz.model.migration.late_handover": 1500,
+      "fuzz.model.migration.timeout_first": 1500,
+      "fuzz.model.migration.ack_first": 1500,
+      "fuzz.model.migration.changed_order": 1500,
+      "fuzz.model.migration.same_order": 1500
+    }
+  }
 }
