@@ -131,6 +131,20 @@ describe('QueryService queryEvents', () => {
       eventsRpc = (definition['ibc.cardano.v1.Query'] as ServiceDefinition).Events;
     });
 
+    it('returns the indexed tip for the Hermes startup cursor without reading historical blocks', async () => {
+      const maxUint64 = (1n << 64n) - 1n;
+      const wire = eventsRpc.requestSerialize({ since_height: maxUint64.toString() });
+      const request = eventsRpc.requestDeserialize(wire) as Parameters<QueryService['queryEvents']>[0];
+      const read = jest.spyOn(service, 'queryBlockResults');
+
+      await expect(service.queryEvents(request)).resolves.toEqual({
+        current_height: 7n,
+        scanned_to_height: 7n,
+        events: [],
+      });
+      expect(read).not.toHaveBeenCalled();
+    });
+
     it.each([
       { label: 'omitted proto3 zero', wireHex: '', firstHeight: 1n },
       { label: 'explicit wire zero', wireHex: '0800', firstHeight: 1n },
