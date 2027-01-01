@@ -18,7 +18,6 @@ use ibc/client/ics_007_tendermint_client/header.{Header}
 use ibc/client/ics_007_tendermint_client/height.{Height}
 use ibc/client/ics_007_tendermint_client/types/unchecked_rational
 use ibc/core/ics_023_vector_commitments/merkle
-use ibc/testing/fuzz_dsl
 
 const mock_chain_id = "localosmosis-0"
 
@@ -145,14 +144,6 @@ fn get_mock_client_datum(latest_height: Height) -> ClientDatum {
   }
 }
 
-fn positive_seed(seed: Int) -> Int {
-  if seed < 0 {
-    -seed
-  } else {
-    seed
-  }
-}
-
 test initialization_rejects_extra_and_duplicate_metadata() fail {
   let input = get_mock_client_datum(height.new_height(0, 99))
   let invalid =
@@ -226,177 +217,102 @@ test update_does_not_copy_old_processing_metadata() {
   }
 }
 
-fn fuzz_height(seed: Int, offset: Int) -> Height {
-  Height {
-    revision_number: 0,
-    revision_height: positive_seed(seed % 30) + offset,
+fn proposed_update(input: ClientDatum, block: Header) -> ClientDatum {
+  let latest_height = header.get_height(block)
+  ClientDatum {
+    ..input,
+    state: ClientDatumState {
+      client_state: ClientState { ..input.state.client_state, latest_height },
+      consensus_states: [Pair(latest_height, header.consensus_state(block))],
+      processed_times: [Pair(latest_height, 0)],
+      processed_heights: [Pair(latest_height, 0)],
+    },
   }
 }
 
-test prop_client_update_accepts_adjacent(seed via fuzz.int()) {
+fn forward_update(start: Int, gap: Int) -> Bool {
+  let input = get_mock_client_datum(height.new_height(0, start))
+  let block = get_mock_header(height.new_height(0, start + gap))
+  client_datum.update_state(input, proposed_update(input, block), block, 0)
+}
+
+test prop_client_update_accepts_adjacent(
+  start via fuzz.int_between(1, 1000000000),
+) {
   fuzz.label(@"fuzz.unit.client.update.valid_adjacent")
-
-  let input_height = fuzz_height(seed, 2)
-  let header_height =
-    Height { ..input_height, revision_height: input_height.revision_height + 1 }
-  let input_client_datum = get_mock_client_datum(input_height)
-  let mock_header = get_mock_header(header_height)
-  let output_client_datum =
-    ClientDatum {
-      ..input_client_datum,
-      state: ClientDatumState {
-        client_state: ClientState {
-          ..input_client_datum.state.client_state,
-          latest_height: header_height,
-        },
-        consensus_states: [
-          Pair(
-            header.get_height(mock_header),
-            header.consensus_state(mock_header),
-          ),
-        ],
-        processed_times: [Pair(header_height, 0)],
-        processed_heights: [Pair(header_height, 0)],
-      },
-    }
-
-  fuzz_dsl.valid_check(
-    "client",
-    "update",
-    "client_datum.update_state",
-    client_datum.update_state(
-      input_client_datum,
-      output_client_datum,
-      mock_header,
-      0,
-    ),
-  )
-    |> fuzz_dsl.assert_valid
+  forward_update(start, 1)
 }
 
-test prop_client_update_accepts_non_adjacent(seed via fuzz.int()) {
+test prop_client_update_accepts_non_adjacent(
+  sample via fuzz.tuple(
+    fuzz.int_between(1, 1000000000),
+    fuzz.either(fuzz.int_between(2, 32), fuzz.int_between(33, 1000000)),
+  ),
+) {
+  let (start, gap) = sample
   fuzz.label(@"fuzz.unit.client.update.valid_non_adjacent")
-
-  let input_height = fuzz_height(seed, 1)
-  let header_height =
-    Height { ..input_height, revision_height: input_height.revision_height + 2 }
-  let input_client_datum = get_mock_client_datum(input_height)
-  let mock_header = get_mock_header(header_height)
-  let output_client_datum =
-    ClientDatum {
-      ..input_client_datum,
-      state: ClientDatumState {
-        client_state: ClientState {
-          ..input_client_datum.state.client_state,
-          latest_height: header_height,
-        },
-        consensus_states: [
-          Pair(
-            header.get_height(mock_header),
-            header.consensus_state(mock_header),
-          ),
-        ],
-        processed_times: [Pair(header_height, 0)],
-        processed_heights: [Pair(header_height, 0)],
-      },
-    }
-
-  fuzz_dsl.valid_check(
-    "client",
-    "update",
-    "client_datum.update_state",
-    client_datum.update_state(
-      input_client_datum,
-      output_client_datum,
-      mock_header,
-      0,
-    ),
-  )
-    |> fuzz_dsl.assert_valid
+  if gap <= 32 {
+    fuzz.label(@"fuzz.unit.client.update.short_gap")
+  } else {
+    fuzz.label(@"fuzz.unit.client.update.long_gap")
+  }
+  forward_update(start, gap)
 }
 
-test prop_client_update_rejects_historical_height(seed via fuzz.int()) {
+test prop_client_update_rejects_historical_height(
+  sample via fuzz.tuple(
+    fuzz.int_between(2, 1000000000),
+    fuzz.int_between(1, 1000000),
+  ),
+) {
   fuzz.label(@"fuzz.unit.client.update.invalid_historical_height")
-
-  let input_height = fuzz_height(seed, 3)
-  let header_height =
-    Height { ..input_height, revision_height: input_height.revision_height - 1 }
-  let input_client_datum = get_mock_client_datum(input_height)
-  let mock_header = get_mock_header(header_height)
-  let output_client_datum =
-    ClientDatum {
-      ..input_client_datum,
-      state: ClientDatumState {
-        ..input_client_datum.state,
-        consensus_states: [
-          Pair(
-            header.get_height(mock_header),
-            header.consensus_state(mock_header),
-          ),
-        ],
-        processed_times: [Pair(header_height, 0)],
-        processed_heights: [Pair(header_height, 0)],
-      },
-    }
-
-  fuzz_dsl.mutated_check(
-    "client",
-    "update",
-    "historical_height",
-    "client_datum.update_state",
-    client_datum.update_state(
-      input_client_datum,
-      output_client_datum,
-      mock_header,
-      0,
-    ),
-  )
-    |> fuzz_dsl.assert_rejected
+  let (proposed, gap) = sample
+  let block = get_mock_header(height.new_height(0, proposed))
+  let earlier = get_mock_client_datum(height.new_height(0, proposed - 1))
+  let output = proposed_update(earlier, block)
+  // Keep the header and its singleton history identical across all three calls.
+  let equal = get_mock_client_datum(height.new_height(0, proposed))
+  let later = get_mock_client_datum(height.new_height(0, proposed + gap))
+  and {
+    client_datum.update_state(earlier, output, block, 0),
+    !client_datum.update_state(equal, output, block, 0),
+    !client_datum.update_state(later, output, block, 0),
+  }
 }
 
-test prop_client_update_rejects_wrong_consensus_state(seed via fuzz.int()) {
+test prop_client_update_rejects_wrong_consensus_state(
+  sample via fuzz.tuple(
+    fuzz.int_between(1, 1000000000),
+    fuzz.int_between(1, 1000000),
+  ),
+) {
   fuzz.label(@"fuzz.unit.client.update.invalid_wrong_consensus_state")
-
-  let input_height = fuzz_height(seed, 2)
-  let header_height =
-    Height { ..input_height, revision_height: input_height.revision_height + 1 }
-  let input_client_datum = get_mock_client_datum(input_height)
-  let mock_header = get_mock_header(header_height)
-  let wrong_consensus_state =
-    ConsensusState {
-      timestamp: header.consensus_state(mock_header).timestamp + 1,
-      next_validators_hash: expected_next_validators_hash,
-      root: merkle.new_merkle_root(expected_app_hash),
-    }
-  let output_client_datum =
-    ClientDatum {
-      ..input_client_datum,
-      state: ClientDatumState {
-        client_state: ClientState {
-          ..input_client_datum.state.client_state,
-          latest_height: header_height,
-        },
-        consensus_states: [
-          Pair(header.get_height(mock_header), wrong_consensus_state),
-        ],
-        processed_times: [Pair(header_height, 0)],
-        processed_heights: [Pair(header_height, 0)],
+  let (start, gap) = sample
+  let input = get_mock_client_datum(height.new_height(0, start))
+  let block = get_mock_header(height.new_height(0, start + gap))
+  let output = proposed_update(input, block)
+  expect [Pair(key, state)] = output.state.consensus_states
+  expect client_datum.update_state(input, output, block, 0)
+  list.all(
+    [
+      ConsensusState { ..state, timestamp: state.timestamp + 1 },
+      ConsensusState {
+        ..state,
+        next_validators_hash: mock_next_validators_hash,
       },
-    }
-
-  fuzz_dsl.mutated_check(
-    "client",
-    "update",
-    "wrong_consensus_state",
-    "client_datum.update_state",
-    client_datum.update_state(
-      input_client_datum,
-      output_client_datum,
-      mock_header,
-      0,
-    ),
+      ConsensusState { ..state, root: merkle.new_merkle_root(mock_app_hash) },
+    ],
+    fn(changed) {
+      let invalid = ClientDatum {
+        ..output,
+        state: ClientDatumState {
+          ..output.state,
+          consensus_states: [Pair(key, changed)],
+        },
+      }
+      !client_datum.update_state(input, invalid, block, 0)
+    },
   )
-    |> fuzz_dsl.assert_rejected
 }
 
 // Unit test with success case for is_initialized_valid function
