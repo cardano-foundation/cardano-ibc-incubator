@@ -8,4 +8,6 @@ Run `go test ./...` and `go build -o /tmp/light-client-host-boundary .` here, th
 
 The adapters use IBC client, consensus and height interfaces, scoped stores and SDK codecs. Their module entry points take the SDK service configurator to register their own query and message servers. The generated RPC code uses gRPC client, server and unary handler contracts. The prepare-client commands can read input and write output.
 
+The [storage migration](../../cosmos/cardano-probabilistic-light-client-core/state/migration.go) uses `cachekv` to stage writes to the two stores supplied by the host. The SDK gas store cannot call `CacheWrap` directly. The callback shared with genesis restore receives only the byte prefix of one Cardano client and returns an error. Neither change gives the verifier access to the application or other store keys.
+
 Resolved interfaces now include the existing ledger data, CBOR decoder, hash, scoped SDK store and iterator contracts in the permitted shapes. The test aggregator may also use the HTTP response writer. Predeclared `error` is treated as failure data. Concrete dependency structs stay within the approved import boundary. Their internal fields are not recursively expanded.

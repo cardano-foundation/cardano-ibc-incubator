@@ -1,6 +1,6 @@
 # Cardano Probabilistic Light Client Core
 
-Only [snapshot storage version 2](../../docs/probabilistic-light-client.md#snapshot-storage) is supported. Observations use bounded transactions.
+New clients use [snapshot storage version 3](../../docs/probabilistic-light-client.md#snapshot-storage). Observations use bounded transactions.
 
 To install the client in a Cosmos chain, start with the adapter for your chain’s ibc-go version. [ibc-go v8 integration](../cardano-probabilistic-light-client-v8/README.md#integration) · [ibc-go v10 integration](../cardano-probabilistic-light-client-v10/README.md#integration)
 
@@ -22,9 +22,9 @@ Set a positive `max_clock_drift` and authenticate both `latest_checkpoint_slot` 
 
 ## Upgrade an existing client
 
-A compatible host upgrade keeps the original client stores and IDs, connections, channels, escrow and voucher denominations. Test the exact old and new binaries against existing state. Preserve the protobuf type URLs and store keys, verify that the new binary decodes historical state and specify when new verifier rules take effect. Apply any required app migration before normal operation resumes. The adapters support snapshot storage version `2`. Older inline records with `storage_version` set to `0` need a separately audited host migration or new clients and routes. The standard IBC `MsgUpgradeClient` operation is unsupported. See [host-chain software upgrades](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
+Run the [SDK migration from storage version 2 to 3](../../docs/probabilistic-light-client.md#migration-from-storage-version-2-to-3) during the host upgrade. It preserves the client ID, route and retained proof history. The new binary rejects unmigrated clients.
 
-For `v1.0.0`, coordinate the binary upgrade and remove the old host-continuity installer. Each retained, uncertified stake table needs a matching Mithril certificate before the client can use it for updates or proofs. A conflicting certificate freezes the client. If historical certificates are unavailable, recovery requires an authorized, certified substitute. Pending recoveries may need fresh authorization. Recovery can reuse the verified snapshot data in `SharedStoreKey`. [Recovery procedure](../../docs/probabilistic-client-recovery.md) · [Shared-store gas measurements](../../docs/probabilistic-light-client.md#shared-store-gas-measurements)
+For a compatible restart within version `3`, keep the client ID and both the IBC and snapshot stores. [Test the two binaries](../../tests/light-client-partner/) before scheduling a [host upgrade](../../docs/probabilistic-light-client.md#host-chain-software-upgrades).
 
 Verification sessions expire using host block time. Restart an upload if a halt outlasts its remaining session lifetime. The client does not keep a host-wide observation clock.
 
@@ -42,7 +42,7 @@ The existing adapter protobufs remain the wire contract. Run `node scripts/ci/ge
 
 Run `go test ./...` and `go vet ./...` in the core and both adapters. Core regressions cover native verification, immutable pages, receipt conflicts, expiry, recovery and session progress. Adapter tests cover actual IBC creation, signed admission and execution, proof paths, cleanup and authorized recovery. They reject every unsupported storage version. Full trusted checkpoint collections are preparation data only. They cannot be installed as public client or consensus records.
 
-Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. An existing client with retained uncertified stake needs matching certificates before it can serve proofs. A certificate that contradicts a previously accepted table freezes that client. [Upgrade and recovery rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
+Pool identities, VRF bindings and registration ages come from the independent registry. The `v1.0.0` core verifies the bootstrap stake table and each subsequent epoch's table against a Mithril-certified distribution. An uploaded table that differs from the certified root is rejected. A certificate that contradicts a previously accepted table freezes that client. [Mithril verification rules](../../docs/probabilistic-light-client.md#mithril-certified-stake)
 
 ### Go module releases
 
@@ -62,7 +62,7 @@ Hermes stages logical evidence from Gateway against pinned destination checkpoin
 
 Staged activation emits `probabilistic_activation_result` with the session ID, sequence, receipt ID, anchor height and any published consensus height. Hermes binds this result to the submitted operation and the keeper's `update_client` event. Bootstrap steps, rootless activation, proposals, exact activation retries and Mithril certificate updates publish no consensus height. Their module events remain available without becoming synthetic consensus updates. The Hermes CI job runs signed v8 and v10 keeper transactions and passes their committed events through the production WebSocket collector before and after reconnecting.
 
-The logical workload supports 5,376 stake rows, 128 headers and at most 97 block openings. Each opening is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Canonical stake segments prevent valid fragmentation from exhausting the session budget. Exact retries and rejected no-op transitions do not consume another submitter's progress.
+The logical workload supports 5,376 stake rows, 128 headers and at most 97 block openings. Each opening is at most 96 KiB and each header-only witness is at most 1,100 bytes. Execution is split into bounded operations with a target of 900,000 signed bytes and 36 million gas per transaction. Public client records are at most 4 KiB and consensus records at most 1 KiB. Stake uploads and settlement credit each process 1,792 rows per operation except for the final remainder. The client requires these boundaries so a submitter cannot exhaust the session budget by splitting a table into smaller segments. Exact retries and rejected no-op transitions do not consume another submitter's progress.
 
 Updates, proofs and recovery require Mithril-certified stake. An epoch stays pending until its certificate arrives.
 

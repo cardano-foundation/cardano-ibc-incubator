@@ -165,7 +165,7 @@ export interface ClientState {
    */
   latest_checkpoint_pool_production?: PoolProductionHistory;
   /**
-   * Version 2 keeps verification collections in authenticated destination storage.
+   * Version 3 uses dense stake and credit pages in authenticated destination storage.
    */
   storage_version: number;
   verification_generation: bigint;

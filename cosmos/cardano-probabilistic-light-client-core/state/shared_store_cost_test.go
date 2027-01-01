@@ -81,7 +81,7 @@ func TestSharedStoreCostComparison(t *testing.T) {
 				seen[key] = true
 				m := NewSnapshotMap(source, cp.Scope, kind)
 				raw := source.Get(m.key(root.Hash))
-				p, err := decodeSnapshotPage(raw)
+				p, err := decodeSnapshotPage(raw, m.kind)
 				require.NoError(t, err)
 				if p.Children != nil {
 					for _, c := range p.Children {
@@ -130,7 +130,7 @@ func TestSharedStoreCostComparison(t *testing.T) {
 					}
 					raw := src.Get(m.key(p.root.Hash))
 					require.Equal(t, p.root.Hash, m.digest(raw))
-					decoded, err := decodeSnapshotPage(raw)
+					decoded, err := decodeSnapshotPage(raw, m.kind)
 					require.NoError(t, err)
 					copied, err := m.save(decoded)
 					require.NoError(t, err)

@@ -25,7 +25,10 @@ const (
 	ObservationDiscard
 	ObservationCleanup
 )
-const maxObservationRowsPerStep = 128
+
+// Three stake uploads and three credit steps cover the largest supported tables.
+// Hermes must use the same boundary for every non-final stake segment.
+const maxObservationRowsPerStep = 1_792
 const maxObservationBlocksPerStep = 4
 const maxSessionBytes = 16 * 1024
 const observationSessionLifetime = 24 * time.Hour
@@ -307,7 +310,7 @@ func appendObservationStake(store storetypes.KVStore, session *observationSessio
 	}
 	count := uint32(len(rows) / 36)
 	// Table boundaries are fixed by the committed row count. Authentic prefixes
-	// must not turn a 42-step table upload into 5,376 separate transactions.
+	// must not turn a three-step table upload into 5,376 separate transactions.
 	expected := session.TableRows - session.RowsRead
 	if expected > maxObservationRowsPerStep {
 		expected = maxObservationRowsPerStep
@@ -316,6 +319,7 @@ func appendObservationStake(store storetypes.KVStore, session *observationSessio
 		return fmt.Errorf("stake row batch must contain the next %d committed rows", expected)
 	}
 	var changes []SnapshotChange
+	bindings := newBindingReader(store, session.Working.Scope, session.Working.Registry.Mark)
 	for cursor := 0; cursor < len(rows); cursor += 36 {
 		key := rows[cursor : cursor+28]
 		amount := binary.BigEndian.Uint64(rows[cursor+28 : cursor+36])
@@ -331,7 +335,7 @@ func appendObservationStake(store storetypes.KVStore, session *observationSessio
 		if err := session.TableMithril.Append(name, amount); err != nil {
 			return fmt.Errorf("stake rows must follow Mithril's pool ID order: %w", err)
 		}
-		_, found, err := lookupBinding(store, session.Working.Scope, session.Working.Registry.Mark, key)
+		_, found, err := bindings.lookup(key)
 		if err != nil {
 			return err
 		}
@@ -370,12 +374,13 @@ func advanceObservationCredit(store storetypes.KVStore, session *observationSess
 		return fmt.Errorf("credit transition is not ready or already completed")
 	}
 	var changes []SnapshotChange
+	credits := NewSnapshotMap(store, session.Working.Scope, snapshotCredit)
 	n, err := NewSnapshotMap(store, session.Working.Scope, snapshotStake).Visit(session.Working.Stake.Root, session.CreditCursor, maxObservationRowsPerStep, func(key, value []byte) error {
 		if len(value) != 8 {
 			return fmt.Errorf("invalid sealed stake amount")
 		}
 		amount := binary.BigEndian.Uint64(value)
-		old, err := lookupCredit(store, session.Working.Scope, session.Working.Credit, key)
+		old, err := credits.lookupCredit(session.Working.Credit, key)
 		if err != nil {
 			return err
 		}

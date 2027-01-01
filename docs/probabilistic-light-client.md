@@ -194,11 +194,13 @@ Upgrade Gateway and the destination client together. The client rejects raw ledg
 
 ### Snapshot storage
 
-Freezing a client once required rewriting its entire pool history. With 4,000 pools that could exceed the host's transaction gas limit. The [shared store](../cosmos/cardano-probabilistic-light-client-core/state/verification_records.go) now keeps `ClientState` and `ConsensusState` small. The only supported format is `storage_version = 2`. Existing inline records require a separately reviewed host migration or new clients and routes.
+Freezing a client once required rewriting its entire pool history. With 4,000 pools that could exceed the host's transaction gas limit. The [shared store](../cosmos/cardano-probabilistic-light-client-core/state/verification_records.go) now keeps `ClientState` and `ConsensusState` small. New clients use `storage_version = 3`. The [host migration](#migration-from-storage-version-2-to-3) preserves existing checkpoints. The next epoch update writes the denser stake and credit pages.
+
+Storage version `3` reduces the cost of epoch updates. In a local Injective benchmark with 5,376 pools, gas consumption fell by **81%** and the number of required transactions fell by **86%**.
 
 The client stores its verification generation and a checkpoint reference. Each checkpoint records the slot, block hash and nonce accumulators. It references pool registrations, stake, settlement credit, production, certificate counters, settled history and packet state in the host's authenticated store. Module genesis export includes these objects so restart and state sync need no external snapshot service.
 
-Immutable [pages](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_map.go) hold up to 4 KiB each. Page hashes bind the encoding version, record kind and network configuration. An update copies changed pages and shares the rest with older checkpoints. Stake rows store a binary pool ID and a `uint64` amount. The sealed table retains its checked total. Production records carry their epoch so rollover can leave other pools' records untouched.
+Immutable [pages](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_map.go) hold up to 4 KiB each. Page hashes bind the encoding version, record kind and network configuration. An update copies changed pages and shares the rest with older checkpoints. A leaf holds up to 96 stake rows or 60 settlement credit rows. Each operation reuses authenticated pages from its starting checkpoint. Stake rows store a binary pool ID and a `uint64` amount. The sealed table retains its checked total. Production records carry their epoch so rollover can leave other pools' records untouched.
 
 Checkpoints, receipts and unfinished sessions keep their referenced objects alive. Cleanup reclaims unreferenced data in batches. The settled block hash index still grows with committed history.
 
@@ -207,13 +209,13 @@ Checkpoints, receipts and unfinished sessions keep their referenced objects aliv
 An observation can exceed the size or gas budget of one transaction. Gateway assembles it using the production and credit history Hermes queries at the chosen checkpoint. Hermes submits a series of `ObservationChunk` messages through `MsgUpdateClient`.
 
 1. **Begin** pins the checkpoint and policy. A reverse hash chain commits to the ordered stake rows and block evidence. Each append supplies the remaining suffix commitment in `evidence_digest`. The client verifies the segment before saving progress.
-2. **Stake and credit.** For a new table the client checks pool order, uniqueness, row count, total stake and the [Mithril-certified root](#mithril-certified-stake). Each upload contains exactly 128 rows or the final remainder. The client calculates settlement credit in batches.
+2. **Stake and credit.** For a new table the client checks pool order, uniqueness, row count, total stake and the [Mithril-certified root](#mithril-certified-stake). Each upload contains exactly 1,792 rows or the final remainder. The client calculates settlement credit in batches of the same size over the previous table. Two full tables of 5,376 pools require three stake uploads and three credit steps.
 3. **Blocks.** The client authenticates full blocks through the anchor and headers for later descendants. A block upload may supply a shorter authenticated prefix. Large collections of pool certificates continue in separate operations.
 4. **Completion and activation.** Completion checks the observation digest and settlement thresholds and creates an immutable receipt. Only activation installs the anchor state. The client relies on Cardano consensus for ledger validity and does not execute every transaction or Plutus script. Temporary descendants cannot change the saved nonce, production or certificate counters. Uncommitted pages cannot provide packet proofs or serve as another update's base.
 
 #### Session expiry and retries
 
-Any signer can submit the next committed segment. Hermes resumes from the saved cursor and uses the original checkpoint when it rediscovers a pending epoch proposal. Exact retries leave the sequence unchanged. Repeating completion at a new sequence number or continuing finished work fails without consuming another step. Uploads from the older format must restart with the new commitments. Completed checkpoints and receipts remain valid.
+Any signer can submit the next committed segment. Hermes resumes from the saved cursor and uses the original checkpoint when it rediscovers a pending epoch proposal. Exact retries leave the sequence unchanged. Repeating completion at a new sequence number or continuing finished work fails without consuming another step.
 
 A [session](../cosmos/cardano-probabilistic-light-client-core/state/observation_session.go) expires 24 hours after creation in host block time. Retries cannot extend it. After a halt, the first committed block at or after `ExpiresAt` makes the session eligible for `ObservationDiscard` or permissionless cleanup and prevents further uploads. A live session cannot be discarded. The client itself expires at `LatestCheckpointTimestamp + TrustingPeriod` in host time. Only a committed forward checkpoint renews that deadline. Unfinished uploads, historical challenges and failed continuations cannot renew it.
 
@@ -232,15 +234,17 @@ A retained `receipt_id` allows paginated queries for that exact base checkpoint 
 | Pools | 65,536 retained identities and 5,376 rows with nonzero election stake |
 | Observation | 4,096 steps and 128 headers, including at most 96 bridge blocks and one anchor with bodies of up to 96 KiB each |
 | Block upload | Up to four headers per step. Hermes sends one full body per transaction. |
-| Stake, credit and pool certificates | Batches of 128 with a shorter final batch. A body can contain up to 3,072 certificates. |
+| Stake uploads and settlement credit | 1,792 rows per batch with a shorter final batch when needed. |
+| Verification queries | Up to 128 records per page. |
+| Pool certificates | Up to 3,072 per body in batches of up to 128. |
 
 [Verification and maintenance](../cosmos/cardano-probabilistic-light-client-core/state/observation_capacity.go) allow 26 million gas for their own work and reserve 10 million for transaction admission and SDK overhead. Exceeding the work budget leaves the staged changes unapplied. [Mithril bootstrap completion](#mithril-verification-gas) uses the host meter. The 26 million figure is a benchmark for that step. The 36 million simulation target requests 64.8 million gas with the public profile's `1.8` multiplier. Signed transactions target 900,000 bytes under the measured one-million-byte relayer setting.
 
-A certified stake table above 5,376 rows prevents the client from advancing through that epoch. The largest certified table measured over mainnet epochs 533 to 670 contained [2,792 rows](https://aggregator.release-mainnet.api.mithril.network/aggregator/artifact/cardano-stake-distribution/epoch/533). In the [cold-start measurements](../tests/injective-probabilistic-lifecycle/evidence/stake-table-capacity.json), six disjoint sets of producers remained registered across six epochs. Only the latest set had stake. All four pool ID layouts fit at 5,504 active pools. Two exceeded 4,096 imports at 5,632. The supported limit leaves one batch of 128 rows in reserve. Extra packet state or inactive registrations can exhaust the import budget sooner.
+A certified stake table above 5,376 rows prevents the client from advancing through that epoch. The largest certified table measured over mainnet epochs 533 to 670 contained [2,792 rows](https://aggregator.release-mainnet.api.mithril.network/aggregator/artifact/cardano-stake-distribution/epoch/533). In the [version 2 cold-start measurements](../tests/injective-probabilistic-lifecycle/evidence/stake-table-capacity.json), six disjoint sets of producers remained registered across six epochs. Only the latest set had stake. All four pool ID layouts fit at 5,504 active pools. Two exceeded 4,096 imports at 5,632. The supported limit keeps the original margin of 128 rows. Extra packet state or inactive registrations can exhaust the import budget sooner.
 
 #### Shared-store gas measurements
 
-At 4,000 pools the [SDK store comparison](../cosmos/cardano-probabilistic-light-client-core/state/shared_store_cost_test.go) measured 101,760 storage gas and 690 bytes for sharing. Copying the same pages with reference tracking cost 142 million gas and 2.75 MB. Releasing shared ownership cost 58,545 gas versus 109.32 million for the copy. These measurements used the rates at `49459c23` and exclude packet objects, checkpoints, recovery checks and transaction overhead. The [genesis memory test](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_genesis_memory_test.go) also measures export and restore costs.
+At 4,000 pools the [version 2 SDK store comparison](../cosmos/cardano-probabilistic-light-client-core/state/shared_store_cost_test.go) measured 101,760 storage gas and 690 bytes for sharing. Copying the same pages with reference tracking cost 142 million gas and 2.75 MB. Releasing shared ownership cost 58,545 gas versus 109.32 million for the copy. These measurements used the rates at `49459c23` and exclude packet objects, checkpoints, recovery checks and transaction overhead. The [genesis memory test](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_genesis_memory_test.go) also measures export and restore costs.
 
 To reproduce the comparison, run this command in the core module.
 
@@ -275,7 +279,7 @@ Gateway collects the stake table, nonce accumulators, registrations, recent prod
 2. Hermes submits `MsgCreateClient` with a commitment to that plan. It requests one import at a time through `QueryNewClient`. The host accepts only the next committed batch of eight pages or the final remainder. Another signer can resume the import but cannot reorder or split it.
 3. The final import verifies the Mithril certificate against the imported stake table. Proofs remain unavailable while `bootstrap_pending` is true, even if the client reports `Active`.
 
-Gateway defaults to a 48-hour trusting period and enforces that minimum. Keep `CONSENSUS_HISTORY_CACHE_DIR` across Gateway restarts. The [plan cache](../cardano/gateway/src/query/services/client-initialization.ts) holds up to 64 unexpired plans. Gateway evicts expired plans. If all 64 are still live, it rejects a new checkpoint to preserve unfinished imports. Hermes reads the committed cursor and requests the next import at the same height, even if the node has since pruned that point. Pending clients created with the old import format require fresh initialization.
+Gateway defaults to a 48-hour trusting period and enforces that minimum. Keep `CONSENSUS_HISTORY_CACHE_DIR` across Gateway restarts. The [plan cache](../cardano/gateway/src/query/services/client-initialization.ts) holds up to 64 unexpired plans. Gateway evicts expired plans. If all 64 are still live, it rejects a new checkpoint to preserve unfinished imports. Hermes sends the next sequence number and its on-chain commitment to the Gateway. The commitment identifies the exact import even when two plans start at the same Cardano height. Hermes checks the returned bytes before signing.
 
 #### Replacing an unfinished client
 
@@ -549,9 +553,32 @@ A Cosmos partner needs a new binary when its Go light client or a linked depende
 
 Even **without a hard fork**, a `cardano-node` release can start using a valid encoding the client cannot read, expose a disagreement with a corrected ledger rule or produce a block above a fixed limit. The [advertised version change from `11.1` to `11.3`](../tests/cardano-hard-fork/README.md) needed no upgrade. If only delivery fails, fix the provider, Gateway or relayer.
 
-Test the [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) with both binaries and packets in flight. Preserve the `08-cardano-probabilistic-N` store, type URLs, keys, historical states and authenticated snapshots. Define the activation height and apply any required migration. The client cannot migrate the old inline format.
+For compatible upgrades, test the [upgrade invariants](INVARIANTS.md#compatible-host-upgrades-and-cardano-hard-forks) with both binaries and packets in flight. Preserve the `08-cardano-probabilistic-N` store, type URLs, keys, historical states and authenticated snapshots. Define the activation height and apply any required migration.
 
 A compatible upgrade keeps client, connection and channel IDs, Aiken scripts and voucher denominations. Creating a new client leaves existing connections bound to the old ID. The Go client rejects `MsgUpgradeClient` because it has no authenticated commitment authorizing state replacement.
+
+### Migration from storage version 2 to 3
+
+The [SDK migration](../cosmos/cardano-probabilistic-light-client-core/state/migration.go) upgrades version `2` clients in place. Keep the client IDs, connections, channels and both stores. Packet commitments, proof heights and trust deadlines stay unchanged. Expired and frozen clients still need [recovery](#substitute-client-recovery).
+
+Before scheduling the upgrade, check that the SDK module version and the client storage version are both `2`. For Injective, use the node’s REST URL and the client ID from each connection.
+
+```sh
+curl -fsS "$INJECTIVE_REST/cosmos/upgrade/v1beta1/module_versions?module_name=08-cardano-probabilistic" |
+  jq -er '.module_versions[] | select(.name == "08-cardano-probabilistic") | .version'
+curl -fsS "$INJECTIVE_REST/ibc/core/client/v1/client_states/$CLIENT_ID" |
+  jq -er '.client_state.storage_version'
+```
+
+Rehearse on a copy of the host database at one height. Record the client status, latest height, checkpoint reference and outstanding packets. Measure upgrade time and memory with the full retained history. The migration checks the stored checkpoints and their pages before committing either store. Resolve any missing or inconsistent records before proceeding.
+
+Wire `WithGenesisStores` as shown for [v8](../cosmos/cardano-probabilistic-light-client-v8/README.md#integration) or [v10](../cosmos/cardano-probabilistic-light-client-v10/README.md#integration). Keep the existing mounts. Only a first installation needs `StoreUpgrades.Added`. The app module registers the migration and declares `ConsensusVersion() = 3`. Have the scheduled SDK upgrade handler call `ModuleManager.RunMigrations` with the persisted version map and return its result. Setting the version to `3` by hand skips the migration.
+
+Pause relaying for the upgrade and deploy the matching Gateway and Hermes. Repeat both queries after restart and confirm version `3`. Compare the recorded state and resume relaying on the same route. Restart unfinished observation uploads. An unfinished substitute recovery requires fresh governance approval.
+
+If a client is still initializing, keep the original Gateway volume mounted at the same `CONSENSUS_HISTORY_CACHE_DIR` path. The upgraded Gateway can read a version `2` plan from `client-initialization/` to resume that client. New clients use `client-initialization/v3/`. If the original plan is lost and the Gateway cannot reproduce the committed imports, [replace the unfinished client](#replacing-an-unfinished-client).
+
+The migration leaves pre-snapshot clients with version `0` unsupported and unchanged. Use a fresh test database if you ran the earlier experimental version `3` build at `6df655416ffe`. That build used a different checkpoint hash context and cannot run the version `2` migration.
 
 ## Substitute-Client Recovery
 

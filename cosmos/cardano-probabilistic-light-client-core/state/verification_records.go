@@ -13,7 +13,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
-const StorageVersion uint32 = 2
+const StorageVersion uint32 = 3
 const VerificationPolicyVersion uint32 = 1
 const MaxClientBytes = 4096
 const MaxConsensusBytes = 1024
@@ -147,7 +147,10 @@ func projectRegistration(record storedRegistration, epoch uint64) (storedRegistr
 	return record, nil
 }
 func lookupRegistration(store storetypes.KVStore, scope [32]byte, registry verificationRegistry, key []byte) (storedRegistration, bool, error) {
-	raw, found, err := NewSnapshotMap(store, scope, snapshotRegistry).Lookup(registry.Records, key)
+	return NewSnapshotMap(store, scope, snapshotRegistry).lookupRegistration(registry, key)
+}
+func (m *SnapshotMap) lookupRegistration(registry verificationRegistry, key []byte) (storedRegistration, bool, error) {
+	raw, found, err := m.Lookup(registry.Records, key)
 	if err != nil || !found {
 		return storedRegistration{}, found, err
 	}
@@ -158,13 +161,33 @@ func lookupRegistration(store storetypes.KVStore, scope [32]byte, registry verif
 	record, err = projectRegistration(record, registry.Epoch)
 	return record, true, err
 }
+
+// A batch shares authenticated pages for one registration root and epoch.
+// Each verification operation creates a fresh reader.
+type bindingReader struct {
+	pages *SnapshotMap
+	view  registryProjection
+}
+
+func newBindingReader(store storetypes.KVStore, scope [32]byte, view registryProjection) bindingReader {
+	kind := byte(snapshotRegistry)
+	if view.Bindings {
+		kind = snapshotBindings
+	}
+	return bindingReader{pages: NewSnapshotMap(store, scope, kind), view: view}
+}
+
 func lookupBinding(store storetypes.KVStore, scope [32]byte, view registryProjection, key []byte) (*PoolRegistrationBinding, bool, error) {
+	return newBindingReader(store, scope, view).lookup(key)
+}
+
+func (r bindingReader) lookup(key []byte) (*PoolRegistrationBinding, bool, error) {
 	name, err := poolName(key)
 	if err != nil {
 		return nil, false, err
 	}
-	if view.Bindings {
-		raw, found, err := NewSnapshotMap(store, scope, snapshotBindings).Lookup(view.Root, key)
+	if r.view.Bindings {
+		raw, found, err := r.pages.Lookup(r.view.Root, key)
 		if err != nil || !found {
 			return nil, found, err
 		}
@@ -173,12 +196,13 @@ func lookupBinding(store storetypes.KVStore, scope [32]byte, view registryProjec
 		}
 		return &PoolRegistrationBinding{PoolId: name, VrfKeyHash: bytes.Clone(raw[:32]), FirstRegistrationSlot: binary.BigEndian.Uint64(raw[32:])}, true, nil
 	}
-	record, found, err := lookupRegistration(store, scope, verificationRegistry{Records: view.Root, Epoch: view.Epoch}, key)
+	record, found, err := r.pages.lookupRegistration(verificationRegistry{Records: r.view.Root, Epoch: r.view.Epoch}, key)
 	if err != nil || !found || !record.Registered {
 		return nil, false, err
 	}
 	return &PoolRegistrationBinding{PoolId: name, VrfKeyHash: bytes.Clone(record.VRF[:]), FirstRegistrationSlot: record.FirstSlot}, true, nil
 }
+
 func tickVerificationRegistry(registry verificationRegistry, epoch uint64) (verificationRegistry, error) {
 	if epoch < registry.Epoch || epoch-registry.Epoch > 1 {
 		return registry, fmt.Errorf("registration tick requires the same or adjacent epoch")
@@ -219,7 +243,10 @@ func decodeCredit(raw []byte) (*big.Rat, error) {
 	return value, nil
 }
 func lookupCredit(store storetypes.KVStore, scope [32]byte, root SnapshotRoot, key []byte) (*big.Rat, error) {
-	raw, found, err := NewSnapshotMap(store, scope, snapshotCredit).Lookup(root, key)
+	return NewSnapshotMap(store, scope, snapshotCredit).lookupCredit(root, key)
+}
+func (m *SnapshotMap) lookupCredit(root SnapshotRoot, key []byte) (*big.Rat, error) {
+	raw, found, err := m.Lookup(root, key)
 	if err != nil {
 		return nil, err
 	}

@@ -117,7 +117,7 @@ message ClientState {
   SettlementCreditState latest_checkpoint_settlement_credit = 35;
   // Verified production history positioned at this committed checkpoint.
   PoolProductionHistory latest_checkpoint_pool_production = 36;
-  // Version 2 keeps verification collections in authenticated destination storage.
+  // Version 3 uses dense stake and credit pages in authenticated destination storage.
   uint32 storage_version = 37;
   uint64 verification_generation = 38;
   bytes checkpoint_reference = 39;

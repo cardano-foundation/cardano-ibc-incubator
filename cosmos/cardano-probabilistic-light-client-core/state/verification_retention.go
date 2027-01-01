@@ -107,7 +107,7 @@ func cleanupRetainedVerification(ctx Context, cdc StateCodec, shared, private st
 					continue
 				}
 			}
-			if err := releaseObservationSession(shared, &old, id, session); err != nil {
+			if err := releaseObservationSession(shared, &old, id, session.Working.Scope); err != nil {
 				return err
 			}
 			shared.Delete(observationSessionKey(old.StorageNamespace, gen, id))

@@ -299,6 +299,10 @@ export interface QueryNewClientRequest {
    * Zero requests creation records. Positive values request one bounded import.
    */
   initialization_sequence: number;
+  /**
+   * The pending client's commitment to this import. Empty for creation.
+   */
+  initialization_commitment: Uint8Array;
 }
 /**
  * @name QueryNewClientResponse
@@ -1571,6 +1575,7 @@ function createBaseQueryNewClientRequest(): QueryNewClientRequest {
   return {
     height: BigInt(0),
     initialization_sequence: 0,
+    initialization_commitment: new Uint8Array(),
   };
 }
 /**
@@ -1587,6 +1592,9 @@ export const QueryNewClientRequest = {
     if (message.initialization_sequence !== 0) {
       writer.uint32(16).uint32(message.initialization_sequence);
     }
+    if (message.initialization_commitment.length !== 0) {
+      writer.uint32(26).bytes(message.initialization_commitment);
+    }
     return writer;
   },
   decode(input: BinaryReader | Uint8Array, length?: number): QueryNewClientRequest {
@@ -1602,6 +1610,9 @@ export const QueryNewClientRequest = {
         case 2:
           message.initialization_sequence = reader.uint32();
           break;
+        case 3:
+          message.initialization_commitment = reader.bytes();
+          break;
         default:
           reader.skipType(tag & 7);
           break;
@@ -1614,6 +1625,8 @@ export const QueryNewClientRequest = {
     if (isSet(object.height)) obj.height = BigInt(object.height.toString());
     if (isSet(object.initialization_sequence))
       obj.initialization_sequence = Number(object.initialization_sequence);
+    if (isSet(object.initialization_commitment))
+      obj.initialization_commitment = bytesFromBase64(object.initialization_commitment);
     return obj;
   },
   toJSON(message: QueryNewClientRequest): unknown {
@@ -1621,6 +1634,12 @@ export const QueryNewClientRequest = {
     message.height !== undefined && (obj.height = (message.height || BigInt(0)).toString());
     message.initialization_sequence !== undefined &&
       (obj.initialization_sequence = Math.round(message.initialization_sequence));
+    message.initialization_commitment !== undefined &&
+      (obj.initialization_commitment = base64FromBytes(
+        message.initialization_commitment !== undefined
+          ? message.initialization_commitment
+          : new Uint8Array(),
+      ));
     return obj;
   },
   fromPartial<I extends Exact<DeepPartial<QueryNewClientRequest>, I>>(object: I): QueryNewClientRequest {
@@ -1629,6 +1648,7 @@ export const QueryNewClientRequest = {
       message.height = BigInt(object.height.toString());
     }
     message.initialization_sequence = object.initialization_sequence ?? 0;
+    message.initialization_commitment = object.initialization_commitment ?? new Uint8Array();
     return message;
   },
 };

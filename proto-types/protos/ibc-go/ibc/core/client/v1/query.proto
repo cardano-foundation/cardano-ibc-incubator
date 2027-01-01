@@ -226,6 +226,8 @@ message QueryNewClientRequest {
   uint64 height = 1;
   // Zero requests creation records. Positive values request one bounded import.
   uint32 initialization_sequence = 2;
+  // The pending client's commitment to this import. Empty for creation.
+  bytes initialization_commitment = 3;
 }
 
 message QueryNewClientResponse {
