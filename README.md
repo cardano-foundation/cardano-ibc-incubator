@@ -53,13 +53,13 @@ If the first 24 blocks come from too few qualifying pools, the client keeps wait
 
 ![The same thresholds taking 30 blocks to fill because most blocks come from a few large pools and newly registered pools](docs/assets/mechanics/finality-thresholds-slow.gif)
 
-The Gateway gathers block evidence and Hermes submits it to the [Go light client](docs/probabilistic-light-client.md). The client verifies block hashes, signatures and leader eligibility without making network calls.
+The Gateway gathers block evidence and Hermes submits it to the [Go light client](cosmos/cardano-probabilistic-light-client-core/README.md). The client verifies block hashes, signatures and leader eligibility without making network calls.
 
 ![Hermes, the Gateway, and the Cardano data services, showing the exact call made to each service and the header or transaction field it fills](docs/assets/mechanics/gateway-data-sources.gif)
 
 A [Cardano state proof](RISKS_AND_LIMITATIONS.md#what-a-cardano-state-proof-establishes) establishes what happened on the observed fork. [CIP-0165](https://github.com/cardano-foundation/CIPs/pull/1083) discusses committing to ledger state on Cardano.
 
-See [Cardano protocol assumptions](docs/cardano-protocol-assumptions.md) for the values the bridge reads from the ledger and the changes that require an upgrade or redeployment.
+See [ledger changes](docs/engineering-overview.md#ledger-changes) for how protocol updates affect existing transfers.
 
 ### Repositories to review for an audit
 
@@ -87,11 +87,11 @@ A bucket witness adds `1 + 64m` bytes for `m` records before the usual 64 siblin
 
 ![A root update enforced by the HostState validator, authenticated by the light client, and used to prove a single record](docs/assets/mechanics/ibc-state-root.gif)
 
-See the [architecture diagrams](docs/README.md#architecture-diagrams) and the [light-client partner guide](docs/README.md#cardano-light-client-on-cosmos).
+See the [Gateway escrow flow](cardano/gateway/README.md#sendpacket-escrow-flow) and the [Cosmos integration guide](cosmos/cardano-probabilistic-light-client-core/README.md).
 
 ### Relayer Implementation (Hermes)
 
-This project uses a [fork of the Hermes IBC relayer](https://github.com/cardano-foundation/hermes-relayer) with native Cardano support, maintained by the Cardano Foundation and included as a Git submodule. `caribic start` automatically [configures Hermes](docs/hermes.md) for the selected network.
+This project uses a [fork of the Hermes IBC relayer](https://github.com/cardano-foundation/hermes-relayer) with native Cardano support, maintained by the Cardano Foundation and included as a Git submodule. `caribic start` automatically [configures Hermes](caribic/README.md#hermes-signing) for the selected network.
 
 ## Getting Started
 
