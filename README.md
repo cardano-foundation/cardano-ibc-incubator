@@ -84,24 +84,6 @@ See the [architecture diagrams](docs/README.md#architecture-diagrams) and the [l
 
 This project uses a [fork of the Hermes IBC relayer](https://github.com/cardano-foundation/hermes-relayer) with native Cardano support, maintained by the Cardano Foundation and included as a Git submodule. `caribic start` automatically [configures Hermes](docs/hermes.md) for the selected network.
 
-## Architecture & Design Decisions
-
-### Transaction Signing Architecture
-
-The Hermes relayer implements Cardano transaction validation and signing using [Pallas](https://github.com/txpipe/pallas), a pure Rust library for Cardano primitives. The architecture separates transaction construction from authorization and signing:
-
-- **Gateway (NestJS/TypeScript)** builds unsigned transactions using [Lucid Evolution](https://github.com/Anastasia-Labs/lucid-evolution) and handles all Cardano-specific domain logic (UTxO querying, fee calculation, and proof/header preparation)
-- **Hermes Relayer (Rust)** derives the expected effect from the IBC message, decodes exactly one Gateway transaction, and checks it against the operator-pinned bridge manifest and configured fee, collateral, transaction-size, validity-interval, total protocol-output value, network, signer, input, output, mint, and reference-script policy before producing a signature
-- **Cardano validators** remain the final authority for protocol state transitions; Hermes's policy prevents its fee key from authorizing an unrelated or materially broader transaction assembled by a compromised Gateway
-
-This separation provides:
-- Clean boundaries between chain-specific logic (Gateway) and generic IBC relaying (Hermes)
-- Native integration with Hermes's keyring system following the same pattern as Cosmos SDK chains
-- A local authorization boundary between the network-facing transaction builder and the funded signing key
-- Easier testing and maintenance of validation and cryptographic signing separate from transaction construction
-
-The Cardano chain implementation in Hermes (`relayer/crates/relayer/src/chain/cardano/`) follows the same architectural patterns as other supported chains, ensuring consistent behavior across the IBC ecosystem.
-
 ## Getting Started
 
 ### Prerequisites
