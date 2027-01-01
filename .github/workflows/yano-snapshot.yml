@@ -10,6 +10,7 @@ on:
       - cardano/offchain/**
       - packages/**
       - proto-types/**
+      - '!**/*.md'
   push:
     branches: [main]
     paths:

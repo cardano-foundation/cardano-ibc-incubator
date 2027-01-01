@@ -8,6 +8,10 @@ on:
       - 'tests/light-client-partner/**'
       - 'scripts/test-light-client.py'
       - '.github/workflows/light-client-partner-install.yml'
+      - '!**/*.md'
+      # The installation test reads the Go module versions from these two guides.
+      - 'cosmos/cardano-probabilistic-light-client-v8/README.md'
+      - 'cosmos/cardano-probabilistic-light-client-v10/README.md'
 
 permissions:
   contents: read

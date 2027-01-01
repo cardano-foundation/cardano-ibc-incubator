@@ -9,6 +9,7 @@ on:
       - 'chains/cosmos/patch_cardano_probabilistic_light_client.sh'
       - 'tests/injective-probabilistic-lifecycle/**'
       - '.github/workflows/injective-mithril-backends.yml'
+      - '!**/*.md'
 
 permissions:
   contents: read
