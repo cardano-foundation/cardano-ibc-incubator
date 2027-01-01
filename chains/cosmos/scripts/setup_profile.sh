@@ -95,6 +95,8 @@ if [ ! -f "${GENESIS_FILE}" ]; then
   tmp_genesis="$(mktemp)"
   jq \
     --arg genesis_time "${GENESIS_TIME}" \
+    --arg profile "${PROFILE}" \
+    --arg upgrade_timeout_ns "${COSMOS_CHANNEL_UPGRADE_TIMEOUT_NS:-}" \
     --arg gov_voting_period "${GOV_VOTING_PERIOD}" \
     --arg gov_expedited_voting_period "${GOV_EXPEDITED_VOTING_PERIOD}" \
     --arg gov_max_deposit_period "${GOV_MAX_DEPOSIT_PERIOD}" \
@@ -118,6 +120,12 @@ if [ ! -f "${GENESIS_FILE}" ]; then
       | .app_state.staking.params.max_entries = $staking_max_entries
       | .app_state.staking.params.historical_entries = $staking_historical_entries
       | .app_state.ibc.client_genesis.params.allowed_clients = ["07-tendermint", "08-cardano-probabilistic", "09-localhost"]
+      | if $upgrade_timeout_ns == "" then .
+        elif $profile == "v8-classic" and ($upgrade_timeout_ns | test("^[1-9][0-9]*$"))
+          and (.app_state.ibc.channel_genesis.params.upgrade_timeout.timestamp | type) == "string"
+        then .app_state.ibc.channel_genesis.params.upgrade_timeout.timestamp = $upgrade_timeout_ns
+        else error("Expected a positive channel upgrade timeout in nanoseconds for v8-classic")
+        end
       | .app_state.gov.params.voting_period = $gov_voting_period
       | .app_state.gov.params.expedited_voting_period = $gov_expedited_voting_period
       | .app_state.gov.params.max_deposit_period = $gov_max_deposit_period
