@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	SnapshotPageBytes   = 4096
-	SnapshotRecordBytes = 256
-	SnapshotLeafRows    = 14
-	SnapshotKeyBytes    = 32
-	SnapshotMaxDepth    = 2 * SnapshotKeyBytes
+	SnapshotPageBytes       = 4096
+	SnapshotRecordBytes     = 256
+	SnapshotLeafRows        = 14
+	snapshotLeafHeaderBytes = 13
+	SnapshotKeyBytes        = 32
+	SnapshotMaxDepth        = 2 * SnapshotKeyBytes
 )
 
 // SnapshotMap is a bounded persistent radix tree in the destination store.
@@ -100,8 +101,23 @@ func encodeSnapshotPage(p *snapshotPage) ([]byte, error) {
 	}
 	return raw, nil
 }
-func decodeSnapshotPage(raw []byte) (*snapshotPage, error) {
-	if len(raw) < 13 || len(raw) > SnapshotPageBytes || raw[0] != 2 || int(raw[1]) > SnapshotMaxDepth {
+
+// Stake and credit use 28-byte pool IDs. Including the three length bytes,
+// a stake row takes 39 bytes and a credit row takes at most 65. Keep the
+// original limit for maps that may contain full-size records.
+func leafRows(kind byte) int {
+	switch kind {
+	case snapshotStake:
+		return 96
+	case snapshotCredit:
+		return 60
+	default:
+		return SnapshotLeafRows
+	}
+}
+
+func decodeSnapshotPage(raw []byte, kind byte) (*snapshotPage, error) {
+	if len(raw) < snapshotLeafHeaderBytes || len(raw) > SnapshotPageBytes || raw[0] != 2 || int(raw[1]) > SnapshotMaxDepth {
 		return nil, fmt.Errorf("invalid snapshot page envelope")
 	}
 	p := &snapshotPage{Depth: raw[1], Rows: binary.BigEndian.Uint64(raw[3:11])}
@@ -125,8 +141,8 @@ func decodeSnapshotPage(raw []byte) (*snapshotPage, error) {
 			return nil, fmt.Errorf("snapshot directory total disagrees with children")
 		}
 	} else if raw[2] == 0 {
-		count := int(binary.BigEndian.Uint16(raw[11:13]))
-		cursor := 13
+		count := int(binary.BigEndian.Uint16(raw[11:snapshotLeafHeaderBytes]))
+		cursor := snapshotLeafHeaderBytes
 		for i := 0; i < count; i++ {
 			if len(raw)-cursor < 3 {
 				return nil, fmt.Errorf("truncated snapshot record")
@@ -144,7 +160,7 @@ func decodeSnapshotPage(raw []byte) (*snapshotPage, error) {
 			}
 			p.Entries = append(p.Entries, entry)
 		}
-		if cursor != len(raw) || p.Rows != uint64(count) || count == 0 || count > SnapshotLeafRows {
+		if cursor != len(raw) || p.Rows != uint64(count) || count == 0 || count > leafRows(kind) {
 			return nil, fmt.Errorf("snapshot leaf count or trailing data is invalid")
 		}
 	} else {
@@ -157,7 +173,7 @@ func (m *SnapshotMap) readPage(store snapshotReader, hash [32]byte) (*snapshotPa
 	if m.digest(raw) != hash {
 		return nil, fmt.Errorf("snapshot page is missing or its context hash disagrees")
 	}
-	return decodeSnapshotPage(raw)
+	return decodeSnapshotPage(raw, m.kind)
 }
 func (m *SnapshotMap) load(root SnapshotRoot, depth int) (*snapshotPage, error) {
 	if root.Rows == 0 && root.Hash == [32]byte{} {
@@ -274,7 +290,7 @@ func (m *SnapshotMap) batch(root SnapshotRoot, changes []SnapshotChange, depth i
 		}
 		count += c.Rows
 	}
-	if count <= SnapshotLeafRows {
+	if count <= uint64(leafRows(m.kind)) {
 		var entries []snapshotEntry
 		for _, c := range children {
 			rows, err := m.entries(SnapshotRoot{c.Hash, c.Rows}, depth+1)
@@ -419,7 +435,7 @@ func (m *SnapshotMap) Collect(limit int) (int, error) {
 		if m.digest(raw) != hash {
 			return removed, fmt.Errorf("corrupt snapshot object during cleanup")
 		}
-		p, err := decodeSnapshotPage(raw)
+		p, err := decodeSnapshotPage(raw, m.kind)
 		if err != nil {
 			return removed, err
 		}
@@ -490,7 +506,7 @@ func (m *SnapshotMap) mutate(root SnapshotRoot, key, value []byte, depth int) (S
 			}
 			total += c.Rows
 		}
-		if total <= SnapshotLeafRows {
+		if total <= uint64(leafRows(m.kind)) {
 			var entries []snapshotEntry
 			for _, child := range children {
 				rows, err := m.entries(SnapshotRoot{child.Hash, child.Rows}, depth+1)
@@ -526,8 +542,15 @@ func (m *SnapshotMap) mutate(root SnapshotRoot, key, value []byte, depth int) (S
 }
 func (m *SnapshotMap) build(entries []snapshotEntry, depth int) (SnapshotRoot, error) {
 	page := &snapshotPage{Depth: byte(depth), Entries: entries, Rows: uint64(len(entries))}
-	if len(entries) <= SnapshotLeafRows {
-		return m.save(page)
+	if len(entries) <= leafRows(m.kind) {
+		// A short list of large records may still need more than one page.
+		size := snapshotLeafHeaderBytes
+		for _, e := range entries {
+			size += 3 + len(e.Key) + len(e.Value)
+		}
+		if size <= SnapshotPageBytes {
+			return m.save(page)
+		}
 	}
 	if depth >= SnapshotMaxDepth {
 		return SnapshotRoot{}, fmt.Errorf("snapshot key collision exceeds page bound")

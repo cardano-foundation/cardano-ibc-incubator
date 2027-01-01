@@ -1,4 +1,4 @@
-"""Build external Cosmos hosts and restart them across Cardano client versions."""
+"""Test fresh Cardano client installs, restarts and storage compatibility on external Cosmos hosts."""
 import argparse
 import json
 import os
@@ -10,6 +10,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PREFIX = "github.com/cardano-foundation/cardano-ibc-incubator/cosmos/cardano-probabilistic-light-client-"
+
+V2_REVISION = "440b0dcf18cc"
 
 
 def documented_pins(adapter):
@@ -51,7 +53,7 @@ def host_source(adapter):
     return (HERE / "host_test.go.tmpl").read_text().replace("ADAPTER", adapter).replace("REGISTER_MODULE()", register)
 
 
-def build_host(directory, adapter, pins, env):
+def build_host(directory, adapter, pins, env, *, injective=False):
     directory.mkdir()
     binary = directory / "host.test"
     modules = [pin.split("@")[0] for pin in pins]
@@ -65,6 +67,18 @@ def build_host(directory, adapter, pins, env):
 
     print(f"Building {directory.name} host with {', '.join(pins)}", flush=True)
     go("mod", "init", "example.org/cardano-partner")
+    if injective:
+        # This release still used blst unconditionally.
+        env = dict(env, CGO_ENABLED="1")
+        # Reproduce the Go replacements in Injective testnet's v1.21.1 binary.
+        for path, tag in zip(modules, ("v0.1.9-inj.1", "v0.1.7-inj")):
+            fork = path.replace("/cardano-foundation/", "/InjectiveLabs/")
+            go("mod", "edit", f"-replace={path}={fork}@{tag}")
+        # The stock SDK test app needs the upstream CometBFT and SDK APIs.
+        for path, version in (("github.com/cometbft/cometbft", "v0.38.21"),
+                              ("github.com/cosmos/cosmos-sdk", "v0.50.14"),
+                              ("cosmossdk.io/core", "v0.11.1")):
+            go("mod", "edit", f"-replace={path}={path}@{version}")
     go("get", *pins)
     selected = versions(pins)
     if versions(modules) != selected:
@@ -83,12 +97,12 @@ def build_host(directory, adapter, pins, env):
     return binary
 
 
-def rehearse(label, old, new):
+def rehearse(label, *steps):
     print(label, flush=True)
     with tempfile.TemporaryDirectory() as home:
         env = dict(os.environ, PARTNER_HOME=home,
                    PARTNER_FIXTURES=str(ROOT / "cosmos/cardano-probabilistic-light-client-core/testdata"))
-        for binary, phase in ((old, "install"), (new, "resume")):
+        for binary, phase in steps:
             subprocess.run([binary, "-test.v"], cwd=home, env=dict(env, PARTNER_PHASE=phase), check=True)
 
 
@@ -103,7 +117,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         documented = build_host(root / "documented", args.adapter, pins, env)
-        rehearse("Documented installation", documented, documented)
+        rehearse("Documented installation", (documented, "install"), (documented, "resume"))
+        legacy = build_host(root / "legacy", args.adapter, [m + "@" + V2_REVISION for m in modules], env)
+
+        sources = [legacy]
+        if args.adapter == "v8":
+            versions = [modules[0] + "@v0.1.9", modules[1] + "@v0.1.7"]
+            sources.append(build_host(root / "injective", args.adapter, versions, env, injective=True))
 
         revision = args.revision
         if not revision:
@@ -113,8 +133,13 @@ def main():
             env["GOPROXY"] = proxy.as_uri() + "," + defaults["GOPROXY"]
             env["GONOSUMDB"] = ",".join(filter(None, [defaults["GONOSUMDB"], *modules]))
         candidate = build_host(root / "candidate", args.adapter, [m + "@" + revision for m in modules], env)
-        rehearse("Candidate installation", candidate, candidate)
-        rehearse("Upgrade from documented versions to candidate", documented, candidate)
+        rehearse("Candidate installation", (candidate, "install"), (candidate, "resume"))
+        rehearse("Resume documented version 3 client", (documented, "install"), (candidate, "resume"))
+        rehearse("Reject version 2 and reopen with the original binary",
+                 (legacy, "install-v2"), (candidate, "reject-v2"), (legacy, "resume"))
+        for source in sources:
+            rehearse(f"Migrate {source.parent.name} version 2 client and restart",
+                     (source, "install-v2"), (candidate, "migrate-v2"), (candidate, "resume-migrated"))
 
 
 if __name__ == "__main__":

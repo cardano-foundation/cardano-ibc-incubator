@@ -12,7 +12,7 @@ import {
   type CacheLeaf,
 } from '@cardano-ibc/tx-builder-runtime/tendermintCache';
 import { bootstrapSettlementCredit } from './settlement-credit';
-import { encodeInitialClient, initialClientPlan } from './client-initialization';
+import { CARDANO_CLIENT_STORAGE_VERSION, encodeInitialClient, initialClientPlan } from './client-initialization';
 import { withAuthenticatedPoolBindings } from './pool-registry-checkpoint';
 import { Cbor, CborArray, CborBytes, CborSimple } from '@harmoniclabs/cbor';
 import { queryPraosNoncesAtPoint, operationalCertificatePoolIdBytes } from '../../shared/helpers/ogmios';
@@ -710,6 +710,9 @@ export class QueryService {
     const sequence = request.initialization_sequence ?? 0;
     if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > 4096)
       throw new GrpcInvalidArgumentException('Invalid client initialization sequence');
+    const commitment = request.initialization_commitment;
+    if (commitment?.length && (commitment.length !== 32 || !sequence || !height))
+      throw new GrpcInvalidArgumentException('An initialization commitment requires 32 bytes, a height and an import sequence');
     const deployment = this.configService.get('deployment');
     const identity = `${cardanoChainId}:${deployment.hostStateNFT.policyId}.${deployment.hostStateNFT.name}:${anchorBlock.hash}:${this.configService.get<number>('cardanoClientTrustingPeriodSeconds') ?? 172_800}:${this.configService.get<number>('cardanoClientMaxClockDriftSeconds') ?? 10}:${this.configService.get<string>('cardanoRandomnessStabilisationWindowSlots')}`;
     const plan = await initialClientPlan(identity, async () => {
@@ -805,7 +808,7 @@ export class QueryService {
       }
 
       const clientStateProbabilistic: ClientStateProbabilistic = {
-        storage_version: 2,
+        storage_version: CARDANO_CLIENT_STORAGE_VERSION,
         verification_generation: 0n,
         checkpoint_reference: new Uint8Array(),
         storage_namespace: new Uint8Array(),
@@ -893,7 +896,7 @@ export class QueryService {
       };
 
       return encodeInitialClient(clientStateProbabilistic, consensusStateProbabilistic, mithrilEndpoint);
-    });
+    }, sequence, commitment);
     if (sequence > plan.imports.length)
       throw new GrpcInvalidArgumentException('Initialization sequence exceeds the prepared imports');
     return {
@@ -2199,8 +2202,10 @@ export class QueryService {
     if (request.probabilistic_client_state?.length) {
       try {
         settlementCreditClient = ClientStateProbabilistic.decode(request.probabilistic_client_state);
-        if (settlementCreditClient.storage_version !== 2) {
-          throw new Error('Unsupported probabilistic client storage format. Expected version 2.');
+        if (settlementCreditClient.storage_version !== CARDANO_CLIENT_STORAGE_VERSION) {
+          throw new Error(
+            `Unsupported probabilistic client storage format. Expected version ${CARDANO_CLIENT_STORAGE_VERSION}.`,
+          );
         }
         const checkpoint = settlementCreditClient.latest_checkpoint_height ?? settlementCreditClient.latest_height;
         if (

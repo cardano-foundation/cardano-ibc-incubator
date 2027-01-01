@@ -1382,8 +1382,11 @@ generation are separate compatibility boundaries.
 These are Go state-machine and adapter checks, not Aiken property labels. Shared
 verification lives in `cosmos/cardano-probabilistic-light-client-core/state`.
 Test filenames below are relative to that directory unless an adapter is named.
-The supported format is snapshot storage version `2`. Inline version `0` and
-other markers are rejected. See [resource limits](probabilistic-light-client.md#resource-limits)
+Normal transactions require snapshot storage version `3`. Only the scheduled
+[SDK migration](probabilistic-light-client.md#migration-from-storage-version-2-to-3)
+can convert version `2`. The [external host tests](../tests/light-client-partner/)
+check that the same route, pending packet and trusted checkpoint survive restart.
+The migration cannot renew trust or unfreeze a client. See [resource limits](probabilistic-light-client.md#resource-limits)
 for the work budget and [bounded verification](probabilistic-light-client.md#bounded-verification)
 for the verification steps.
 
@@ -1402,6 +1405,9 @@ each later epoch. A missing certificate keeps dependent updates and proofs pendi
   epoch from qualification against the anchor table. An absent anchor stake row
   contributes zero. A malformed stored row remains an error. Registration age,
   recent production and capped settlement credit remain independently checked.
+- `epoch_batch_test.go` checks that stake and credit batches fit the verification
+  budget with 65,536 retained identities. The new table must reproduce the
+  certified stake root. Credit still covers every pool in the previous table.
 - `observation_capacity_test.go` and the v8 adapter's
   `staged_session_safety_test.go` check the maximum supported workload and
   interference by another submitter. Authentic uploads must respect the

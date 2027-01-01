@@ -143,3 +143,39 @@ func TestSnapshotMapCanonicalCollapseAndRecordLimits(t *testing.T) {
 	_, err = tree.PutBatch(root, []SnapshotChange{changes[0], changes[0]})
 	require.Error(t, err)
 }
+
+func TestDenseLeavesKeepKindAndPageLimits(t *testing.T) {
+	for _, tc := range []struct {
+		kind             byte
+		rows, valueBytes int
+	}{
+		{snapshotStake, 96, 8},
+		{snapshotCredit, 60, 2 + 2*maxSettlementCreditIntegerBytes},
+	} {
+		store := dbadapter.Store{DB: dbm.NewMemDB()}
+		tree := NewSnapshotMap(store, [32]byte{}, tc.kind)
+		changes := snapshotTestChanges(tc.rows + 1)
+		for i := range changes {
+			changes[i].Value = changes[i].Value[:tc.valueBytes]
+		}
+		full, err := tree.PutBatch(SnapshotRoot{}, changes[:tc.rows])
+		require.NoError(t, err)
+		raw := store.Get(tree.key(full.Hash))
+		require.LessOrEqual(t, len(raw), SnapshotPageBytes)
+		leaf, err := decodeSnapshotPage(raw, tc.kind)
+		require.NoError(t, err)
+		require.Len(t, leaf.Entries, tc.rows)
+		_, err = decodeSnapshotPage(raw, snapshotRegistry)
+		require.Error(t, err)
+
+		extra := changes[tc.rows]
+		split, err := tree.Put(full, extra.Key, extra.Value)
+		require.NoError(t, err)
+		built, err := tree.PutBatch(SnapshotRoot{}, changes)
+		require.NoError(t, err)
+		require.Equal(t, built, split)
+		restored, err := tree.Put(split, extra.Key, nil)
+		require.NoError(t, err)
+		require.Equal(t, full, restored)
+	}
+}

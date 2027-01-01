@@ -2,6 +2,7 @@ package partner
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"math/rand"
@@ -31,6 +32,8 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	clienttypes "github.com/cosmos/ibc-go/ADAPTER/modules/core/02-client/types"
+	connection "github.com/cosmos/ibc-go/ADAPTER/modules/core/03-connection/types"
+	channel "github.com/cosmos/ibc-go/ADAPTER/modules/core/04-channel/types"
 	"github.com/cosmos/ibc-go/ADAPTER/testing/simapp"
 	"github.com/stretchr/testify/require"
 )
@@ -50,6 +53,7 @@ func fixture(t *testing.T, name string) []byte {
 
 const chainID = "partner-1"
 const clientID = cardano.ModuleName + "-0"
+const pendingID = cardano.ModuleName + "-1"
 
 func bootstrap(t *testing.T) (*cardano.ClientState, *cardano.ConsensusState, []*cardano.ProbabilisticHeader) {
 	t.Helper()
@@ -103,9 +107,14 @@ func openHost(t *testing.T, home string, installed, upgrade bool) *simapp.SimApp
 		app.MountStores(cardano.SharedStoreKey)
 		cardano.RegisterInterfaces(app.InterfaceRegistry())
 		REGISTER_MODULE()
-		mod = mod.WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
-			return app.CommitMultiStore().GetCommitKVStore(cardano.SharedStoreKey).Iterator(nil, nil)
-		})
+		// The deployed Injective adapter predates WithGenesisStores.
+		if wired, ok := any(mod).(interface {
+			WithGenesisStores(*storetypes.KVStoreKey, func() storetypes.Iterator) cardano.AppModule
+		}); ok {
+			mod = wired.WithGenesisStores(app.GetKey("ibc"), func() storetypes.Iterator {
+				return app.CommitMultiStore().GetCommitKVStore(cardano.SharedStoreKey).Iterator(nil, nil)
+			})
+		}
 		app.ModuleManager.Modules[cardano.ModuleName] = mod
 		app.BasicModuleManager[cardano.ModuleName] = mod.AppModuleBasic
 		app.ModuleManager.SetOrderInitGenesis(append(app.ModuleManager.OrderInitGenesis, cardano.ModuleName)...)
@@ -114,6 +123,28 @@ func openHost(t *testing.T, home string, installed, upgrade bool) *simapp.SimApp
 	}
 	if upgrade {
 		app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(2, &storetypes.StoreUpgrades{Added: []string{cardano.ModuleName}}))
+	}
+	if installed && (upgrade || os.Getenv("PARTNER_PHASE") == "migrate-v2") {
+		app.SetPreBlocker(func(ctx sdk.Context, req *abci.RequestFinalizeBlock) (*sdk.ResponsePreBlock, error) {
+			if upgrade && req.Height == 2 {
+				require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, app.ModuleManager.GetVersionMap()))
+			}
+			if !upgrade {
+				vm, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+				require.NoError(t, err)
+				require.Equal(t, uint64(2), vm[cardano.ModuleName])
+				next, err := app.ModuleManager.RunMigrations(ctx, app.Configurator(), vm)
+				require.NoError(t, err)
+				require.Equal(t, uint64(3), next[cardano.ModuleName])
+				require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, next))
+			}
+			if os.Getenv("PARTNER_PHASE") == "install-v2" {
+				if stored, ok := app.IBCKeeper.ClientKeeper.GetClientState(ctx, clientID); ok && !stored.(*cardano.ClientState).BootstrapPending {
+					seedRoute(app, ctx)
+				}
+			}
+			return app.PreBlocker(ctx, req)
+		})
 	}
 	if !installed {
 		app.SetInitChainer(func(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
@@ -128,6 +159,35 @@ func openHost(t *testing.T, home string, installed, upgrade bool) *simapp.SimApp
 	}
 	require.NoError(t, app.LoadLatestVersion())
 	return app
+}
+
+// Seed an open transfer route with a pending commitment through the IBC
+// keepers. No counterparty or packet relay is needed to inspect the upgrade.
+func seedRoute(app *simapp.SimApp, ctx sdk.Context) {
+	app.IBCKeeper.ConnectionKeeper.SetConnection(ctx, "connection-0", connection.ConnectionEnd{ClientId: clientID, State: connection.OPEN})
+	k := app.IBCKeeper.ChannelKeeper
+	k.SetChannel(ctx, "transfer", "channel-0", channel.Channel{State: channel.OPEN, Ordering: channel.UNORDERED, ConnectionHops: []string{"connection-0"}, Version: "ics20-1"})
+	k.SetNextSequenceSend(ctx, "transfer", "channel-0", 2)
+	hash := sha256.Sum256([]byte("pending transfer"))
+	k.SetPacketCommitment(ctx, "transfer", "channel-0", 1, hash[:])
+}
+
+func checkRoute(t *testing.T, app *simapp.SimApp, ctx sdk.Context) {
+	t.Helper()
+	conn, ok := app.IBCKeeper.ConnectionKeeper.GetConnection(ctx, "connection-0")
+	require.True(t, ok)
+	require.Equal(t, connection.OPEN, conn.State)
+	require.Equal(t, clientID, conn.ClientId)
+	k := app.IBCKeeper.ChannelKeeper
+	ch, ok := k.GetChannel(ctx, "transfer", "channel-0")
+	require.True(t, ok)
+	require.Equal(t, channel.OPEN, ch.State)
+	require.Equal(t, []string{"connection-0"}, ch.ConnectionHops)
+	seq, ok := k.GetNextSequenceSend(ctx, "transfer", "channel-0")
+	require.True(t, ok)
+	require.Equal(t, uint64(2), seq)
+	hash := sha256.Sum256([]byte("pending transfer"))
+	require.Equal(t, hash[:], k.GetPacketCommitment(ctx, "transfer", "channel-0", 1))
 }
 
 // Compare the committed stores before the first transaction in the new
@@ -199,9 +259,22 @@ func TestHost(t *testing.T) {
 		require.Zero(t, result.Code, result.Log)
 	}
 
-	switch os.Getenv("PARTNER_PHASE") {
-	case "install":
+	pendingFile := filepath.Join(home, "pending.json")
+	sendImport := func(id string, step *cardano.ProbabilisticHeader) {
+		t.Helper()
+		msg, err := clienttypes.NewMsgUpdateClient(id, step, address.String())
+		require.NoError(t, err)
+		send(msg)
+	}
+	phase := os.Getenv("PARTNER_PHASE")
+	switch phase {
+	case "install", "install-v2":
 		initial, consensus, steps := bootstrap(t)
+		wantVersion := uint32(3)
+		if phase == "install-v2" {
+			wantVersion = 2
+		}
+		require.Equal(t, wantVersion, initial.StorageVersion)
 		now = time.Unix(0, int64(consensus.Timestamp)).Add(time.Second)
 		app = openHost(t, home, false, false)
 		genesis, err := simtestutil.GenesisStateWithValSet(app.AppCodec(), app.DefaultGenesis(), validators, []authtypes.GenesisAccount{authtypes.NewBaseAccount(address, key.PubKey(), 0, 0)}, banktypes.Balance{Address: address.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1000000000))})
@@ -219,17 +292,26 @@ func TestHost(t *testing.T) {
 		require.NoError(t, err)
 		send(create)
 		for _, step := range steps {
-			msg, err := clienttypes.NewMsgUpdateClient(clientID, step, address.String())
-			require.NoError(t, err)
-			send(msg)
+			sendImport(clientID, step)
 		}
 
+		if phase == "install-v2" {
+			// Interrupt a second client after import one. Only the version 2
+			// binary prepares these messages, including its original certificate.
+			require.Greater(t, len(steps), 1)
+			send(create)
+			sendImport(pendingID, steps[0])
+			raw, err := json.Marshal(steps)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(pendingFile, raw, 0600))
+			checkRoute(t, app, ctx())
+		}
 		raw, err = json.Marshal(inspect(t, app, ctx()))
 		require.NoError(t, err)
 		require.NoError(t, app.Close())
 		require.NoError(t, os.WriteFile(record, raw, 0600))
 		return
-	case "resume":
+	case "resume", "reject-v2", "migrate-v2", "resume-migrated":
 		raw, err := os.ReadFile(record)
 		require.NoError(t, err)
 		var before checkpoint
@@ -237,9 +319,68 @@ func TestHost(t *testing.T) {
 		now = before.Time
 		app = openHost(t, home, true, false)
 		defer func() { require.NoError(t, app.Close()) }()
+		if phase == "reject-v2" || phase == "migrate-v2" {
+			checkRoute(t, app, ctx())
+			require.Equal(t, uint32(3), state.StorageVersion)
+			stored, found := app.IBCKeeper.ClientKeeper.GetClientState(ctx(), clientID)
+			require.True(t, found)
+			client := stored.(*cardano.ClientState)
+			require.Equal(t, uint32(2), client.StorageVersion)
+			require.ErrorIs(t, client.Validate(), clienttypes.ErrInvalidClient)
+			if phase == "reject-v2" {
+				return
+			}
+			client.StorageVersion = 3
+			commit()
+			stored, found = app.IBCKeeper.ClientKeeper.GetClientState(ctx(), clientID)
+			require.True(t, found)
+			require.Equal(t, client, stored)
+			checkRoute(t, app, ctx())
+			raw, err = json.Marshal(inspect(t, app, ctx()))
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(record, raw, 0600))
+			return
+		}
 		require.Equal(t, before, inspect(t, app, ctx()))
+		if phase == "resume-migrated" {
+			checkRoute(t, app, ctx())
+			vm, err := app.UpgradeKeeper.GetModuleVersionMap(ctx())
+			require.NoError(t, err)
+			require.Equal(t, uint64(3), vm[cardano.ModuleName])
+			encoded, err := os.ReadFile(pendingFile)
+			require.NoError(t, err)
+			var steps []*cardano.ProbabilisticHeader
+			require.NoError(t, json.Unmarshal(encoded, &steps))
+			pending, found := app.IBCKeeper.ClientKeeper.GetClientState(ctx(), pendingID)
+			require.True(t, found)
+			client := pending.(*cardano.ClientState)
+			require.True(t, client.BootstrapPending)
+			require.Equal(t, uint32(3), client.StorageVersion)
+			query := &cardano.QueryVerificationRequest{Kind: uint32(state.QueryBootstrapProgress), Namespace: client.StorageNamespace, Generation: client.VerificationGeneration}
+			data, err := query.Marshal()
+			require.NoError(t, err)
+			for i, step := range steps[1:] {
+				res, err := app.Query(t.Context(), &abci.RequestQuery{Path: "/ibc.lightclients.probabilistic.v1.Query/Verification", Height: app.LastBlockHeight(), Data: data})
+				require.NoError(t, err)
+				require.Zero(t, res.Code, res.Log)
+				var response cardano.QueryVerificationResponse
+				require.NoError(t, response.Unmarshal(res.Value))
+				var progress struct {
+					Sequence             uint32
+					NextImportCommitment []byte
+				}
+				require.NoError(t, json.Unmarshal(response.Data, &progress))
+				require.Equal(t, uint32(i+1), progress.Sequence)
+				require.Equal(t, steps[i].ObservationChunk.EvidenceDigest, progress.NextImportCommitment)
+				sendImport(pendingID, step)
+			}
+			finished, found := app.IBCKeeper.ClientKeeper.GetClientState(ctx(), pendingID)
+			require.True(t, found)
+			require.False(t, finished.(*cardano.ClientState).BootstrapPending)
+			require.Equal(t, client.CheckpointReference, finished.(*cardano.ClientState).CheckpointReference)
+		}
 	default:
-		t.Fatal("expected install or resume")
+		t.Fatalf("unknown host phase %q", phase)
 	}
 	send(&cardano.MsgContinueClient{Signer: address.String(), ClientId: clientID, Operation: state.ObservationCleanup})
 	cert := fixture(t, "mithril/mainnet-epoch-661-certificate.json.gz")
@@ -249,4 +390,7 @@ func TestHost(t *testing.T) {
 	stored, found := app.IBCKeeper.ClientKeeper.GetClientState(ctx(), clientID)
 	require.True(t, found)
 	require.Equal(t, uint64(662), stored.(*cardano.ClientState).MithrilEpoch)
+	if phase == "resume-migrated" {
+		checkRoute(t, app, ctx())
+	}
 }
