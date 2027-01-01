@@ -196,6 +196,8 @@ Upgrade Gateway and the destination client together. The client rejects raw ledg
 
 Freezing a client once required rewriting its entire pool history. With 4,000 pools that could exceed the host's transaction gas limit. The [shared store](../cosmos/cardano-probabilistic-light-client-core/state/verification_records.go) now keeps `ClientState` and `ConsensusState` small. New clients use `storage_version = 3`. The [host migration](#migration-from-storage-version-2-to-3) preserves existing checkpoints. The next epoch update writes the denser stake and credit pages.
 
+Storage version `3` reduces the cost of epoch updates. In a local Injective benchmark with 5,376 pools, gas consumption fell by **81%** and the number of required transactions fell by **86%**.
+
 The client stores its verification generation and a checkpoint reference. Each checkpoint records the slot, block hash and nonce accumulators. It references pool registrations, stake, settlement credit, production, certificate counters, settled history and packet state in the host's authenticated store. Module genesis export includes these objects so restart and state sync need no external snapshot service.
 
 Immutable [pages](../cosmos/cardano-probabilistic-light-client-core/state/snapshot_map.go) hold up to 4 KiB each. Page hashes bind the encoding version, record kind and network configuration. An update copies changed pages and shares the rest with older checkpoints. A leaf holds up to 96 stake rows or 60 settlement credit rows. Each operation reuses authenticated pages from its starting checkpoint. Stake rows store a binary pool ID and a `uint64` amount. The sealed table retains its checked total. Production records carry their epoch so rollover can leave other pools' records untouched.
