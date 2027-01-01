@@ -8,71 +8,15 @@ Author: Julius Tranquilli, https://github.com/jtranq
 
 Date: April 7, 2026
 
-I would describe "the Cardano light client problem" in 2026 as:
-
-You can have at most two of these three:
-
-1. fast acceptance
-2. no external trust
-3. no native consensus verification
-
-i.e, If you insist on fast acceptance and do not want to implement native Cardano verification on Cosmos, then you are left with some form of external trust. So that means your options are:
-
-1. trust Mithril,
-2. trust your own small committee / pinned operators,
-3. or trust a single Gateway / operator.
-
-The probabilistic light client is implemented as client type `08-cardano-probabilistic`. It replaced the Mithril light client, client type `08-cardano-mithril`, which has been removed. This model is not a fast finality model or anything of that nature, rather it tries to heuristically attain faster IBC settlement by making certain risk tradeoffs via a heuristic notion of Cardano settlement. The exact parameters and thereby strength of the heuristic are tunable, and some are epoch context dependent.
-
-The Mithril light client was effectively non-viable from a UX perspective. Under the cadence assumptions evaluated before that client was retired, simple IBC swaps or transfers could take hundreds of Cardano blocks.
-
-Comparing this model to the Mithril-based light client is not just a question of "faster means weaker." A large factor in the security of the Mithril model is network participation, which is time-varying and must be supported by dated measurements rather than assumed as a constant. We can imagine comparing two assertions like the following:
-
-A) A randomly selected subset selected out of a pool of a fixed + hard, proportion of the network agree on the ledger view at a height H, so we consider it "final"
-
-Note: by fixed + hard, I don't mean it can't increase, I mean it is not a tunable parameter, we can't control network participation.
-
-or
-
-B) A block that is `x` blocks deep, has been built on top of by at least `y` different stakepools representing at least `z`% of the overall network stake is considered "final".
-
-Mithril certifies the stake distribution for each epoch. Once the client has that certificate, it applies the configured settlement thresholds to individual blocks.
-
-**The client treats a Cardano block as acceptable once a certain number of later Cardano blocks have been built on top of it, by a sufficiently diverse, and sufficiently large set of stake pools.**
-
-The resulting decision is represented as a score plus hard acceptance thresholds, and that accepted block is then used as the height at which the Cardano `HostState` commitment root is authenticated for IBC.
-
-This client is NOT equivalent to BFT finality, and it is NOT equivalent to a Tendermint-style light client. It is certainly a superior solution in terms of UX, but it does not currently offer a trust story comparable to a portable certification path like Mithril. Today it should be understood as a deterministic settlement heuristic over node-sourced Cardano block witnesses: the verifier now rejects malformed or internally inconsistent block witnesses and performs meaningful native-ish checks, but canonical history still comes from one configured node/Ogmios observer view.
-
-It implements an IBC 02-client shape in the `ibc-go` v10 sense, meaning:
-
-- custom `ClientState`
-- custom `ConsensusState`
-- custom `Header`
-- custom misbehaviour type
-- Cosmos-side light client module registration
-- Hermes-side type plumbing
-- Gateway support for latest height / new client / header queries
-
-But the security model is still probabilistic and not based around finality. If the heuristic accepts Cardano history that is later reorganized out of the canonical chain, that is a safety failure for an IBC integration: standard IBC assumes accepted consensus history is not invalidated and has no mechanism to rewind counterparty state that already acted on that proof. To be clear, that is not something Mithril solved either. So at the time of writing, this should be understood as an experimental fast-settlement client, which could at some point be tuned further closer to finality, but not as “true Cardano finality”. When Cardano finality times do reach <5 minutes, this style of light client should be well positioned to benefit from that.
+`08-cardano-probabilistic` lets a Cosmos chain verify IBC proofs against Cardano’s `HostState` and packet lane roots. [The Engineering Behind Cardano IBC](engineering-overview.md#verifying-two-different-settlement-models) explains how the two light clients verify a transfer.
 
 ## Move from Mithril
 
-The Mithril client was previously the main Cardano IBC client in this repo because Mithril provides a portable cryptographic artifact that the counterparty chain can verify on-chain, and it's also an inherently quorum attested mechanism which is useful for our purposes.
+The retired `08-cardano-mithril` client waited for a Mithril transaction snapshot before it could authenticate an update. A transfer could wait hundreds of Cardano blocks.
 
-The downside is latency, Mithril certification lags the Cardano tip and is produced at a cadence that is acceptable for checkpointing and fast bootstrap, but bad for IBC UX.
+The current client uses [Mithril certificates](#mithril-certified-stake) to authenticate stake distributions for each epoch. It checks individual blocks against that stake and decides when to accept a proof height from the blocks that follow it. A missing certificate can stall verification across an epoch boundary.
 
-The probabilistic client explores a different tradeoff:
-
-- lower latency
-- acceptance based on raw Cardano chain history plus a stake-weighted heuristic
-
-That tradeoff comes with some weaker semantics:
-
-- no cryptographic "finality" certificate (a mithril certificate is not finality)
-- accepted Cardano history later being reorganized out would be a safety failure for an IBC integration, not a recoverable IBC event
-- a weaker trust anchor than Mithril, because acceptance is based on a heuristic over block history and stake observations rather than a Mithril certificate chain
-- more operational dependence on the quality of the block-history and epoch-stake data source
+The operator trusts the initial checkpoint and Mithril anchor. The client relies on observers for canonical history. If Cardano reorganizes after Cosmos acts on a proof, IBC cannot reverse the effects on Cosmos. See the [settlement risks](../RISKS_AND_LIMITATIONS.md#what-a-cardano-state-proof-establishes).
 
 ## High-Level Model
 
@@ -180,9 +124,7 @@ Gateway returns logical observation evidence with the following fields. Hermes c
 
 Client expiry uses the latest committed checkpoint's authenticated block time. A forward update must arrive before that checkpoint's trusting period ends. An epoch table proposal alone does not renew expiry. Temporary descendants do not renew it either. Checkpoints leave existing proof roots, timestamps and delay metadata unchanged. A checkpoint height cannot be used for membership proofs, absence proofs or packet timeouts because it has no IBC consensus state. This behavior requires the updated Cosmos client code but no new protobuf fields.
 
-The important thing to notice is that the header does **not** try to prove arbitrary Cardano ledger state. Just like the Mithril path, it is still centered around the Cardano `HostState` transaction/output that contains the `ibc_state_root`. The new part is that `trusted_height` is now real: `bridge_blocks` must connect the already-trusted consensus block hash at `trusted_height` to the new `anchor_block`, and only the post-anchor `descendant_blocks` are used for the probabilistic score.
-
-The header no longer carries relayed score metrics or a relayed HostState transaction body. The verifier recomputes the probabilistic metrics locally for storage/telemetry, and it recovers the HostState transaction body directly from the authenticated anchor block witness before extracting `ibc_state_root`. On an adjacent epoch rollover update, the header also carries the authenticated epoch context for the new anchor epoch so the client can continue on the same client ID without operational redeployment.
+The `bridge_blocks` connect the trusted checkpoint to the `anchor_block`. The client tracks [changes to bridge outputs](#hoststate-root-authentication) through the anchor. Only the later `descendant_blocks` count towards settlement. They cannot change the state proven at the anchor.
 
 A relayer needs every transaction body to show that it did not skip a packet or pool update. Most blocks need no witness signatures. Gateway reads complete blocks from Cardano and sends one versioned CBOR array in `block_cbor` for every bridge block and anchor. Settlement descendants carry only `header_cbor`.
 
@@ -258,16 +200,7 @@ The [Injective execution report](../tests/injective-probabilistic-lifecycle/evid
 
 ### Latest Height
 
-In probabilistic mode, `latestHeight` is no longer latest Mithril transaction snapshot height. Instead it means the latest Cardano block height at which the currently live `HostState` root is considered probabilistic-accepted under the configured heuristic.
-
-The Gateway:
-
-1. finds the current live HostState UTxO
-2. finds the Cardano block that created that HostState transaction
-3. loads descendant blocks after that height
-4. loads epoch stake distribution for that block’s epoch
-5. computes the probabilistic metrics
-6. refuses to serve that height unless the thresholds are met
+The Gateway [searches backwards from the tip](../cardano/gateway/src/query/services/settled-proof-height.ts) for the latest height with enough settlement evidence. This height can fall after the last transaction that changed `HostState`. A client can use it for proofs only once it has verified the history and accepted a consensus state there.
 
 ### New Client
 
@@ -611,34 +544,13 @@ IBC proof delays start at the host time and height of activation. When both dela
 
 ## HostState Root Authentication
 
-Just like the Mithril path, this client is **not** verifying arbitrary Cardano state directly. It is verifying a Cardano IBC-specific commitment architecture centered around the HostState UTxO.
+A transaction proves that an output existed when the block was produced. To determine whether that output was still live at the proof height, the [snapshot engine](../cosmos/cardano-probabilistic-light-client-core/packet_state_snapshot.go) checks every intervening block body. It follows the `HostState` NFT and packet lane tokens as transactions spend and replace their outputs.
 
-The client:
-
-1. authenticates the relayed anchor block witness
-2. finds the transaction inside that block whose body hash equals `host_state_tx_hash`
-3. loads the output at `host_state_tx_output_index`
-4. verifies that output contains the expected HostState NFT
-5. requires an inline datum on that output
-6. decodes the datum and extracts `ibc_state_root`
-
-That extracted root becomes the authenticated root in `ConsensusState`, and later ICS-23 proofs are checked against it.
-
-The HostState datum decoding and ICS-23 proof verification were carried over from the Mithril client. The proof model is the same; only the trust anchor that authenticates the root changed.
+When the anchor settles, an ordinary update records the host root and a reference to the packet snapshot in [`ConsensusState`](../cosmos/cardano-probabilistic-light-client-core/state/observation_receipt.go). A channel proof uses the host root. An ICS-20 packet proof uses the [lane selected by the packet path](engineering-overview.md#keeping-independent-implementations-consistent). Neither requires an IBC transaction in the anchor block itself.
 
 ## Finality Parameters
 
-The current finality parameters are embedded in the light-client module:
-
-- `threshold_depth = 24`
-- `threshold_unique_pools = 5`
-- `threshold_unique_stake_bps = 511`
-- `depth_weight_bps = 2000`
-- `pools_weight_bps = 2000`
-- `stake_weight_bps = 6000`
-
-They are not supplied by the Gateway and are not serialized into `ClientState`.
-
+The [settlement thresholds](#high-level-model) are fixed in the light client. A block must meet all three thresholds. The legacy score field cannot authorize settlement.
 
 ### Permissionless HostState heartbeats
 

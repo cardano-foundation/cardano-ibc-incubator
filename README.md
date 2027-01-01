@@ -16,6 +16,8 @@ Cardano IBC Incubator adapts [IBC v1](https://github.com/cosmos/ibc) to Cardano�
 
 On Cardano, each connection and channel has its own transaction output. A token transfer spends and replaces a separate output that tracks packet state. On Cosmos chains, a custom [probabilistic light client](#trust-model--security-considerations) verifies proofs of Cardano’s IBC state.
 
+**[The Engineering Behind Cardano IBC](docs/engineering-overview.md)**
+
 > [!CAUTION]
 > *Disclaimer*
 >
@@ -32,33 +34,30 @@ On Cardano, each connection and channel has its own transaction output. A token 
 | Local devnet stack | Active | `caribic` provisions five Cardano producers through Yaci DevKit |
 | Core IBC semantics | Active | Implements clients, connections, channels, packets, acknowledgements, and timeouts |
 | ICS-20 transfer path | Local: `v8-classic` | Other local profiles need shared clock integration |
-| Historical query backend | Active | Uses `Yaci Store + Bridge Projection` rather than a generic `db-sync` query surface |
+| Historical query backend | Active | The Gateway rebuilds proofs from Yaci Store transaction history |
 | Public network integrations | Pre-production | Select paths exist for public testnets and external Cardano services, but the operating model is still evolving |
 | Local Mithril | Active | The local network runs a Mithril aggregator and two signers, which certify the stake that local clients bootstrap from |
 | Production deployment | Not recommended | This repository should be treated as pre-production software |
 
 ## Trust Model & Security Considerations
 
+The [two light clients](docs/engineering-overview.md#verifying-two-different-settlement-models) verify different evidence. Cardano checks signatures from Cosmos validators. Cosmos runs `08-cardano-probabilistic` to decide when it can act on a proof from Cardano.
 
-There are currently protocol-level constraints that prevent IBC-style state proofs of Cardano, for example UTxO inclusion proofs. A valuable conversation on that topic can be found here: [CIP-0165 (Canonical Ledger State)](https://github.com/cardano-foundation/CIPs/pull/1083).
+The Cardano client starts from a trusted checkpoint and Mithril verification key. It checks consecutive blocks from the supplied history and uses Mithril certificates to authenticate each epoch’s stake distribution. It depends on observers to supply canonical history. If Cardano rolls back a block after Cosmos has acted on it, IBC cannot reverse the effects on Cosmos.
 
-The Cardano-native approach uses a bespoke Single Token Thread (STT) architecture alongside the `08-cardano-probabilistic` light client to attain an analogous IBC state machine in Cardano semantics. The STT architecture over the IBC host state keyspace functions as an authenticated mutex for IBC host state mutation, where each authenticated mutation is tied to a corresponding merkle root of IBC state, while the probabilistic light client authenticates accepted Cardano history through configured settlement heuristics. This model is documented more deeply at [Probabilistic Light Client Design](docs/probabilistic-light-client.md).
-
-A Cardano state root is only accepted once enough independent stake has built blocks on top of the block that carries it. The client needs at least 24 descendant blocks, at least 5 qualifying pools, and at least 5.11% of stake from those pools, and pools registered too recently do not count toward the last two.
+The client waits for at least 24 descendant blocks. At least five [qualifying pools](RISKS_AND_LIMITATIONS.md#how-the-cardano-light-client-decides-settlement) must produce blocks in that window and together account for at least 5.11% of active stake after credit limits.
 
 ![Blocks stacking on an anchor block while depth, pool, and stake thresholds fill](docs/assets/mechanics/finality-thresholds.gif)
 
-24 blocks is a minimum, not a guarantee. If most blocks come from a few large pools, or from pools registered too recently to count, depth can reach 24 before enough independent pools and stake have taken part. In this run the root is only accepted at block 30.
+If the first 24 blocks come from too few qualifying pools, the client keeps waiting. In this example the last threshold is met at block 30.
 
 ![The same thresholds taking 30 blocks to fill because most blocks come from a few large pools and newly registered pools](docs/assets/mechanics/finality-thresholds-slow.gif)
 
-The verifier checks the structure and internal consistency of submitted block witnesses, but canonical block history and epoch context currently come from configured observer data. Safety therefore depends on those data sources, tuned acceptance parameters, and an honest observer or relayer surfacing conflicting context; this is an explicit trust assumption of the current pre-production design.
-
-The light client itself never makes a network call. The Gateway gathers everything it needs from named sources, Hermes carries it inside `MsgUpdateClient`, and the Go module verifies block hashes, pool signatures, VRF proofs, and leader eligibility from the submitted bytes alone. The epoch context (stake distribution and epoch nonce) is the part it takes on trust. The animation shows exactly what the Gateway and Hermes ask each service for, first to build a light-client header and then to build, check, and submit a Cardano transaction.
+The Gateway gathers block evidence and Hermes submits it to the [Go light client](docs/probabilistic-light-client.md). The client verifies block hashes, signatures and leader eligibility without making network calls.
 
 ![Hermes, the Gateway, and the Cardano data services, showing the exact call made to each service and the header or transaction field it fills](docs/assets/mechanics/gateway-data-sources.gif)
 
-Mithril certifies the stake distributions of the probabilistic client.
+A [Cardano state proof](RISKS_AND_LIMITATIONS.md#what-a-cardano-state-proof-establishes) establishes what happened on the observed fork. [CIP-0165](https://github.com/cardano-foundation/CIPs/pull/1083) discusses committing to ledger state on Cardano.
 
 See [Cardano protocol assumptions](docs/cardano-protocol-assumptions.md) for the values the bridge reads from the ledger and the changes that require an upgrade or redeployment.
 
@@ -80,9 +79,9 @@ Gateway reads chain history directly through Yaci Store's native REST API. Yaci 
 
 ![Yaci Store exposing REST while its database stays private, with Gateway reading history directly through REST](docs/assets/mechanics/yaci-store.gif)
 
-All of the bridge's IBC state lives in one Merkle tree whose root sits in the HostState datum. Cardano validators check every update to that root, the light client carries it to Cosmos in an authenticated header, and each record is then proven against it with an ICS-23 membership proof. No step relies on trusting the Gateway or Hermes.
+The `HostState` output holds the Merkle root for clients, connections and channels. Cardano validators check each update to that root. ICS-20 packet commitments, receipts and acknowledgements have [separate roots](docs/engineering-overview.md#implementing-ibc-within-eutxo). The light client follows both kinds of outputs so Cosmos can verify a proof against the right root at the requested height.
 
-The tree still uses a 64-bit route from `sha256(key)`. Distinct keys with the same route share a collision bucket containing their full key hashes and value hashes in sorted order. An update proves the complete old bucket and changes only its own record. Membership and absence proofs carry the same bucket. Empty positions and positions with one record retain their previous hashes and ordinary 64-step proofs.
+The `HostState` tree uses a 64-bit route from `sha256(key)`. Distinct keys with the same route share a collision bucket containing their full key hashes and value hashes in sorted order. An update proves the complete old bucket and changes only its own record. Membership and absence proofs carry the same bucket. Empty positions and positions with one record retain their previous hashes and ordinary 64-step proofs.
 
 A bucket witness adds `1 + 64m` bytes for `m` records before the usual 64 siblings. There is no fixed record-count limit in the bucket format. Cardano transaction and execution limits still bound an individual update. Route collisions no longer prevent records from coexisting. For `n` uniformly hashed keys the expected number of colliding route pairs is `n(n-1) / 2^65`. That is about `2.7e-8` at one million keys and `0.027` at one billion keys. These route collisions are handled by buckets. Distinguishing keys still assumes that SHA-256 full key hashes do not collide. Collision witnesses require both the Cardano validators and the Cosmos proof verifiers to support this format before they are used.
 
