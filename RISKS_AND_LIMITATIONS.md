@@ -25,9 +25,25 @@ Until a CIP is merged and implemented for each “No analogy” entry, Cardano I
 
 **Cardano consensus as it exists today makes it impossible for an IBC light client to independently verify the stake distribution used for leader election from Cardano block headers alone.** This is a fundamental limitation of Cardano itself. Any implementation of Cardano IBC would encounter exactly the same problem.
 
-Our light client needs this information both to verify slot leader eligibility and to calculate probabilistic settlement. Without reconstructing Cardano's ledger state we currently depend on Mithril to certify each epoch's stake distribution. This introduces additional trust assumptions and a critical dependency on Mithril's availability.
+Our light client needs this information both to verify slot leader eligibility and to calculate probabilistic settlement. Because the client does not reconstruct Cardano's ledger state, it relies on Mithril to certify each epoch's stake distribution.
 
 Until Cardano provides [authenticated access to consensus state](https://github.com/cardano-foundation/CIPs/pull/1377), interoperability protocols are forced to work around this limitation. We consider addressing this at the consensus level a fundamental requirement for Cardano to properly support trust-minimized interoperability with other blockchains.
+
+### Dependence on Mithril Stake Certificates
+
+**Cardano IBC depends on an availability guarantee that Mithril does not provide.** [Mithril's threat model](https://github.com/IntersectMBO/mithril/blob/bfea0f420bda76043b80daf202757953d684e32d/docs/website/root/mithril/advanced/threat-model.md#mithril-certificates) assumes that a Cardano node can retrieve the data directly from the network if a certificate is unavailable. A light client on Cosmos can ask a node for the stake distribution, but it cannot authenticate the answer from Cardano headers alone.
+
+Mithril can [maintain a valid certificate chain](https://github.com/IntersectMBO/mithril/blob/bfea0f420bda76043b80daf202757953d684e32d/docs/website/root/mithril/advanced/mithril-protocol/certificates.md#the-certificate-chain-design) by certifying other data in an epoch. The aggregator [skips expired signing requests](https://github.com/IntersectMBO/mithril/blob/bfea0f420bda76043b80daf202757953d684e32d/mithril-aggregator/src/runtime/runner.rs#L211-L240) and [selects only the previous epoch's Cardano stake distribution](https://github.com/IntersectMBO/mithril/blob/bfea0f420bda76043b80daf202757953d684e32d/mithril-common/src/entities/signed_entity_config.rs#L57-L63). Mithril has no documented way to certify a missed distribution later.
+
+Our client [requires consecutive certified stake distributions](cosmos/cardano-probabilistic-light-client-core/state/mithril_stake.go). A relayer can submit a delayed certificate once it arrives. If Mithril never issues it, [later certificates cannot fill the gap](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1347).
+
+**One missed distribution can halt verification of new Cardano state indefinitely across every channel that uses the affected client.** For example, a transfer of a Cosmos native token to Cardano can time out while the sender's funds remain in escrow. A refund still requires proof that Cardano did not receive the packet.
+
+At bootstrap the operator trusts the initial Cardano checkpoint and [Mithril anchor](docs/probabilistic-light-client.md#mithril-certified-stake). The client checks each epoch's stake distribution against its certificate. It derives the epoch nonce from verified block history and checks producer identities against the pool registry.
+
+A certificate that contradicts a previously accepted distribution freezes the client. Freezing cannot reverse transfers that already executed.
+
+Mithril could prevent permanent gaps by guaranteeing eventual certification of every Cardano stake distribution, even after a missed signing window. Cardano could remove this dependency by requiring nodes to validate a commitment to each epoch's stake distribution in a block header.
 
 ### Cardano Settlement Time
 
@@ -120,11 +136,3 @@ The Gateway first tries to update the Tendermint client in one Cardano transacti
 The Gateway splits verification across transactions when the selected quorum needs more than `45` signatures, the direct verifier cannot handle the evidence or the transaction cannot leave a `5%` margin for size, memory and CPU. Each batch depends on the previous one. **Packets that need the new height must wait for the final transaction to advance the client.** The [staged verifier](cardano/onchain/lib/ibc/client/ics-007-tendermint-client/multitx/types.ak) supports up to `256` validators per set.
 
 The client can [freeze](cardano/onchain/validators/spending_multitx_client.test.ak) if it verifies two conflicting headers. [Recovery](cardano/onchain/validators/recover_client.test.ak) requires authorization and a compatible active substitute client.
-
-### Dependence on Mithril Stake Certificates
-
-**One missing Mithril stake distribution certificate can halt verification of new Cardano state indefinitely across every channel that uses the affected client.** The client [requires consecutive certified stake distributions](cosmos/cardano-probabilistic-light-client-core/state/mithril_stake.go). If a distribution is never certified, [later certificates cannot fill the gap](https://github.com/cardano-foundation/cardano-ibc-incubator/issues/1347). For example, a transfer of a Cosmos native token to Cardano can time out while the sender's funds remain in escrow. A refund still requires proof that Cardano did not receive the packet.
-
-At bootstrap the operator trusts the initial Cardano checkpoint and [Mithril anchor](docs/probabilistic-light-client.md#mithril-certified-stake). The client checks each epoch's stake distribution against its certificate. It derives the epoch nonce from verified block history and checks producer identities against the pool registry.
-
-A certificate that contradicts a previously accepted distribution freezes the client. Freezing cannot reverse transfers that already executed.
